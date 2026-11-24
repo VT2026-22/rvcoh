@@ -52,3 +52,8 @@
 - **決定：** 桌面視窗、game loop，鍵盤控制 step / run / back / reset。
 - **理由：** 與 CHIP-8 範本一致，主迴圈好講解；可自由畫色塊與高亮，投影 demo 效果好。
 - **替代方案：** tkinter（元件現成但畫面陽春）、Streamlit（重新執行模型不適合逐 cycle 步進）。
+
+## D011 — 2026-11-24 — 補充 D005：恢復研究內容 RQ1–RQ5
+- **決定：** 專案同時是教學 demo 與研究。RQ1（false sharing）、RQ2（protocol 比較）、RQ3（lock 寫法）、RQ4（核心數 1–8）、RQ5（L1 容量 → miss 組成）都納入主線（M7）。恢復 miss 分類 cold/capacity/conflict/coherence，用同容量全關聯 LRU 影子 cache 區分 capacity 與 conflict。reset 時另設 `a1 = num_cores`。
+- **理由：** 使用者要求計劃保有研究內容。教學情境與 RQ 共用 C 程式，額外成本主要是 headless 執行與實驗腳本。
+- **影響：** 新增 `experiments/`、`results/`（gitignore）、`docs/report/`、`rvcoh/miss_classifier.py`；matplotlib 為實驗依賴（模擬器本體仍不依賴）。時序模型維持簡化，研究結論以相對比較為主。

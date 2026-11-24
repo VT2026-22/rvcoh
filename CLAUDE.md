@@ -1,6 +1,7 @@
 # rvcoh：RISC-V 多核心 L1 Cache Coherence 教學模擬器
 
 給大學生看的教學 demo：多核 RV32IMA 跑 C 程式（GCC → ELF），每核 private L1 D-cache + snooping bus（MSI/MESI/MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。以 CHIP-8 模擬器為風格範本，**好讀 > 真實 > 速度**。
+同一模擬器以 headless 模式做研究實驗 RQ1–RQ5（PROJECT_PLAN.md §1.4），結論以相對比較為主。
 
 ## 每次新對話：先讀這些
 1. **本檔**（自動載入）
@@ -16,10 +17,13 @@
 | 改某個模組 | 該檔案 + 對應的 `tests/unit/test_<模組>.py`，不要掃整個 `rvcoh/` |
 | 做教學情境 | 該情境資料夾的 `main.c`、`config.yaml`、`GUIDE.md` |
 | C 執行環境、編譯問題 | `programs/runtime/`、`tools/build_programs.py`、PLAN §2.5 |
+| 做某個研究問題 | PLAN §1.4 + 該 `experiments/rqN_*/README.md`（只讀那一個 RQ） |
+| 寫研究報告 | `docs/report/` + 各 RQ 的 README 結論段落 |
 
 ## 不要讀
 - `*.elf`、`*.o` 等二進位檔：要看內容用 `riscv-none-elf-objdump -d` 或 `python -m rvcoh --disasm <檔案>`。
 - `docs/references/**`：論文/規格 PDF。只有使用者指定某一份時才讀，且只讀需要的頁。
+- `results/**/*.csv` 不要整份讀：用 `head`，或寫幾行 Python 只取需要的欄位/彙總。圖片（`*.png`）只有在使用者要求檢查圖表時才看。
 - `.venv/`、`__pycache__/`、`*.egg-info/`、`.pytest_cache/`、`.ruff_cache/`
 
 ## 資料夾速覽（完整說明在 PROJECT_PLAN.md §3）
@@ -27,6 +31,8 @@
 rvcoh/          模擬器本體（扁平：一個檔案 ≈ 一個硬體元件；protocols/ 放 MSI/MESI/MOESI）
 ui/             pygame 介面
 programs/       runtime/（crt0、link.ld、rvcoh.h）、isa_tests/、scenarios/<情境>/
+experiments/    每個 RQ 一個資料夾（README、run.py、plot.py）
+results/        實驗產出 CSV/PNG（gitignore）
 tools/          build_programs.py（呼叫 riscv-none-elf-gcc）
 tests/          unit/、integration/
 docs/           STATUS / PLAN / DECISIONS / architecture / protocols
@@ -46,7 +52,9 @@ docs/           STATUS / PLAN / DECISIONS / architecture / protocols
 - 記憶體：IMEM `0x0000_0000`、DMEM `0x8000_0000`，實體分開。hart 只從 IMEM fetch（不經 cache、不上 bus）；load/store/AMO 只碰 DMEM，一律經過 L1。
 - `l1d.size`、`imem.size`、`dmem.size`、line size、assoc、延遲一律來自 config，程式中不得有寫死的大小；相關測試要 parametrize 多組大小。
 - `cache.py` 不寫死任何 coherence 狀態名稱；protocol 邏輯只在 `rvcoh/protocols/`。
-- 模擬必須確定性（「後退一步」靠重跑實作）。
+- 模擬必須確定性（「後退一步」與實驗可重現都靠這點）。
+- matplotlib、multiprocessing 只能出現在 `experiments/`，不進 `rvcoh/`。
+- 寫實驗結論時：先寫預期趨勢再看數據；結果違反預期先查模擬器 bug；只陳述相對比較，不宣稱真實硬體的絕對效能。
 - 範圍外的東西（I-cache、L2、CSR、中斷、OoO、store buffer…）不要自行加入，要做先問。
 
 ## 工作流程規則
