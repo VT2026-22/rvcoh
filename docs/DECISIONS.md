@@ -1,7 +1,8 @@
 # 設計決策紀錄
 
 > 只追加，不修改舊條目。要推翻某條決定時，新增一條並寫「取代 D00X」。
-> 格式：編號、日期、決定、理由、考慮過的替代方案。
+> 格式：編號、日期、決定、理由、考慮過的替代方案；D012 起加「提出者」。
+> 多人同時追加撞號時，後合併的人改用下一個編號。
 
 ## D001 — 2026-11-24 — 模擬器與視覺化以 trace 檔解耦
 - **決定：** 模擬器輸出 JSONL trace + CSV 統計，視覺化只讀檔案。
@@ -57,3 +58,22 @@
 - **決定：** 專案同時是教學 demo 與研究。RQ1（false sharing）、RQ2（protocol 比較）、RQ3（lock 寫法）、RQ4（核心數 1–8）、RQ5（L1 容量 → miss 組成）都納入主線（M7）。恢復 miss 分類 cold/capacity/conflict/coherence，用同容量全關聯 LRU 影子 cache 區分 capacity 與 conflict。reset 時另設 `a1 = num_cores`。
 - **理由：** 使用者要求計劃保有研究內容。教學情境與 RQ 共用 C 程式，額外成本主要是 headless 執行與實驗腳本。
 - **影響：** 新增 `experiments/`、`results/`（gitignore）、`docs/report/`、`rvcoh/miss_classifier.py`；matplotlib 為實驗依賴（模擬器本體仍不依賴）。時序模型維持簡化，研究結論以相對比較為主。
+
+## D012 — 2026-11-24 — 多人協作流程：feature branch + PR + squash merge；計劃內建進度追蹤表
+- **提出者：** JacksonYang
+- **決定：** `main` 只透過 PR 合併，需至少一位其他協作者 review，以 squash merge 合併。分支命名 `<類型>/<項目編號>-<簡述>`。工作拆成 PROJECT_PLAN §6.1 的追蹤表項目（含狀態、負責人、協作者、預計/實際完成日、PR），開工時認領、完成時在同一個 PR 內填表。`.gitattributes` 統一 LF、`.elf` 視為二進位；`.github/pull_request_template.md` 的檢查清單包含「已填追蹤表」。
+- **理由：** 專案將多人協作。squash merge 讓 `main` 一個 PR 一個 commit，歷史好讀、好回溯；追蹤表放在計劃裡，所有人（含 AI）讀同一份，不需另開工具；在完成的 PR 內填表，讓「完成」與「有紀錄」綁在一起。
+- **替代方案：** GitHub Projects / Issues 追蹤（功能多，但 AI 讀不到、資訊分散兩處）；merge commit（保留細節但歷史雜亂）；直接推 `main`（人少時快，但多人時容易互相覆蓋）。
+
+## D013 — 2026-11-24 — 修正 PLAN §2.2：protocol 介面改為 INVALID + on_cpu / on_fill / on_snoop / on_evict
+- **提出者：** JacksonYang
+- **決定：** 每個 protocol class 提供常數 `INVALID` 與四個方法：`on_cpu(state, op)` 回傳 hit 後的新狀態或需要的 bus 交易；`on_fill(bus_tx, shared)` 在自己的交易完成時決定 line 的新狀態；`on_snoop(state, bus_tx)` 回傳 (新狀態, 是否供應資料, 是否寫回)；`on_evict(state)` 回傳被 evict 時是否要寫回。匯流排交易新增 `WriteBack`（佔用匯流排、不被 snoop）。`shared` 由匯流排依 snoop 前其他 cache 的狀態是否為 `INVALID` 算出。
+- **理由：** 原本兩個方法的介面寫不出 MESI/MOESI：(1) MESI 讀 miss 後是 E 還是 S，要等 snoop 結果才知道，`on_cpu` 發出請求當下無法決定；(2) evict 時要不要寫回取決於狀態（M、O 要，E 不用），而 `cache.py` 不得寫死狀態名稱，必須由 protocol 回答；(3) 原交易清單沒有 evict 寫回。
+- **影響：** `docs/protocols/<p>.md` 的表格分四段（CPU 事件、fill、snoop、evict）；`cache.py` 只用 `INVALID` 判斷有效與否與挑選空 way。
+- **替代方案：** `on_cpu` 回傳「暫定狀態」再由 bus 修正（狀態被兩處修改，難讀）；`cache.py` 用 `state in ("M", "O")` 判斷 dirty（違反「cache 不寫死狀態名稱」規則）；另設 `is_dirty(state)`（與 `on_evict` 等價，但名稱不像事件，四個方法的對稱性較差）。
+
+## D014 — 2026-11-24 — 計劃一致性修正：核心數、seed、golden model 適用範圍、padding
+- **提出者：** JacksonYang
+- **決定：** (1) 核心數統一為 1–8，UI 最多顯示 4 核。(2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
+- **理由：** (1)(2) 是 PLAN 前後矛盾或指涉不存在的東西；(3) 關掉 cache 後時序改變、交錯不同，有 lock 競爭的程式最終結果本來就可能不同，硬比會誤報；(4) padding 大小在編譯時決定，補到最大 line size 可避免為每種 line size 重編，代價只是小 line size 時浪費一點空間。
+- **替代方案：** (4) 每種 line size 各編一支 ELF（padding 剛好等於 line size，較精準，但 build 與實驗腳本變複雜）。
