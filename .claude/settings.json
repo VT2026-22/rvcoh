@@ -1,7 +1,8 @@
 {
   "permissions": {
     "deny": [
-      "Read(./results/raw/**)",
+      "Read(**/*.elf)",
+      "Read(**/*.o)",
       "Read(./.venv/**)",
       "Read(**/__pycache__/**)",
       "Read(./.pytest_cache/**)",

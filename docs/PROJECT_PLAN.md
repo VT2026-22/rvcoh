@@ -1,127 +1,146 @@
-# 專案計劃：RISC-V 多核心 L1 Cache Coherence 模擬器（rvcoh）
+# 專案計劃：RISC-V 多核心 L1 Cache Coherence 教學模擬器（rvcoh）
 
 > 本文件是專案的「藍圖」，不常變動。目前做到哪裡、下一步是什麼，請看 [STATUS.md](STATUS.md)。
 > 設計決策的理由記在 [DECISIONS.md](DECISIONS.md)。
 
 ---
 
-## 1. 目標與研究問題
+## 1. 目標
 
-### 1.1 目標
-用 Python 寫一個**多核心 RISC-V 指令集模擬器**，每顆核心有自己的 **private L1 data cache**，透過**共享匯流排（snooping bus）**維持一致性，用來：
+### 1.1 一句話
+做一個**給大學生看的 cache coherence 教學 demo**：多顆 RISC-V 核心跑 C 程式，用 pygame 畫面逐 cycle 顯示每顆核心的 L1 cache 狀態、匯流排上的訊息，讓學生「看見」MSI / MESI / MOESI 在做什麼。
 
-1. 實際跑 RISC-V 組合語言程式（不是只餵 address trace），觀察程式行為如何造成 coherence 流量。
-2. 比較不同 coherence protocol（MSI / MESI / MOESI）的行為與成本。
-3. 最後提供**視覺化介面**，可以逐 cycle 回放每顆核心的 cache line 狀態與匯流排交易。
+### 1.2 設計哲學：以 CHIP-8 模擬器為範本，但複雜一級
+典型的 CHIP-8 模擬器是一個 class、一個 `memory = [0] * 4096`、一個 `cycle()` 裡用 `if/elif` 解碼，pygame 畫畫面，300–500 行，學生一個下午讀得完。本專案保留這種**直白、可逐行講解**的風格，只是內容更多：
 
-### 1.2 研究問題（Research Questions）
-| 編號 | 問題 | 主要變因 | 觀察指標 |
-|---|---|---|---|
-| RQ1 | False sharing 對效能的影響有多大？ | cache line 大小、資料擺放（padding 與否） | coherence miss、invalidation 數、總 cycle |
-| RQ2 | MSI → MESI → MOESI 各省下了什麼？ | protocol | 匯流排交易數（BusRd/BusRdX/BusUpgr）、write-back 數、cache-to-cache 傳輸 |
-| RQ3 | 不同 lock 實作的 coherence 成本？ | LR/SC spin、test-and-set、test-and-test-and-set | lock 取得延遲、匯流排流量 |
-| RQ4 | 核心數增加時 coherence 流量如何成長？ | 核心數 2/4/8 | 每指令匯流排交易數、匯流排使用率 |
-| RQ5 | L1 容量改變時，miss 組成如何變化？ | L1 大小（如 1/2/4/8/16 KiB）、associativity | capacity/conflict miss vs. coherence miss 的比例、總 cycle |
+| | CHIP-8 | rvcoh |
+|---|---|---|
+| 核心數 | 1 | 1–4（可設定） |
+| 指令 | 35 條自訂指令 | RV32IMA（約 55 條真實 RISC-V 指令） |
+| 記憶體 | 一塊 4 KiB | IMEM + DMEM（大小可設定）+ 每核 L1 D-cache（大小可設定） |
+| 程式來源 | ROM 檔 | C 程式 → GCC → ELF |
+| 新概念 | — | 匯流排、snooping、coherence 狀態機、atomic 指令 |
+| 畫面 | 64×32 像素 | 各核暫存器 / 反組譯 / cache 表格（狀態上色）/ 匯流排訊息 / 記憶體 |
+| 程式碼規模目標 | ~500 行 | 模擬器 ~2500 行 + UI ~1000 行，**單檔 ≤ 400 行** |
 
-### 1.3 範圍（Scope）
+**取捨原則：好讀 > 真實 > 速度。** 遇到「更真實但更難懂」的選擇，預設選好懂的，並在文件裡說明真實硬體的差異。
+
+### 1.3 教學情境（每個情境 = 一支 C 程式 + 一份 config + 一份觀察指南）
+| # | 情境 | 學生要看到的現象 |
+|---|---|---|
+| S1 | MSI 基本：兩核讀同一變數、其中一核寫入 | I→S、S→M、另一核被 invalidate |
+| S2 | False sharing vs. padding | 兩核各寫自己的變數，但同一條 line 來回 ping-pong；加 padding 後消失 |
+| S3 | Spinlock：test-and-set vs. test-and-test-and-set | TAS 每次自旋都產生 BusRdX；TTAS 在 S 狀態本地自旋 |
+| S4 | MSI vs. MESI | 私有資料「先讀後寫」：MESI 的 E 狀態省下一次 BusUpgr |
+| S5 | MESI vs. MOESI | 生產者寫、消費者讀：MOESI 的 O 狀態免寫回記憶體 |
+| S6 | L1 容量 | 同一程式在不同 `l1d.size` 下，capacity miss 與 coherence miss 的變化 |
+
+### 1.4 範圍
 **做：**
-- RV32I 基本整數指令 + **A extension**（LR.W / SC.W / AMO*.W）+ FENCE（視為 no-op 或 drain，見 DECISIONS）
-- 自寫的簡易組譯器（支援本專案用到的子集與 label、常用 pseudo-instruction），`.text` 進指令記憶體、`.data` 進資料記憶體
-- **哈佛架構：指令記憶體（IMEM）與資料記憶體（DMEM，即 main memory）分開**，各自獨立定址、大小各自可設定（見 §2.4）
-- 每核心 private L1 D-cache：**容量**、line size、associativity 皆為 config 變數；LRU；write-back + write-allocate
-- Snooping bus + MSI / MESI / MOESI
-- Coherence invariant checker（每 cycle 檢查 SWMR、data-value invariant）
-- 事件 trace（JSONL）、統計（CSV）、圖表、視覺化回放介面
+- RV32IMA（完整 RV32I 使用者層指令 + M 乘除法 + A 原子指令），不支援壓縮指令（C extension）
+- C 程式用 GCC 編成 ELF，自寫的精簡 ELF loader 載入
+- 哈佛式記憶體：IMEM、DMEM 實體分開，放在同一位址空間的不重疊範圍（§2.3）
+- 每核 private L1 D-cache：容量、line size、associativity 皆可設定；LRU；write-back + write-allocate
+- Snooping bus + **MSI / MESI / MOESI**
+- Coherence invariant checker、統計計數
+- pygame 視覺化：逐 cycle 前進 / 後退、連續執行、重設
 
-**不做（至少在主線不做）：**
-- I-cache coherence、L2/L3、TLB/虛擬記憶體、特權模式、中斷
-- Out-of-order、store buffer、弱記憶體模型（主線假設 **in-order、blocking cache → sequential consistency**）
-- 精確 cycle-accurate 到 RTL 等級的時序
+**不做：** I-cache、L2、虛擬記憶體、特權模式、中斷、CSR、OoO、store buffer、弱記憶體模型、精確時序、directory protocol、標準 C 函式庫（printf/malloc/pthread）
 
-**延伸（有時間才做）：** directory-based protocol、store buffer + 記憶體一致性實驗、載入 GCC 編譯出的 ELF、L2 共享 cache。
+**選做（主線完成後）：** 雙畫面對照模式（同一程式左 MSI 右 MESI 同步執行）、統計匯出 CSV + matplotlib 圖
 
 ---
 
 ## 2. 系統架構
 
 ```
-                 ┌──────────────────────────────────────────┐
-                 │  Instruction Memory (IMEM, 唯讀, imem_size) │   ← .text
-                 └───────┬──────────────┬──────────────┬────┘
-                   fetch │        fetch │        fetch │      （不經過 cache、不參與 coherence）
-                 ┌───────┴──┐   ┌───────┴──┐        ┌──┴───────┐
-                 │  Core 0  │   │  Core 1  │  ...   │  Core N  │   (RV32IA hart, in-order)
-                 └────┬─────┘   └────┬─────┘        └────┬─────┘
-                load/ │store         │                   │
-                 ┌────┴─────┐   ┌────┴─────┐        ┌────┴─────┐
-                 │ L1 D$ 0  │   │ L1 D$ 1  │        │ L1 D$ N  │   (l1_size 可變；cache controller + protocol FSM)
-                 └────┬─────┘   └────┬─────┘        └────┬─────┘
-        ══════════════╧══════════════╧═══════════════════╧════════  Snooping Bus（atomic, round-robin 仲裁）
-                                          │
-                              ┌───────────┴────────────┐
-                              │ Data Memory / Main Memory │   ← .data（dmem_size 可變）
-                              └────────────────────────┘
+                 ┌──────────────────────────────────────┐
+                 │ IMEM  0x0000_0000（唯讀，imem.size）    │  ← ELF 的 .text
+                 └──────┬─────────────┬─────────────┬───┘
+                  fetch │       fetch │       fetch │      （不經 cache、不上 bus）
+                 ┌──────┴───┐  ┌──────┴───┐   ┌─────┴────┐
+                 │  Hart 0  │  │  Hart 1  │ … │  Hart N  │   in-order，一 cycle 一條指令
+                 └────┬─────┘  └────┬─────┘   └────┬─────┘
+           load/store │             │              │
+                 ┌────┴─────┐  ┌────┴─────┐   ┌────┴─────┐
+                 │ L1 D$ 0  │  │ L1 D$ 1  │ … │ L1 D$ N  │   l1d.size / line_size / assoc 可設定
+                 └────┬─────┘  └────┬─────┘   └────┬─────┘
+        ══════════════╧═════════════╧══════════════╧════════  Snooping Bus（一次一筆交易，round-robin）
+                                    │
+                 ┌──────────────────┴───────────────────┐
+                 │ DMEM  0x8000_0000（main memory，dmem.size）│  ← .data / .rodata / .bss / stacks
+                 └──────────────────────────────────────┘
 
-  旁路：TraceWriter（事件）、Stats（計數）、InvariantChecker（每 cycle 驗證）
+   System.step()：推進一個 cycle → 產生本 cycle 的事件清單 → pygame 畫出來
 ```
 
-### 2.1 關鍵設計原則
-1. **模擬核心與視覺化完全分離**：`src/rvcoh` 不得 import `viz/`。模擬器只輸出 trace 檔與統計檔；視覺化只讀這些檔。這樣 UI 換技術也不用動模擬器。
-2. **Protocol 是可插拔的**：所有 protocol 實作同一個介面（`coherence/base.py`），由狀態轉移表驅動，cache 本身不寫死任何狀態名稱。
-3. **可重現**：同一個 config + 程式 + seed 一定得到同一個 trace。
-4. **正確性優先於速度**：每個 protocol 都要通過 invariant checker 與「無 cache 的 golden model」比對（最終記憶體內容必須一致）。
+### 2.1 一個 cycle 發生什麼（`System.step()`）
+1. 匯流排若有進行中的交易，倒數延遲；完成時把資料交給請求的 cache，核心解除 stall。
+2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
+   - hit：當場完成（必要時改狀態，例如 MESI 的 E→M 不上 bus）。
+   - miss 或需要升級權限：向匯流排排隊，核心 stall。
+3. 匯流排空閒時，round-robin 挑下一個請求：廣播給其他 cache snoop → 各自依 protocol 改狀態 / 提供資料 / 寫回。
+4. Invariant checker 檢查一次（可在 config 關閉）。
+5. 本 cycle 所有事件（`Event` 物件清單）交給 UI 顯示、計入統計。
 
-### 2.2 時序模型（簡化版）
-- 每 cycle 每顆核心最多執行一條指令；cache hit = 1 cycle。
-- Miss 時核心 stall，向匯流排請求；匯流排一次服務一個交易（atomic bus），round-robin 仲裁。
-- 延遲參數（hit、memory、cache-to-cache）寫在 config，不寫死在程式。
+**後退一步**的實作：重設後重跑到 `cycle - 1`（模擬是確定性的）。程式很短，比存快照好懂。
 
-### 2.3 Trace 事件格式（JSONL，schema 有版本號）
-第一行是 header：`{"schema": 1, "config": {...}, "program": "...", "seed": 0}`
-之後每行一個事件，例如：
-```json
-{"cyc": 120, "core": 1, "ev": "access", "op": "W", "addr": "0x1004", "hit": false}
-{"cyc": 120, "core": 1, "ev": "bus",    "tx": "BusRdX", "line": "0x1000"}
-{"cyc": 121, "core": 0, "ev": "state",  "line": "0x1000", "from": "M", "to": "I", "cause": "snoop BusRdX"}
+### 2.2 Protocol 的寫法
+每個 protocol 一個獨立檔案、一個 class，兩個方法：
+```python
+def on_cpu(self, state, op):      # op: "read" | "write"
+    """Return (new_state, bus_request or None)."""
+def on_snoop(self, state, bus_tx):  # bus_tx: "BusRd" | "BusRdX" | "BusUpgr"
+    """Return (new_state, supply_data: bool, write_back: bool)."""
 ```
-Schema 的正式定義與變更規則寫在 `docs/architecture.md`。
+內容是**對著課本狀態圖逐條寫的 `if/elif`**，並和 `docs/protocols/<p>.md` 的表格一一對應。MESI 不繼承 MSI、MOESI 不繼承 MESI：寧可重複，讓每個檔案單獨讀得懂。
 
-### 2.4 記憶體組織與可變參數
-**哈佛架構（見 DECISIONS D004）：**
-- **IMEM（指令記憶體）**：所有核心共用、唯讀、只放 `.text`。PC 只能定址 IMEM；fetch 固定延遲（`imem_latency`），不經 cache、不產生匯流排交易，所以不會干擾 coherence 統計。
-- **DMEM（資料記憶體 = main memory）**：只放 `.data`/`.bss`/stack。load/store/LR/SC/AMO 只能定址 DMEM，一律經過該核心的 L1 D-cache。
-- 兩者是**各自獨立的位址空間**，都從 `0x0` 開始。load/store 不能讀到指令、程式也不能改寫自己（無 self-modifying code）。
-- 越界存取（PC ≥ imem_size、資料位址 ≥ dmem_size）→ 模擬器丟出明確錯誤並停止，回報 core、PC、位址。
+### 2.3 記憶體與位址
+| 區域 | 起始位址 | 大小 | 內容 | 存取者 |
+|---|---|---|---|---|
+| IMEM | `0x0000_0000` | `imem.size` | `.text` | 只有 fetch；load/store 碰到 → 錯誤 |
+| DMEM | `0x8000_0000` | `dmem.size` | `.rodata` `.data` `.bss`、各核 stack | 只有 load/store/AMO，一律經 L1 |
 
-**可變參數（全部在 `configs/*.yaml`，不寫死）：**
+- 這是合法的 RISC-V 系統：同一位址空間、實體分開的記憶體（類似嵌入式核心的 ICCM/DCCM）。
+- 越界或打錯區域 → 模擬器停止並報錯，指出 hart、PC、位址。
+- 各核 stack 從 DMEM 尾端往下切，每核 `stack_size` bytes（須為 line size 倍數，避免 stack 之間 false sharing）。
+
+### 2.4 Config（YAML）
 ```yaml
 system:
-  num_cores: 4
+  num_cores: 2
+  protocol: MESI          # MSI | MESI | MOESI
+  check_invariants: true
 imem:
-  size: 16KiB            # 指令記憶體大小
-  latency: 1
-dmem:                    # = main memory
-  size: 64KiB            # 資料記憶體大小
-  latency: 100           # miss 到記憶體的延遲（cycle）
+  size: 16KiB
+dmem:                     # = main memory
+  size: 64KiB
+  latency: 20             # cycles for a memory read/write-back
+  stack_size: 1KiB        # per core
 l1d:
-  size: 4KiB             # L1 容量（每核心）
-  line_size: 32          # bytes
-  assoc: 2               # 1 = direct-mapped
-  hit_latency: 1
-  c2c_latency: 20        # cache-to-cache 傳輸延遲
-coherence:
-  protocol: MESI         # MSI | MESI | MOESI
+  size: 1KiB              # per core
+  line_size: 16           # bytes
+  assoc: 2                # 1 = direct-mapped
+  c2c_latency: 5          # cache-to-cache transfer
 ```
-大小欄位接受整數（bytes）或 `B/KiB/MiB` 字串。`sim/config.py` 載入時驗證：
-- `l1d.size`、`line_size`、`assoc` 皆為 2 的冪，且 `size % (line_size × assoc) == 0`（算出 set 數）
-- `dmem.size` 是 `line_size` 的倍數；`imem.size`、`dmem.size` 是 4 的倍數
-- 程式的 `.text` 放得進 IMEM、`.data` + stack 放得進 DMEM，否則載入時報錯
-- `l1d.size > dmem.size` 合法但會發出警告（整個 DMEM 都放得進 cache）
+載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。
 
-**Stack 配置：** 每個核心的 stack 從 DMEM 尾端往下切，每核一段（`stack_size_per_core` 也在 config）；`sp` 由模擬器初始化。
+### 2.5 C 程式與執行環境（bare-metal）
+- 工具鏈：**xPack GNU RISC-V Embedded GCC**（`riscv-none-elf-gcc`，Windows 解壓即用）。
+- 編譯參數：`-march=rv32ima -mabi=ilp32 -O1 -ffreestanding -nostdlib -msmall-data-limit=0 -mno-relax -T programs/runtime/link.ld`
+  （關掉 small-data 與 relax，反組譯出來的位址存取比較直白、好講解。）
+- 開機：模擬器在 reset 時直接設定每核 `pc = _start`、`a0 = hartid`、`sp = 該核 stack 頂端`（取代 bootloader，學生不用讀 CSR）。
+- `programs/runtime/`：
+  - `crt0.S`：`_start: call main` → `ecall` 結束（約 5 行）
+  - `link.ld`：IMEM/DMEM 位址對應
+  - `rvcoh.h`：`hart_exit()`、`putchar()`（ecall）、`spin_lock()`/`spin_unlock()`、`barrier()`（用 `__atomic` builtin，編成 LR/SC/AMO）
+  - `mini_lib.c`：`memset`、`memcpy`（GCC 可能自動呼叫）
+- 所有核心跑同一個 ELF，`main(int hartid)` 依 hartid 分工。共享變數宣告為 `volatile`，避免被最佳化掉。
+- **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就用 `python tools/build_programs.py` 重編。
 
-### 2.5 Miss 分類
-每個 miss 標記為 `cold` / `capacity` / `conflict` / `coherence`（再細分 true sharing / false sharing），這是 RQ1 的核心資料。
+### 2.6 統計
+每核：指令數、load/store 數、hit/miss（miss 分 `cold` / `coherence`（之前有但被 invalidate）/ `eviction`）、invalidation 次數、write-back 次數。
+匯流排：各種交易次數、cache-to-cache 傳輸次數、忙碌 cycle 數。
 
 ---
 
@@ -129,144 +148,142 @@ coherence:
 
 ```
 FP/
-├── CLAUDE.md                    # AI 每次新對話自動載入的規則（保持精簡）
-├── README.md                    # 給人看：安裝、執行、範例指令
-├── pyproject.toml               # 套件設定、依賴、pytest 設定
+├── CLAUDE.md                    # AI 每次新對話自動載入的規則
+├── README.md                    # 給學生：安裝、執行 demo、按鍵說明
+├── pyproject.toml               # 依賴：pygame-ce, pyyaml；開發：pytest, ruff
 ├── .gitignore
-├── .claude/
-│   └── settings.json            # AI 讀取限制（硬性 deny 大型產出）
+├── .claude/settings.json        # AI 讀取限制（硬性 deny）
 │
 ├── docs/
-│   ├── PROJECT_PLAN.md          # 本文件：藍圖、範圍、里程碑
+│   ├── PROJECT_PLAN.md          # 本文件
 │   ├── STATUS.md                # 目前進度 + 下一步（AI 每次必讀，≤ 60 行）
-│   ├── DECISIONS.md             # 設計決策紀錄（只追加，不改舊條目）
-│   ├── architecture.md          # 模組介面、資料流、trace schema 正式定義
+│   ├── DECISIONS.md             # 設計決策紀錄（只追加）
+│   ├── architecture.md          # 類別之間怎麼互動、step() 細節、Event 欄位
 │   ├── protocols/
-│   │   ├── msi.md               # 狀態轉移表（processor 事件 × snoop 事件）
+│   │   ├── msi.md               # 狀態轉移表（CPU 事件 × snoop 事件）
 │   │   ├── mesi.md
 │   │   └── moesi.md
-│   ├── report/                  # 期末報告草稿、圖表引用
-│   └── references/              # 論文 PDF、RISC-V spec（AI 預設不讀）
+│   └── references/              # 論文 / RISC-V spec PDF（AI 預設不讀）
 │
-├── src/rvcoh/
-│   ├── __init__.py
-│   ├── cli.py                   # `python -m rvcoh run ...` 入口
-│   ├── isa/
-│   │   ├── instructions.py      # 指令定義表（opcode/funct/格式）
-│   │   ├── decoder.py           # 32-bit word → Instruction
-│   │   └── assembler.py         # .s → (text image, data image)，兩段分開輸出
-│   ├── core/
-│   │   ├── hart.py              # 單一核心：fetch/decode/execute，stall 狀態
-│   │   └── regfile.py
-│   ├── memory/
-│   │   ├── instruction_memory.py  # IMEM：唯讀、大小可變、只供 fetch
-│   │   ├── data_memory.py       # DMEM（main memory）：大小可變、以 line 為單位供 bus 存取
-│   │   ├── cache.py             # set/way/LRU、line 資料（容量由 config 決定）；不含 protocol 邏輯
-│   │   └── bus.py               # 仲裁、廣播 snoop、交易計數
-│   ├── coherence/
-│   │   ├── base.py              # Protocol 介面 + 共用型別（BusTx、State）
+├── rvcoh/                       # 模擬器本體（扁平結構，一個檔案 ≈ 一個硬體元件）
+│   ├── __main__.py              # `python -m rvcoh <scenario>`：啟動 UI；`--headless` 只跑不畫
+│   ├── config.py                # YAML → dataclass + 驗證
+│   ├── elf_loader.py            # 精簡 ELF32 loader：載入 PT_LOAD 段、讀符號表
+│   ├── memory.py                # InstructionMemory, DataMemory
+│   ├── decoder.py               # 32-bit word → Instruction；disassemble() 給 UI 用
+│   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
+│   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
+│   ├── bus.py                   # 請求佇列、round-robin、廣播 snoop
+│   ├── protocols/
 │   │   ├── msi.py
 │   │   ├── mesi.py
 │   │   └── moesi.py
-│   └── sim/
-│       ├── config.py            # 讀 configs/*.yaml → dataclass
-│       ├── system.py            # 組裝 N 核 + cache + bus + memory
-│       ├── scheduler.py         # 主迴圈（cycle 推進）
-│       ├── trace.py             # TraceWriter（JSONL）
-│       ├── stats.py             # 計數器、miss 分類、輸出 CSV
-│       └── checker.py           # Invariant checker、golden model 比對
+│   ├── events.py                # Event dataclass（UI 與統計共用）
+│   ├── stats.py
+│   ├── checker.py               # SWMR / data-value invariant
+│   └── system.py                # 組裝所有元件；step()、reset()、run_until()
 │
-├── programs/                    # RISC-V 組合語言測試/實驗程式
-│   ├── basic/                   # 單核功能測試用
-│   └── workloads/
-│       ├── false_sharing.s
-│       ├── true_sharing_counter.s
-│       ├── spinlock_lrsc.s
-│       ├── spinlock_ttas.s
-│       └── producer_consumer.s
+├── ui/                          # pygame 介面（只呼叫 System 的公開方法、讀狀態）
+│   ├── app.py                   # 主迴圈：處理按鍵 → step → 畫面
+│   ├── theme.py                 # 顏色（每個 coherence 狀態一色）、字型、版面尺寸
+│   ├── core_panel.py            # 暫存器、PC、目前指令反組譯
+│   ├── cache_panel.py           # L1 表格：set/way、tag、狀態色塊、資料、變數名
+│   ├── bus_panel.py             # 本 cycle 匯流排交易 + 最近事件紀錄
+│   └── memory_panel.py          # DMEM 內容（以 C 變數名標示）
 │
-├── configs/                     # 實驗設定（YAML）
-│   ├── default.yaml             # 欄位見 §2.4
-│   └── sweeps/                  # 參數掃描用（如 l1d.size、dmem.size、line_size）
+├── programs/
+│   ├── runtime/                 # crt0.S, link.ld, rvcoh.h, mini_lib.c
+│   ├── isa_tests/               # 指令測試用的小 .S / .c（給 pytest）
+│   └── scenarios/
+│       └── s2_false_sharing/    # 每個教學情境一個資料夾
+│           ├── main.c
+│           ├── config.yaml
+│           ├── GUIDE.md         # 給學生：這個 demo 要看什麼、按幾下會發生什麼
+│           └── main.elf         # 編好的檔案（commit 進 repo）
 │
-├── tests/
-│   ├── unit/                    # 每個模組對應一個 test_*.py
-│   └── integration/             # 多核 + protocol 端到端、golden model 比對
+├── tools/
+│   └── build_programs.py        # 呼叫 riscv-none-elf-gcc 編譯所有程式
 │
-├── experiments/                 # 每個實驗一個資料夾，對應一個 RQ
-│   └── exp01_false_sharing/
-│       ├── README.md            # 實驗目的、變因、怎麼跑、結論
-│       └── run.py               # 跑 sweep → 寫到 results/
-│
-├── tools/                       # 輔助腳本（例如 trace_summary.py：摘要大型 trace）
-│
-├── results/                     # 全部是產出物，gitignore
-│   ├── raw/                     # *.jsonl trace（可能很大，AI 不直接讀）
-│   ├── summary/                 # *.csv 統計
-│   └── figures/                 # *.png / *.svg
-│
-├── viz/                         # 視覺化介面（只讀 results/，不 import 模擬器內部）
-│   ├── app.py
-│   └── components/
-│
-└── notebooks/                   # 個人探索用（AI 預設不讀）
+└── tests/
+    ├── unit/                    # test_decoder.py, test_cache.py, test_msi.py …
+    └── integration/             # 多核跑 scenario、與無 cache 的 golden model 比對最終記憶體
 ```
 
 ---
 
-## 4. 技術選擇
+## 4. pygame 畫面規劃
 
-| 項目 | 選擇 | 理由 |
-|---|---|---|
-| Python | 3.11+ | dataclass、match 語法、效能較好 |
-| 測試 | pytest | 標準 |
-| 設定檔 | YAML（PyYAML） | 實驗參數好讀好改 |
-| 程式碼品質 | ruff（lint + format） | 一個工具搞定 |
-| 圖表 | matplotlib | 報告用靜態圖 |
-| 視覺化介面 | Streamlit（MVP） | 純 Python、快速；因為只讀 trace 檔，日後要換成 HTML/JS 或其他框架不影響模擬器 |
-| RISC-V 程式來源 | 自寫組譯器（主線）；ELF 載入（延伸） | Windows 上裝 GCC toolchain 麻煩，且實驗程式都很小 |
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ Cycle 1234   Protocol: MESI   [Space]step [Enter]run/pause [B]back [R]reset │
+├─────────────────────────────┬─────────────────────────────┬──────────────┤
+│ HART 0          running     │ HART 1          stalled     │ BUS          │
+│ pc 0x0000_0040  sw a5,0(a4) │ pc 0x0000_0044  lw a5,0(a4) │ ▶ BusRdX     │
+│ a0 0  a4 0x8000_0010 …      │ a0 1  a4 0x8000_0014 …      │   from H1    │
+│ L1 D$                       │ L1 D$                       │   line 0x…10 │
+│ set way tag   st  data      │ set way tag   st  data      │ H0: M→I flush│
+│  0   0  0x80… [M] 07 00 …   │  0   0  0x80… [I] -- -- …   │──────────────│
+│  1   0  0x80… [S] 2a 00 …   │  1   0  0x80… [S] 2a 00 …   │ recent events│
+├─────────────────────────────┴─────────────────────────────┤ …           │
+│ DMEM  0x8000_0010 counter_a = 7   counter_b = 3  (same line!)│ STATS       │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+- 狀態色：M 紅、O 橙、E 紫、S 綠、I 灰（在 `theme.py` 集中定義）。
+- 本 cycle 有變化的 cache line 外框高亮；事件文字用完整句子（例："Hart 0 snooped BusRdX → M→I, flushed line to bus"）。
+- 目標解析度 1280×720，字要大到投影機後排看得清楚。
 
 ---
 
-## 5. 里程碑
+## 5. 程式碼風格（給學生讀的程式）
 
-每個里程碑都要符合「完成定義」：**有測試、測試全過、STATUS.md 已更新**。
+1. 一個 class 對應一個硬體元件；欄位名稱就是硬體名詞（`regs`、`pc`、`tag`、`state`、`dirty`）。
+2. 解碼與執行用直白的 `if/elif`（或 `match`），像 CHIP-8 一樣，一條指令一個分支。
+3. 不用 metaclass、decorator 註冊、動態 `getattr` 分派、深層繼承（最多一層，只繼承抽象介面）。
+4. 寧可重複，不要過度抽象：三個 protocol 檔案各自完整。
+5. 函式 ≤ 40 行；檔案 ≤ 400 行。
+6. 每個檔案開頭有 docstring：這個元件對應哪個硬體概念、跟其他元件怎麼互動。
+7. 32-bit 整數處理集中在一處（`to_signed()`、`MASK32`），不要到處散落位元技巧。
+8. 模擬器只依賴標準函式庫 + PyYAML；pygame 只在 `ui/` 使用。
+9. 註解、識別字、docstring 用英文；文件（docs/、GUIDE.md、README）用繁體中文。
+
+---
+
+## 6. 里程碑
+
+完成定義：**有測試、測試全過、STATUS.md 已更新**。
 
 | 里程碑 | 內容 | 完成條件 |
 |---|---|---|
-| **M0 骨架** | pyproject、資料夾、pytest、ruff、CLI 空殼、git init | `pytest` 可跑、`python -m rvcoh --help` 可用 |
-| **M1 單核 ISS** | RV32I decoder/執行、組譯器（text/data 分段）、**IMEM/DMEM 分離**（尚無 cache）、config 載入與驗證（含 imem/dmem 大小） | `programs/basic/` 全部跑出正確結果；每類指令都有單元測試；越界存取與放不下的程式會正確報錯 |
-| **M2 單核 + L1** | cache.py（set/way/LRU/write-back，**容量/line/assoc 由 config 決定**）、stats、miss 分類（cold/capacity/conflict） | 與無 cache 版本結果一致；hit/miss 數與手算一致；同一程式在多種 l1d.size 下都正確 |
-| **M3 多核 + MSI** | system/scheduler/bus、MSI、trace、invariant checker | 多核 workload 的最終記憶體與 golden model 一致；checker 全程無違規 |
-| **M4 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE；MESI、MOESI；所有 workload | 三種 protocol 都通過 M3 的同一套整合測試 |
-| **M5 實驗** | experiments/exp01–05 對應 RQ1–RQ5，輸出 CSV + 圖 | 每個實驗 README 寫有結論；圖可重現 |
-| **M6 視覺化** | trace 回放：各核 cache 表格（狀態上色）、匯流排時間軸、逐 cycle 前進/後退、統計圖 | 能載入任一 trace 並回放；大 trace（>10 萬事件）不卡死 |
-| **M7 延伸（選做）** | directory protocol / store buffer / ELF 載入 | 視時間決定 |
+| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、`build_programs.py` | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 |
+| **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 |
+| **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 |
+| **M3 單核 + L1** | cache.py（大小可設定）、stats、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；畫面看得到 hit/miss |
+| **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 多核程式最終記憶體與 golden model 一致；checker 無違規；S1 可 demo |
+| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 |
+| **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 |
+| **M7 選做** | 雙畫面對照模式、統計匯出 + 圖表 | — |
 
-**建議順序的理由：** M1–M2 先在單核把 ISA 與 cache 做對，M3 才引入 coherence；否則 bug 會分不清是 ISA、cache 還是 protocol 的問題。
-
----
-
-## 6. 驗證策略
-
-1. **單元測試**：每條指令、cache 的 set/way 對應、LRU、每個 protocol 的每一列狀態轉移、config 驗證（各種不合法的 l1d/imem/dmem 大小組合要被拒絕）。
-   - cache 與記憶體測試用 `pytest.mark.parametrize` 跑多組 `l1d.size` / `dmem.size`，確保沒有偷偷寫死大小。
-   - IMEM/DMEM 隔離測試：load 一個 `.text` 標籤的位址不能讀到指令、store 不能改到指令。
-2. **Protocol 轉移表測試**：`docs/protocols/*.md` 的表格與程式中的轉移表一對一對應，測試逐列檢查。
-3. **Invariant checker**（每 cycle）：
-   - SWMR：任一 line 同時最多一個 M（或 E），有 M/E 時其他核必為 I。
-   - Data-value：讀到的值 = 最後一次寫入的值。
-4. **Golden model**：同一程式在「無 cache 單一共享記憶體」模式下執行，最終記憶體與暫存器需一致（在確定性排程下）。
-5. **Regression**：每個 workload 的關鍵統計數存成 snapshot，改程式後比對，避免無意間改變行為。
+**為什麼 UI 提前到 M2：** demo 是本專案的產品；UI 早出來，之後每加一個功能（cache、多核、protocol）都能馬上在畫面上驗證，也最容易發現 bug。
 
 ---
 
-## 7. 風險與對策
+## 7. 驗證策略
+
+1. **ISA 測試**：`programs/isa_tests/` 每類指令一支小程式，跑完檢查暫存器 / 記憶體期望值。
+2. **Cache 單元測試**：set/tag 計算、LRU、write-back；用 `pytest.mark.parametrize` 跑多組 `l1d.size`、`line_size`、`assoc`、`dmem.size`。
+3. **Protocol 轉移表測試**：逐列對照 `docs/protocols/<p>.md`。
+4. **Invariant checker**（每 cycle）：同一條 line 最多一個 M/E（MOESI 另含最多一個 O）；有 M/E 時其他核必為 I；讀到的值等於最後寫入值。
+5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致。
+6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
+
+---
+
+## 8. 風險與對策
 
 | 風險 | 對策 |
 |---|---|
-| 組譯器範圍蔓延 | 只支援 `programs/` 實際用到的指令與 pseudo；需要新的才加 |
-| Python 太慢、trace 太大 | 事件可依類型開關；workload 迭代數可調；先求正確再求快 |
-| Protocol 有 race/邊界情況 bug | atomic bus 簡化模型 + 每 cycle invariant checker |
-| AI 協作時上下文爆掉、讀到大檔 | 見 CLAUDE.md 讀取規則與 `.claude/settings.json` deny 清單 |
-| 視覺化拖垮進度 | M6 放最後；M5 先用 matplotlib 產出報告所需的圖 |
+| GCC 產生意料外的指令或段（.sdata、memcpy 呼叫） | 固定編譯參數（§2.5）；runtime 提供 memset/memcpy；loader 遇到不認得的段明確報錯 |
+| 程式碼為了功能逐漸變得難讀 | §5 風格規則寫進 CLAUDE.md；每個里程碑結束檢查檔案行數 |
+| 畫面塞不下（核心多、cache 大） | 預設 2 核、小 cache；cache_panel 支援捲動；4 核時改精簡模式 |
+| C 編譯器把共享變數最佳化掉，demo 看不到現象 | 共享變數一律 `volatile`；GUIDE 附上反組譯片段 |
+| AI 協作時上下文爆掉 | 見 CLAUDE.md 讀取規則與 `.claude/settings.json` |
