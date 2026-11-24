@@ -1,7 +1,20 @@
 # 專案計劃：RISC-V 多核心 L1 Cache Coherence 教學模擬器（rvcoh）
 
-> 本文件是專案的「藍圖」，不常變動。目前做到哪裡、下一步是什麼，請看 [STATUS.md](STATUS.md)。
+> 本文件是專案的「藍圖」，不常變動；唯一經常更新的是 **§0 協作者名單** 與 **§6.1 進度追蹤表**（每個項目開工與完成時都要填，規則見 CLAUDE.md）。
+> 目前做到哪裡、下一步是什麼，請看 [STATUS.md](STATUS.md)。
 > 設計決策的理由記在 [DECISIONS.md](DECISIONS.md)。
+
+---
+
+## 0. 協作者
+| 名稱 | GitHub 帳號 | git 名稱（commit 作者） | 主要負責範圍 | 加入日期 |
+|---|---|---|---|---|
+| 謝旻晏 | BunanSia | （待填） | （待填） | 2026-11-24 |
+| 楊凱鈞 | jackson8994 | JacksonYang | （待填） | 2026-11-24 |
+| 張毓倫 | chullukechul | （待填） | （待填） | 2026-11-24 |
+| 吳宗喬 | （待填） | （待填） | （待填） | 2026-11-24 |
+
+新成員加入時在此加一列。DECISIONS 的「提出者」與追蹤表可能出現 git 名稱，以本表對照。各工作項目的負責人與協作者記在 §6.1 進度追蹤表。
 
 ---
 
@@ -17,8 +30,8 @@
 
 | | CHIP-8 | rvcoh |
 |---|---|---|
-| 核心數 | 1 | 1–4（可設定） |
-| 指令 | 35 條自訂指令 | RV32IMA（約 55 條真實 RISC-V 指令） |
+| 核心數 | 1 | 1–8（可設定；UI 最多顯示 4 核，5–8 核只用於 headless 實驗） |
+| 指令 | 35 條自訂指令 | RV32IMA（59 條真實 RISC-V 指令，清單見 `isa.md`） |
 | 記憶體 | 一塊 4 KiB | IMEM + DMEM（大小可設定）+ 每核 L1 D-cache（大小可設定） |
 | 程式來源 | ROM 檔 | C 程式 → GCC → ELF |
 | 新概念 | — | 匯流排、snooping、coherence 狀態機、atomic 指令 |
@@ -48,7 +61,10 @@
 
 **研究方法：**
 - 每個 RQ 一個資料夾 `experiments/rqN_*/`：`run.py` 跑參數掃描（headless）、寫 CSV，`plot.py` 從 CSV 畫圖，`README.md` 記錄假設、設定、結果與結論。
-- 每組參數固定 seed，可完全重現；`run.py` 跑完把 git commit 編號與 config 一起寫進 CSV 的 metadata。
+- 模擬器沒有任何亂數來源，同一組參數必定得到相同結果。workload 若需要亂數資料，在 C 程式內用固定種子的簡單 LCG 產生（種子寫在程式裡，不是模擬器參數）。
+- `run.py` 跑完把 git commit 編號與完整 config 一起記錄成 metadata（格式見 `metrics.md`）。
+- 所有 RQ 使用同一套指標定義（`metrics.md`），不同人做的 RQ 結果才能互相比較。
+- **RQ1 / S2 的 padding 一律補到 64 bytes**（掃描的最大 line size）：同一支 ELF 適用所有 line size，不必為每種 line size 重編（D014）。
 
 **研究的限制（報告中要寫明）：**
 - 時序模型是簡化的（固定延遲、atomic bus、in-order、無 store buffer），**絕對 cycle 數不代表真實硬體**；結論以**相對比較**與**趨勢**為主（例如「MESI 比 MSI 少 X% 匯流排交易」）。
@@ -106,15 +122,27 @@
 
 **後退一步**的實作：重設後重跑到 `cycle - 1`（模擬是確定性的）。程式很短，比存快照好懂。
 
+交易在哪個 cycle 生效、各種交易的延遲、同 cycle 內各核的順序、排隊中請求過期等細節，見 [cache_and_bus.md](cache_and_bus.md)。
+
 ### 2.2 Protocol 的寫法
-每個 protocol 一個獨立檔案、一個 class，兩個方法：
+每個 protocol 一個獨立檔案、一個 class，一個常數 + 四個方法（D013）：
 ```python
-def on_cpu(self, state, op):      # op: "read" | "write"
-    """Return (new_state, bus_request or None)."""
-def on_snoop(self, state, bus_tx):  # bus_tx: "BusRd" | "BusRdX" | "BusUpgr"
+INVALID = "I"                         # state of an empty or invalidated line
+
+def on_cpu(self, state, op):          # op: "read" | "write"
+    """Return (new_state, None) on a hit, or (None, bus_tx) if the bus is needed."""
+def on_fill(self, bus_tx, shared):    # my own bus_tx finished; shared: another cache had a copy
+    """Return the new state of my line."""
+def on_snoop(self, state, bus_tx):    # someone else's bus_tx
     """Return (new_state, supply_data: bool, write_back: bool)."""
+def on_evict(self, state):            # my line is chosen as the LRU victim
+    """Return True if the line must be written back to memory."""
 ```
-內容是**對著課本狀態圖逐條寫的 `if/elif`**，並和 `docs/protocols/<p>.md` 的表格一一對應。MESI 不繼承 MSI、MOESI 不繼承 MESI：寧可重複，讓每個檔案單獨讀得懂。
+- 會被 snoop 的交易：`BusRd`、`BusRdX`、`BusUpgr`。另有 `WriteBack`（evict 時寫回 DMEM），佔用匯流排但不被 snoop。
+- `on_fill` 的 `shared` 由匯流排算出：snoop 前有任何其他 cache 的該 line 狀態不是 `INVALID`。MESI 用它決定讀 miss 後變 E 還是 S；MSI 忽略它。
+- `cache.py` 只透過 `INVALID` 與這四個方法得知狀態的意義，不寫死任何狀態名稱。
+
+內容是**對著課本狀態圖逐條寫的 `if/elif`**，並和 `docs/protocols/<p>.md` 的表格一一對應（表格分 CPU 事件、fill、snoop、evict 四段）。MESI 不繼承 MSI、MOESI 不繼承 MESI：寧可重複，讓每個檔案單獨讀得懂。
 
 ### 2.3 記憶體與位址
 | 區域 | 起始位址 | 大小 | 內容 | 存取者 |
@@ -125,6 +153,7 @@ def on_snoop(self, state, bus_tx):  # bus_tx: "BusRd" | "BusRdX" | "BusUpgr"
 - 這是合法的 RISC-V 系統：同一位址空間、實體分開的記憶體（類似嵌入式核心的 ICCM/DCCM）。
 - 越界或打錯區域 → 模擬器停止並報錯，指出 hart、PC、位址。
 - 各核 stack 從 DMEM 尾端往下切，每核 `stack_size` bytes（須為 line size 倍數，避免 stack 之間 false sharing）。
+- C 程式看到的完整環境（ecall、程式結束條件、lock/barrier 寫法、資料擺放）見 [platform.md](platform.md)。
 
 ### 2.4 Config（YAML）
 ```yaml
@@ -144,7 +173,7 @@ l1d:
   assoc: 2                # 1 = direct-mapped
   c2c_latency: 5          # cache-to-cache transfer
 ```
-載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。
+載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。完整欄位表、單位、預設值、合併規則見 [config.md](config.md)。
 
 ### 2.5 C 程式與執行環境（bare-metal）
 - 工具鏈：**xPack GNU RISC-V Embedded GCC**（`riscv-none-elf-gcc`，Windows 解壓即用）。
@@ -158,6 +187,7 @@ l1d:
   - `mini_lib.c`：`memset`、`memcpy`（GCC 可能自動呼叫）
 - 所有核心跑同一個 ELF，`main(int hartid, int num_cores)` 依 hartid 分工。共享變數宣告為 `volatile`，避免被最佳化掉。
 - **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就用 `python tools/build_programs.py` 重編。
+- 支援的指令清單與規格中「由實作決定」的部分（未對齊存取、LR/SC reservation、AMO）見 [isa.md](isa.md)。
 
 ### 2.6 統計與 miss 分類
 每核：指令數、load/store 數、hit/miss、invalidation 次數、write-back 次數、lock 取得延遲（由 `rvcoh.h` 的 lock 函式透過 ecall 標記開始/結束）。
@@ -173,6 +203,8 @@ l1d:
 
 影子 cache 只記 tag、不存資料，約 30 行，好讀。
 
+每個計數器的精確定義、CSV 欄位格式見 [metrics.md](metrics.md)；miss 分類的邊界情況（寫到 S 算不算 miss 等）見 [cache_and_bus.md](cache_and_bus.md)。
+
 ### 2.7 無畫面執行與實驗
 - `rvcoh.system.run_headless(config, elf_path, max_cycles) -> Stats`：不碰 pygame，給 pytest 與實驗共用。
 - CLI：`python -m rvcoh run <scenario 或 elf> --config ... --headless` 印出統計。
@@ -185,17 +217,25 @@ l1d:
 
 ```
 FP/
-├── CLAUDE.md                    # AI 每次新對話自動載入的規則
+├── CLAUDE.md                    # 協作規則（AI 每次新對話自動載入；人類協作者也要遵守）
 ├── README.md                    # 給學生：安裝、執行 demo、按鍵說明
 ├── pyproject.toml               # 依賴：pygame-ce, pyyaml；實驗：matplotlib；開發：pytest, ruff
 ├── .gitignore
-├── .claude/settings.json        # AI 讀取限制（硬性 deny）
+├── .gitattributes               # 換行一律 LF、.elf 視為二進位（Windows 多人協作必要）
+├── .github/
+│   └── pull_request_template.md # PR 檢查清單（測試、lint、追蹤表已填）
+├── .claude/settings.json        # AI 讀取限制（硬性 deny，共用）
 │
 ├── docs/
 │   ├── PROJECT_PLAN.md          # 本文件
 │   ├── STATUS.md                # 目前進度 + 下一步（AI 每次必讀，≤ 60 行）
 │   ├── DECISIONS.md             # 設計決策紀錄（只追加）
-│   ├── architecture.md          # 類別之間怎麼互動、step() 細節、Event 欄位
+│   ├── architecture.md          # 類別之間怎麼互動、step() 流程、Event 欄位（只寫骨架，細節在下列文件）
+│   ├── cache_and_bus.md         # cache/bus 時序、protocol 介面細節、競爭情況、miss 分類邊界
+│   ├── platform.md              # C 程式看到的環境：記憶體配置、ecall、結束條件、lock/barrier
+│   ├── isa.md                   # 支援指令清單 + 本專案的實作選擇（不重寫 RISC-V 規格）
+│   ├── config.md                # config 欄位、單位、預設值、驗證與合併規則
+│   ├── metrics.md               # 統計指標定義、CSV 格式（所有 RQ 共用）
 │   ├── protocols/
 │   │   ├── msi.md               # 狀態轉移表（CPU 事件 × snoop 事件）
 │   │   ├── mesi.md
@@ -298,23 +338,80 @@ FP/
 
 ## 6. 里程碑
 
-完成定義：**有測試、測試全過、STATUS.md 已更新**。
+完成定義：**有測試、測試全過、PR 已 review 並合併、STATUS.md 已更新、§6.1 追蹤表已填寫**。
 
-| 里程碑 | 內容 | 完成條件 |
-|---|---|---|
-| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、`build_programs.py` | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 |
-| **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 |
-| **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 |
-| **M3 單核 + L1** | cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss |
-| **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 多核程式最終記憶體與 golden model 一致；checker 無違規；S1 可 demo |
-| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 |
-| **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 |
-| **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README |
-| **M8 選做** | 雙畫面對照模式、true/false sharing 細分 | — |
+| 里程碑 | 內容 | 完成條件 | 狀態 | 預計完成 | 實際完成 |
+|---|---|---|---|---|---|
+| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、`build_programs.py`；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 未開始 | — | — |
+| **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 未開始 | — | — |
+| **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 未開始 | — | — |
+| **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 未開始 | — | — |
+| **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 未開始 | — | — |
+| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 未開始 | — | — |
+| **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
+| **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README | 未開始 | — | — |
+| **M8 選做** | 雙畫面對照模式、true/false sharing 細分 | — | 未開始 | — | — |
 
 M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 
 **為什麼 UI 提前到 M2：** demo 是本專案的產品；UI 早出來，之後每加一個功能（cache、多核、protocol）都能馬上在畫面上驗證，也最容易發現 bug。
+
+**可以平行的工作：** 同一里程碑內，介面先講好（寫進 `docs/architecture.md`）後，下表的項目大多可分給不同人。跨里程碑的依賴：M1 → M2/M3 → M4 → M5 → M6/M7；M2（UI）可與 M3（cache）平行。
+
+### 6.1 進度追蹤表
+**狀態**只用這五個值：`未開始`、`進行中`、`審查中`（PR 已送、等 review）、`完成`、`暫停`。日期格式 `YYYY-MM-DD`。
+**協作者**：除負責人外，有參與寫程式、review、提供測試的人。**PR**：填編號（如 `#12`）。
+開工與完成時怎麼填，見 CLAUDE.md「進度追蹤表規則」。
+
+| 編號 | 項目 | 狀態 | 負責人 | 協作者 | 預計完成 | 實際完成 | PR | 備註 |
+|---|---|---|---|---|---|---|---|---|
+| M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 未開始 | | | | | | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015） |
+| M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 未開始 | | | | | | |
+| M0.3 | `tools/build_programs.py` + 最小 C 程式、objdump 確認位址 | 未開始 | | | | | | |
+| M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
+| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 未開始 | | | | | | 平行開發前必須先完成；只寫骨架，細節留給下列文件 |
+| M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；M0.2 前完成，定案後 PLAN §2.3、§2.5 縮成摘要 |
+| M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
+| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
+| M1.1 | `config.py`：YAML → dataclass + 驗證 | 未開始 | | | | | | |
+| M1.2 | `elf_loader.py` | 未開始 | | | | | | |
+| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 未開始 | | | | | | |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 未開始 | | | | | | |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 未開始 | | | | | | |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 未開始 | | | | | | |
+| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
+| M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
+| M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
+| M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 未開始 | | | | | | 骨架已建立；M3.1 前完成，M4 前全部定案 |
+| M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
+| M3.2 | `stats.py` | 未開始 | | | | | | |
+| M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
+| M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
+| M3.5 | `docs/metrics.md` 初版（MET-1～MET-7） | 未開始 | | | | | | 骨架已建立；M3.2 前出初版，M7 前定稿 |
+| M4.1 | `bus.py` + `system.py` 多核 | 未開始 | | | | | | |
+| M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 未開始 | | | | | | |
+| M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
+| M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
+| M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
+| M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
+| M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |
+| M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
+| M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
+| M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | |
+| M6.3 | S3 Spinlock TAS vs. TTAS | 未開始 | | | | | | |
+| M6.4 | S4 MSI vs. MESI | 未開始 | | | | | | |
+| M6.5 | S5 MESI vs. MOESI | 未開始 | | | | | | |
+| M6.6 | S6 L1 容量 | 未開始 | | | | | | |
+| M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
+| M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | RQ 前置 |
+| M7.1 | RQ1 False sharing | 未開始 | | | | | | |
+| M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
+| M7.3 | RQ3 Lock 寫法 | 未開始 | | | | | | |
+| M7.4 | RQ4 核心數擴展 | 未開始 | | | | | | |
+| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | |
+| M7.6 | `docs/report/` 研究報告 | 未開始 | | | | | | |
+| M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
+| M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
 
 ---
 
@@ -324,7 +421,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 2. **Cache 單元測試**：set/tag 計算、LRU、write-back；用 `pytest.mark.parametrize` 跑多組 `l1d.size`、`line_size`、`assoc`、`dmem.size`。
 3. **Protocol 轉移表測試**：逐列對照 `docs/protocols/<p>.md`。
 4. **Invariant checker**（每 cycle）：同一條 line 最多一個 M/E（MOESI 另含最多一個 O）；有 M/E 時其他核必為 I；讀到的值等於最後寫入值。
-5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致。
+5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致。**只適用於最終結果與執行交錯無關的程式**：各核只寫自己的區域，或共享資料只做可交換的更新（例如用 lock / AMO 保護的計數器累加）。結果取決於誰先搶到 lock 的程式（例如依取得順序寫入陣列）不做 golden 比對，只靠第 4 點的 checker。每支測試程式在註解標明是否適用。
 6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。
 8. **實驗合理性檢查**：每個 RQ 先寫下預期趨勢（例：padding 後 coherence miss 應接近 0），結果違反預期時先懷疑模擬器 bug，查清楚才寫結論。
@@ -340,5 +437,9 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | 畫面塞不下（核心多、cache 大） | 預設 2 核、小 cache；cache_panel 支援捲動；4 核時改精簡模式 |
 | C 編譯器把共享變數最佳化掉，demo 看不到現象 | 共享變數一律 `volatile`；GUIDE 附上反組譯片段 |
 | AI 協作時上下文爆掉 | 見 CLAUDE.md 讀取規則與 `.claude/settings.json` |
+| 多人同時做同一件事、或改同一個檔案 | 開工先在 §6.1 認領並開 draft PR；介面先寫進 `architecture.md` 再分工；PR 保持小 |
+| 合併衝突（尤其 `.elf`、STATUS、追蹤表） | 送 PR 前 rebase 到最新 `main`；`.elf` 衝突一律重編；規則見 CLAUDE.md |
+| Windows 換行（CRLF）造成整檔 diff | `.gitattributes` 統一 LF |
+| 有人做完但沒人知道 / 進度表過時 | PR 模板檢查清單含「已填追蹤表」；reviewer 沒看到就不核准 |
 | 簡化時序讓研究結論被質疑 | 只做相對比較；§1.4 限制寫進報告；延遲參數做一次敏感度測試（改變 memory latency 看結論是否不變） |
 | Python 跑 8 核參數掃描太慢 | headless 模式關掉事件文字與 checker；workload 迭代次數可調；掃描可多行程平行（`multiprocessing`，只在 experiments/ 使用） |
