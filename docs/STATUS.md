@@ -7,7 +7,7 @@
 **目前里程碑：** M0 骨架與工具鏈（尚未開始寫程式）
 
 ## 目前狀態
-- 已完成：專案計劃、AI 協作規則、git repo（`main` 分支）。
+- 已完成：專案計劃、AI 協作規則、GitHub private repo `jackson8994/rvcoh`（只允許 squash merge、合併後自動刪分支）。
 - 已定案（見 DECISIONS D005–D014）：
   - 定位：大學生教學 demo，CHIP-8 風格，好讀 > 真實 > 速度
   - C 程式 → xPack `riscv-none-elf-gcc` → ELF，自寫精簡 ELF loader
@@ -20,13 +20,14 @@
   - 計劃一致性修正：核心數 1–8、刪 seed、golden model 適用範圍、padding 補到 64 bytes（D014）
 - 細部規格文件骨架已建立：`cache_and_bus`、`platform`、`isa`、`config`、`metrics`，各列出待決定項目與建議（追蹤表 M0.6–M0.8、M3.0、M3.5）。
 - 程式碼：尚無。
-- 分支：`docs/m0-detail-docs`（協作規則、協作者名單、細部文件骨架已 commit，尚未推上 remote——remote 還沒建立）。
+- 分支：`docs/m0-detail-docs`（協作規則、協作者名單、細部文件骨架），已開 PR 等待 review。
 
 ## 進行中
 - （無；見 PLAN §6.1 狀態為「進行中」的項目）
 
 ## 下一步（M0）
-1. 建立 GitHub remote，推上 `main`，設定 `main` 保護（禁止直接 push、合併需 1 位 review、只允許 squash merge）；邀請協作者並在 PLAN §0 填入 GitHub 帳號。
+1. 邀請其他三位協作者加入 repo，並在 PLAN §0 填入 GitHub 帳號；由其中一位 review 並合併第一個 PR。
+   - **`main` 分支保護尚未生效**：private repo 需要 GitHub Pro（403）。楊凱鈞取得 Pro（Student Developer Pack）後設定：合併需 PR + 1 位 review、管理員不可略過、禁止 force-push 與刪除。生效前大家自律遵守。
 2. 建立 `.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；dev：pytest、ruff）、`rvcoh/` 與 `ui/` 空套件、`tests/`（M0.1）。
 3. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）（M0.4）。
 4. 寫 `programs/runtime/`：`crt0.S`、`link.ld`（IMEM 0x0、DMEM 0x8000_0000）、`rvcoh.h`、`mini_lib.c`（M0.2）。
