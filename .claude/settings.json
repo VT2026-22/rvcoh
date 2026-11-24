@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./results/raw/**)",
+      "Read(./.venv/**)",
+      "Read(**/__pycache__/**)",
+      "Read(./.pytest_cache/**)",
+      "Read(./.ruff_cache/**)"
+    ]
+  }
+}
