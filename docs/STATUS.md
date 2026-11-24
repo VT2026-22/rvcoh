@@ -19,20 +19,21 @@
   - Protocol 介面改為 `INVALID` + `on_cpu` / `on_fill` / `on_snoop` / `on_evict`，新增 `WriteBack` 交易（D013）
   - 計劃一致性修正：核心數 1–8、刪 seed、golden model 適用範圍、padding 補到 64 bytes（D014）
 - 細部規格文件骨架已建立：`cache_and_bus`、`platform`、`isa`、`config`、`metrics`，各列出待決定項目與建議（追蹤表 M0.6–M0.8、M3.0、M3.5）。
-- 程式碼：尚無。
-- 分支：`docs/m0-detail-docs`（協作規則、協作者名單、細部文件骨架），已開 PR 等待 review。
+- M0.1 完成（分支 `chore/m0.1-repo-setup`）：`.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；`[exp]` matplotlib；`[dev]` pytest、ruff）、`rvcoh/`、`ui/` 空套件、`tests/unit`、`tests/integration`。
+  - 開發環境：`python -m venv .venv` → 啟用後 `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .` 皆通過。
+  - `tests/unit/test_layering.py`：自動檢查 `rvcoh/` 沒有 import `ui`、pygame、matplotlib、multiprocessing。
+- 程式碼：只有空套件，模擬器本體尚未開始。
 
 ## 進行中
 - （無；見 PLAN §6.1 狀態為「進行中」的項目）
 
 ## 下一步（M0）
-1. 協作者：謝旻晏（BunanSia）、張毓倫（chullukechul）已寄出邀請，待接受；吳宗喬的 GitHub 帳號待提供。由其中一位 review 並合併第一個 PR。
+1. 協作者：謝旻晏（BunanSia）、張毓倫（chullukechul）已寄出邀請，待接受；吳宗喬的 GitHub 帳號待提供。PR #1（協作規則與細部文件骨架）已合併；M0.1 的 PR 需其中一位 review。
    - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
-2. 建立 `.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；dev：pytest、ruff）、`rvcoh/` 與 `ui/` 空套件、`tests/`（M0.1）。
-3. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）（M0.4）。
-4. 寫 `programs/runtime/`：`crt0.S`、`link.ld`（IMEM 0x0、DMEM 0x8000_0000）、`rvcoh.h`、`mini_lib.c`（M0.2）。
-5. 寫 `tools/build_programs.py`，編一支最小 C 程式，用 objdump 確認段的位址（M0.3）。
-6. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
+2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
+3. 寫 `programs/runtime/`：`crt0.S`、`link.ld`（IMEM 0x0、DMEM 0x8000_0000）、`rvcoh.h`、`mini_lib.c`（M0.2）。
+4. 寫 `tools/build_programs.py`，編一支最小 C 程式，用 objdump 確認段的位址（M0.3）。
+5. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
 
 ## 待決定
 - 細部文件中的待決定項目（各附建議）。依需要的時間排序：
