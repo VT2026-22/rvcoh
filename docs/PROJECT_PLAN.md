@@ -9,9 +9,9 @@
 ## 0. 協作者
 | 名稱 | GitHub 帳號 | git 名稱（commit 作者） | 主要負責範圍 | 加入日期 |
 |---|---|---|---|---|
-| 謝旻晏 | （待填） | （待填） | （待填） | 2026-11-24 |
-| 楊凱鈞 | （待填） | JacksonYang | （待填） | 2026-11-24 |
-| 張毓倫 | （待填） | （待填） | （待填） | 2026-11-24 |
+| 謝旻晏 | BunanSia | （待填） | （待填） | 2026-11-24 |
+| 楊凱鈞 | jackson8994 | JacksonYang | （待填） | 2026-11-24 |
+| 張毓倫 | chullukechul | （待填） | （待填） | 2026-11-24 |
 | 吳宗喬 | （待填） | （待填） | （待填） | 2026-11-24 |
 
 新成員加入時在此加一列。DECISIONS 的「提出者」與追蹤表可能出現 git 名稱，以本表對照。各工作項目的負責人與協作者記在 §6.1 進度追蹤表。
@@ -365,7 +365,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 
 | 編號 | 項目 | 狀態 | 負責人 | 協作者 | 預計完成 | 實際完成 | PR | 備註 |
 |---|---|---|---|---|---|---|---|---|
-| M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 未開始 | | | | | | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 保護待取得 GitHub Pro |
+| M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 未開始 | | | | | | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015） |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 未開始 | | | | | | |
 | M0.3 | `tools/build_programs.py` + 最小 C 程式、objdump 確認位址 | 未開始 | | | | | | |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |

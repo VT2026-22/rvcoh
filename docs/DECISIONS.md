@@ -77,3 +77,10 @@
 - **決定：** (1) 核心數統一為 1–8，UI 最多顯示 4 核。(2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
 - **理由：** (1)(2) 是 PLAN 前後矛盾或指涉不存在的東西；(3) 關掉 cache 後時序改變、交錯不同，有 lock 競爭的程式最終結果本來就可能不同，硬比會誤報；(4) padding 大小在編譯時決定，補到最大 line size 可避免為每種 line size 重編，代價只是小 line size 時浪費一點空間。
 - **替代方案：** (4) 每種 line size 各編一支 ELF（padding 剛好等於 line size，較精準，但 build 與實驗腳本變複雜）。
+
+## D015 — 2026-11-24 — `main` 暫不設分支保護，靠協作者自律
+- **提出者：** 楊凱鈞
+- **決定：** repo 維持 private，`main` 不設 GitHub 分支保護。D012 的流程（只透過 PR 合併、至少一位其他協作者 review、squash merge、禁止 force-push `main`）照常適用，但由大家自律遵守，GitHub 不會強制。
+- **理由：** private repo 的分支保護需要 GitHub Pro，目前暫時無法申請。
+- **風險與對策：** 有人不小心直接 push 到 `main`，或自己合併自己的 PR。對策：開工前一律先 `git status` 確認分支（CLAUDE.md 已規定）；發現誤推 → 不要 force-push 回復，改開 PR 補 review。之後取得 Pro 或 repo 改為 public 時，新增一條取代本條並開啟分支保護。
+- **替代方案：** 改成 public repo（免費即可使用分支保護，但專案內容公開）；改用 organization（免費方案的 private repo 同樣不能用分支保護，無法解決問題）。

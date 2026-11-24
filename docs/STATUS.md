@@ -8,7 +8,7 @@
 
 ## 目前狀態
 - 已完成：專案計劃、AI 協作規則、GitHub private repo `jackson8994/rvcoh`（只允許 squash merge、合併後自動刪分支）。
-- 已定案（見 DECISIONS D005–D014）：
+- 已定案（見 DECISIONS D005–D015）：
   - 定位：大學生教學 demo，CHIP-8 風格，好讀 > 真實 > 速度
   - C 程式 → xPack `riscv-none-elf-gcc` → ELF，自寫精簡 ELF loader
   - RV32IMA；IMEM `0x0000_0000` / DMEM `0x8000_0000`，大小皆可設定；L1 大小可設定
@@ -26,8 +26,8 @@
 - （無；見 PLAN §6.1 狀態為「進行中」的項目）
 
 ## 下一步（M0）
-1. 邀請其他三位協作者加入 repo，並在 PLAN §0 填入 GitHub 帳號；由其中一位 review 並合併第一個 PR。
-   - **`main` 分支保護尚未生效**：private repo 需要 GitHub Pro（403）。楊凱鈞取得 Pro（Student Developer Pack）後設定：合併需 PR + 1 位 review、管理員不可略過、禁止 force-push 與刪除。生效前大家自律遵守。
+1. 協作者：謝旻晏（BunanSia）、張毓倫（chullukechul）已寄出邀請，待接受；吳宗喬的 GitHub 帳號待提供。由其中一位 review 並合併第一個 PR。
+   - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
 2. 建立 `.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；dev：pytest、ruff）、`rvcoh/` 與 `ui/` 空套件、`tests/`（M0.1）。
 3. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）（M0.4）。
 4. 寫 `programs/runtime/`：`crt0.S`、`link.ld`（IMEM 0x0、DMEM 0x8000_0000）、`rvcoh.h`、`mini_lib.c`（M0.2）。
