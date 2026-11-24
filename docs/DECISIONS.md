@@ -84,3 +84,9 @@
 - **理由：** private repo 的分支保護需要 GitHub Pro，目前暫時無法申請。
 - **風險與對策：** 有人不小心直接 push 到 `main`，或自己合併自己的 PR。對策：開工前一律先 `git status` 確認分支（CLAUDE.md 已規定）；發現誤推 → 不要 force-push 回復，改開 PR 補 review。之後取得 Pro 或 repo 改為 public 時，新增一條取代本條並開啟分支保護。
 - **替代方案：** 改成 public repo（免費即可使用分支保護，但專案內容公開）；改用 organization（免費方案的 private repo 同樣不能用分支保護，無法解決問題）。
+
+## D016 — 2026-11-24 — Python ≥ 3.10；ruff 規則與行寬
+- **提出者：** 楊凱鈞
+- **決定：** `requires-python = ">=3.10"`。ruff 啟用 `E`、`W`、`F`、`I`、`B`、`UP`，行寬 100；formatter 不處理 `*.md`（文件中的程式片段是手動對齊的示意碼）。套件採扁平結構（`rvcoh/`、`ui/` 在 repo 根目錄），開發時用 `pip install -e ".[dev]"`。
+- **理由：** 3.10 起才有 `match`，CLAUDE.md 允許解碼/protocol 用 `match`；3.10 已夠舊，協作者電腦上的 Python 都能滿足。行寬 100 讓 `if/elif` 解碼分支與表格式註解不必硬折行，仍在一般螢幕可並排兩欄。
+- **替代方案：** ≥ 3.12（新語法較多，但可能有人電腦上的 Python 較舊）；`src/` 結構（避免本機資料夾遮蔽已安裝套件，但對學生多一層目錄、不直覺）。
