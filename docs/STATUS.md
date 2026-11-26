@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-11-24
+**最後更新：** 2026-11-26
 **目前里程碑：** M0 骨架與工具鏈（尚未開始寫程式）
 
 ## 目前狀態
@@ -22,24 +22,25 @@
 - M0.1 完成（分支 `chore/m0.1-repo-setup`）：`.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；`[exp]` matplotlib；`[dev]` pytest、ruff）、`rvcoh/`、`ui/` 空套件、`tests/unit`、`tests/integration`。
   - 開發環境：`python -m venv .venv` → 啟用後 `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .` 皆通過。
   - `tests/unit/test_layering.py`：自動檢查 `rvcoh/` 沒有 import `ui`、pygame、matplotlib、multiprocessing。
-- 程式碼：只有空套件，模擬器本體尚未開始。
+- M0.2 runtime（分支 `feat/m0.2-runtime`）：`programs/runtime/` 的 `crt0.S`、`link.ld`、`rvcoh.h`、`mini_lib.c`。
+  - platform.md PF-1（**Linux 慣例**：`a7=93` exit、`a7=64` write，D017）、PF-2、PF-5、PF-7（採建議，D018）已定案。
+  - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）——寫 `elf_loader.py`（M1.2）時要做。
+- 程式碼：模擬器本體尚未開始。
 
 ## 進行中
-- （無；見 PLAN §6.1 狀態為「進行中」的項目）
+- M0.2（楊凱鈞）：見上；PR 待 review。
 
 ## 下一步（M0）
 1. 協作者：謝旻晏（BunanSia）、張毓倫（chullukechul）已寄出邀請，待接受；吳宗喬的 GitHub 帳號待提供。PR #1（協作規則與細部文件骨架）已合併；M0.1 的 PR 需其中一位 review。
    - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
 2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
-3. 寫 `programs/runtime/`：`crt0.S`、`link.ld`（IMEM 0x0、DMEM 0x8000_0000）、`rvcoh.h`、`mini_lib.c`（M0.2）。
-4. 寫 `tools/build_programs.py`，編一支最小 C 程式，用 objdump 確認段的位址（M0.3）。
-5. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
+3. 寫 `tools/build_programs.py`：連結 `crt0.S` + `mini_lib.c` + 程式本身，用 objdump 確認段的位址（M0.3）。M0.2 已用 xPack GCC 15.2.0-1 手動驗證過同樣的編譯參數。
+4. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
 
 ## 待決定
 - 細部文件中的待決定項目（各附建議）。依需要的時間排序：
-  - M0.2 前：platform.md PF-1（ecall 編號）、PF-2（結束條件）、PF-7（資料擺放）
   - M1 前：isa.md ISA-1～ISA-7、config.md CFG-1～CFG-5、platform.md PF-6（putchar 輸出，影響 M2 版面）
-  - M3 前：cache_and_bus.md CB-1～CB-10、metrics.md 初版
-  - M5 前：platform.md PF-3、PF-4（lock / barrier 寫法）
+  - M3 前：cache_and_bus.md CB-1～CB-10、metrics.md 初版、platform.md PF-8（`write` 的 buffer 要經 L1 的 debug read，否則會讀到舊值）
+  - M5 前：platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）
 - 4 核時的畫面版面——M4 前決定。
 - 各項目的負責人與預計完成日——分工會議後填入 PLAN §6.1。
