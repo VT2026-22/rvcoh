@@ -68,7 +68,7 @@ volatile int y RVCOH_ALIGNED;
 | `mini_lib.c` | `memset` `memcpy` `memmove` `memcmp`（GCC 可能自行呼叫，freestanding 也必須提供）、`strlen`、`print_str`、`print_int`。一律逐 byte 迴圈，反組譯好讀。 |
 
 - **`.bss` 由 ELF loader 清零**：program header 中 `p_memsz > p_filesz` 的部分填 0。`crt0` 不清 `.bss`，因為所有 hart 同時執行 `crt0`，各核一起清會互相覆蓋已開始使用的變數。
-- 編譯時要一起連結 `crt0.S`、`mini_lib.c` 與程式本身（`tools/build_programs.py`，M0.3）。
+- 編譯時要一起連結 `crt0.S`、`mini_lib.c` 與程式本身；指令見各測資的 `GUIDE.md`（M0.3）。
 
 ## 7. 待決定
 

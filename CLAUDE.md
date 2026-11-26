@@ -22,7 +22,7 @@
 | 想推翻或修改既有設計 | `docs/DECISIONS.md` |
 | 改某個模組 | 該檔案 + 對應的 `tests/unit/test_<模組>.py`，不要掃整個 `rvcoh/` |
 | 做教學情境 | 該情境資料夾的 `main.c`、`config.yaml`、`GUIDE.md` |
-| 寫 C 程式、runtime、ELF loader，編譯問題 | `docs/platform.md`、`programs/runtime/`、`tools/build_programs.py` |
+| 寫 C 程式、runtime、ELF loader，編譯問題 | `docs/platform.md`、`programs/runtime/`、該測資的 `GUIDE.md` |
 | 做某個研究問題 | PLAN §1.4 + 該 `experiments/rqN_*/README.md`（只讀那一個 RQ） |
 | 寫研究報告 | `docs/report/` + 各 RQ 的 README 結論段落 |
 
@@ -39,7 +39,6 @@ ui/             pygame 介面
 programs/       runtime/（crt0、link.ld、rvcoh.h）、isa_tests/、scenarios/<情境>/
 experiments/    每個 RQ 一個資料夾（README、run.py、plot.py）
 results/        實驗產出 CSV/PNG（gitignore）
-tools/          build_programs.py（呼叫 riscv-none-elf-gcc）
 tests/          unit/、integration/
 docs/           STATUS / PLAN / DECISIONS / architecture / protocols
                 細部規格：cache_and_bus / platform / isa / config / metrics
@@ -69,7 +68,7 @@ docs/           STATUS / PLAN / DECISIONS / architecture / protocols
 ## 工作流程規則
 - 執行環境：Windows。指令以 `python -m ...` 形式寫，路徑用 `/`。
 - 測試：`python -m pytest -q`；lint：`ruff check . && ruff format --check .`
-- 改了 `programs/` 的 C/組語 → 執行 `python tools/build_programs.py`，並一起 commit 新的 `.elf`。
+- 改了 `programs/` 的 C/組語 → 依該測資 `GUIDE.md` 重新編譯，並一起 commit 新的 `.elf`。
 - 宣稱完成前：相關測試要全過；新功能要有測試；UI 功能要說明怎麼手動驗證。
 - 每次工作結束（或使用者說「收工」）：**更新 `docs/STATUS.md`**——覆寫「目前狀態」與「下一步」，不要無限累加；舊紀錄交給 git 歷史。若有項目完成，同時**填寫追蹤表**（見下節）。
 - 做了有取捨的設計決定 → 在 `docs/DECISIONS.md` **追加**一條（不改舊條目；要推翻就新增一條並註明取代哪條），並寫上提出者。
@@ -84,7 +83,7 @@ docs/           STATUS / PLAN / DECISIONS / architecture / protocols
 - 送 PR 前：`git fetch` → `git rebase origin/main`，測試與 lint 全過。PR 標題英文、說明可用繁中，照 `.github/pull_request_template.md` 填寫。
 - 合併：**至少一位其他協作者 review 通過**後以 **squash merge** 合併，合併後刪分支。禁止 force-push `main`；自己的分支要 force-push 時用 `--force-with-lease`。
 - 衝突處理：
-  - `.elf` 衝突 → 不要手動合併，rebase 後重跑 `python tools/build_programs.py`。
+  - `.elf` 衝突 → 不要手動合併，rebase 後依該測資 `GUIDE.md` 重新編譯。
   - `STATUS.md`、追蹤表衝突 → 保留雙方內容再整理，不要直接選一邊。
   - `DECISIONS.md` 編號撞號 → 後合併的人改用下一個編號。
 - 不得 commit：`results/`、`.venv/`、`.claude/settings.local.json`、個人 IDE 設定、任何密碼或 token。`.claude/settings.json` 是共用設定，修改要在 PR 說明理由。

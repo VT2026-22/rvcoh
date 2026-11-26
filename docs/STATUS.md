@@ -4,7 +4,7 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
 **最後更新：** 2026-11-26
-**目前里程碑：** M0 骨架與工具鏈（尚未開始寫程式）
+**目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
 - 已完成：專案計劃、AI 協作規則、GitHub private repo `jackson8994/rvcoh`（只允許 squash merge、合併後自動刪分支）。
@@ -27,17 +27,19 @@
   - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）——寫 `elf_loader.py`（M1.2）時要做。
 - 模擬器：`rvcoh/config.py` 第一版已實作，包含 YAML 部分覆寫、dataclass、大小解析與集中驗證；CFG-3～CFG-5 尚未定案，因此相關欄位未先加入。
 - Memory：`rvcoh/memory.py` 已實作共用 `Memory`，`InstructionMemory` / `DataMemory` 繼承相同的 little-endian 讀寫與越界檢查；ISA-1 尚未定案，因此 alignment 留給 Hart 處理。
+- 最小情境測資：`programs/scenarios/simple_memory/` 含 C、組合語言、單核 config、GUIDE 與 ELF；依 C → .s → ELF 編譯，GUIDE 提供 GCC 指令。WSL GCC 10.2.0 已確認 IMEM / DMEM segment，預期 result = 12、exit = 0；尚待 Hart 執行驗證。
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
 - M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
 - M1.3（吳宗喬）：IMEM / DMEM 與單元測試已完成，待 review。
+- M0.3（吳宗喬）：最小 C / 組合語言 / ELF 與編譯說明已建立，待 review。
 
 ## 下一步（M0）
 1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。
    - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
 2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
-3. 寫 `tools/build_programs.py`：連結 `crt0.S` + `mini_lib.c` + 程式本身，用 objdump 確認段的位址（M0.3）。M0.2 已用 xPack GCC 15.2.0-1 手動驗證過同樣的編譯參數。
+3. Review 最小測資與 GUIDE 編譯指令（M0.3）；待 ELF loader / Hart 完成後驗證 result 與 exit code。
 4. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
 
 ## 待決定
