@@ -181,10 +181,10 @@ l1d:
   （關掉 small-data 與 relax，反組譯出來的位址存取比較直白、好講解。）
 - 開機：模擬器在 reset 時直接設定每核 `pc = _start`、`a0 = hartid`、`a1 = num_cores`、`sp = 該核 stack 頂端`（取代 bootloader，學生不用讀 CSR）。程式因此能依核心數自動分工，RQ4 不用為每種核心數重編。
 - `programs/runtime/`：
-  - `crt0.S`：`_start: call main` → `ecall` 結束（約 5 行）
+  - `crt0.S`：`_start: call main` → `ecall` exit（Linux 慣例 `a7=93`，見 platform.md §2）
   - `link.ld`：IMEM/DMEM 位址對應
   - `rvcoh.h`：`hart_exit()`、`putchar()`（ecall）、`spin_lock()`/`spin_unlock()`、`barrier()`（用 `__atomic` builtin，編成 LR/SC/AMO）
-  - `mini_lib.c`：`memset`、`memcpy`（GCC 可能自動呼叫）
+  - `mini_lib.c`：`memset`、`memcpy`、`memmove`、`memcmp`（GCC 可能自動呼叫）、`print_str`、`print_int`
 - 所有核心跑同一個 ELF，`main(int hartid, int num_cores)` 依 hartid 分工。共享變數宣告為 `volatile`，避免被最佳化掉。
 - **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就用 `python tools/build_programs.py` 重編。
 - 支援的指令清單與規格中「由實作決定」的部分（未對齊存取、LR/SC reservation、AMO）見 [isa.md](isa.md)。
@@ -370,7 +370,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.3 | `tools/build_programs.py` + 最小 C 程式、objdump 確認位址 | 未開始 | | | | | | |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 未開始 | | | | | | 平行開發前必須先完成；只寫骨架，細節留給下列文件 |
-| M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；M0.2 前完成，定案後 PLAN §2.3、§2.5 縮成摘要 |
+| M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 未開始 | | | | | | |
