@@ -8,7 +8,10 @@
 
 ---
 
-## 1. 支援清單（共 59 條）
+## 1. 目標支援清單（共 59 條）
+
+每條指令的目前實作狀態見本文最下方 [§4](#4-逐條指令實作狀態)。
+
 「測試檔」欄在寫 `isa_tests` 時填入；M1 完成條件 = RV32I + M 每列都有測試檔且通過。
 
 | 類別 | 指令 | 數量 | 測試檔 |
@@ -25,6 +28,19 @@
 | A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | |
 
 **不支援**（遇到 → 停止並報錯，顯示 hart、PC、指令 word）：C extension（壓縮指令）、CSR 指令（`Zicsr`）、`FENCE.I`、特權指令。
+
+### 1.1 Decoder 目前實作範圍
+
+上表為完整目標清單，不代表目前已全部實作。第一版 `rvcoh/decoder.py` 只提供純解碼：
+
+- `decode(word)` 接收 unsigned 32-bit integer，回傳 frozen `Instruction`。
+- 目前支援上半立即值、跳躍、分支、load、store、立即值運算、暫存器運算，共 37 條 RV32I 指令。
+- 結果包含 `word`、大寫 `op`、`rd`、`rs1`、`rs2`、`imm`；該指令沒有的 operand 為 `None`。
+- I / S / B / J immediate 做 sign extension；B / J 為 byte offset，不包含 PC。U immediate 已左移 12 bits 並以 signed 32-bit 表示；shift immediate 為 0–31 的 `shamt`。
+- 依 opcode 與相關的 funct3 / funct7 檢查支援性。未支援或非法編碼拋出含 instruction word 的 `ValueError`，不默默跳過；Hart / PC 錯誤資訊由後續 Hart 層補上。
+- pseudo-instruction 依實際編碼解碼，例如 `nop` → `ADDI`、`ret` → `JALR`。
+- 目前不解碼 M / A extension、FENCE / ECALL / EBREAK；尚未提供 `disassemble()`。
+- 不讀寫 memory、不修改 registers / PC、不處理 cycle、alignment 或指令執行行為。單元測試見 `tests/unit/test_decoder.py`。
 
 ## 2. 已定案的行為
 - `FENCE` 為 no-op：in-order + blocking cache 下本來就循序一致（D009）。
@@ -70,3 +86,74 @@
 - **問題：** golden model 關掉 cache（PLAN §7 第 5 點），但 LR/SC 仍需要 reservation。
 - **建議：** 同樣以「line 大小的位址範圍」為 reservation 單位（用 config 的 `line_size` 算），失效條件改為「其他 hart 寫入該範圍」，讓兩種模式的語意盡量一致。
 - **狀態：** 待決定
+
+## 4. 逐條指令實作狀態
+
+> 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
+
+- **Decode：37 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，並有 `tests/unit/test_decoder.py` 單元測試。
+- **Hart 執行：0 / 59 條**；Decode 完成不代表指令已能執行。
+- **反組譯：0 / 59 條**；目前只回傳結構化 `Instruction`，尚未提供 `disassemble()`。
+- 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
+
+| 類別 | 指令 | Decode | Hart 執行 | 反組譯 |
+|---|---|---|---|---|
+| 上半立即值 | `LUI` | 完成 | 未實作 | 未實作 |
+| 上半立即值 | `AUIPC` | 完成 | 未實作 | 未實作 |
+| 跳躍 | `JAL` | 完成 | 未實作 | 未實作 |
+| 跳躍 | `JALR` | 完成 | 未實作 | 未實作 |
+| 分支 | `BEQ` | 完成 | 未實作 | 未實作 |
+| 分支 | `BNE` | 完成 | 未實作 | 未實作 |
+| 分支 | `BLT` | 完成 | 未實作 | 未實作 |
+| 分支 | `BGE` | 完成 | 未實作 | 未實作 |
+| 分支 | `BLTU` | 完成 | 未實作 | 未實作 |
+| 分支 | `BGEU` | 完成 | 未實作 | 未實作 |
+| Load | `LB` | 完成 | 未實作 | 未實作 |
+| Load | `LH` | 完成 | 未實作 | 未實作 |
+| Load | `LW` | 完成 | 未實作 | 未實作 |
+| Load | `LBU` | 完成 | 未實作 | 未實作 |
+| Load | `LHU` | 完成 | 未實作 | 未實作 |
+| Store | `SB` | 完成 | 未實作 | 未實作 |
+| Store | `SH` | 完成 | 未實作 | 未實作 |
+| Store | `SW` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `ADDI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `SLTI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `SLTIU` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `XORI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `ORI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `ANDI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `SLLI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `SRLI` | 完成 | 未實作 | 未實作 |
+| 立即值運算 | `SRAI` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `ADD` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SUB` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SLL` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SLT` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SLTU` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `XOR` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SRL` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `SRA` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `OR` | 完成 | 未實作 | 未實作 |
+| 暫存器運算 | `AND` | 完成 | 未實作 | 未實作 |
+| 系統 | `FENCE` | 未實作 | 未實作 | 未實作 |
+| 系統 | `ECALL` | 未實作 | 未實作 | 未實作 |
+| 系統 | `EBREAK` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `MUL` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `MULH` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `MULHSU` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `MULHU` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `DIV` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `DIVU` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `REM` | 未實作 | 未實作 | 未實作 |
+| M 乘除法 | `REMU` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `LR.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `SC.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOSWAP.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOADD.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOXOR.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOAND.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOOR.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOMIN.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOMAX.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOMINU.W` | 未實作 | 未實作 | 未實作 |
+| A 原子指令 | `AMOMAXU.W` | 未實作 | 未實作 | 未實作 |

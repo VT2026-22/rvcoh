@@ -26,13 +26,16 @@
   - platform.md PF-1（**Linux 慣例**：`a7=93` exit、`a7=64` write，D017）、PF-2、PF-5、PF-7（採建議，D018）已定案。
   - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）——寫 `elf_loader.py`（M1.2）時要做。
 - 模擬器：`rvcoh/config.py` 第一版已實作，包含 YAML 部分覆寫、dataclass、大小解析與集中驗證；CFG-3～CFG-5 尚未定案，因此相關欄位未先加入。
+- CLI：`python -m rvcoh run <ELF>` 已有 stub，接收並顯示 ELF 絕對路徑；尚不載入或執行程式。
 - Memory：`rvcoh/memory.py` 已實作共用 `Memory`，`InstructionMemory` / `DataMemory` 繼承相同的 little-endian 讀寫與越界檢查；ISA-1 尚未定案，因此 alignment 留給 Hart 處理。
+- Decoder：`decode(word)` 已支援 37 條 RV32I 算術／邏輯、memory 與控制流程指令，含 immediate 與非法編碼檢查；M / A、系統指令及反組譯尚未加入，不含執行或 cycle。
 - 最小情境測資：`programs/scenarios/simple_memory/` 含 C、組合語言、單核 config、GUIDE 與 ELF；依 C → .s → ELF 編譯，GUIDE 提供 GCC 指令。WSL GCC 10.2.0 已確認 IMEM / DMEM segment，預期 result = 12、exit = 0；尚待 Hart 執行驗證。
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
 - M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
 - M1.3（吳宗喬）：IMEM / DMEM 與單元測試已完成，待 review。
+- M1.4（吳宗喬）：37 / 59 條指令已完成 Decode 與單元測試，Hart 執行與反組譯尚未實作；逐條狀態見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
 - M0.3（吳宗喬）：最小 C / 組合語言 / ELF 與編譯說明已建立，待 review。
 
 ## 下一步（M0）
@@ -41,6 +44,7 @@
 2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
 3. Review 最小測資與 GUIDE 編譯指令（M0.3）；待 ELF loader / Hart 完成後驗證 result 與 exit code。
 4. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
+5. Review Decoder 基礎解碼；先以 Hart 直接連接 IMEM / DMEM 驗證指令功能，System 階段再加入 cycle 與事件收集。
 
 ## 待決定
 - 細部文件中的待決定項目（各附建議）。依需要的時間排序：
