@@ -112,6 +112,8 @@
 ```
 
 ### 2.1 一個 cycle 發生什麼（`System.step()`）
+> 以下是目標時序；目前 System 已負責元件組裝與逐輪執行，但尚無 cycle / cache / bus / Event，實作介面見 [architecture.md](architecture.md)（D027）。
+
 1. 匯流排若有進行中的交易，倒數延遲；完成時把資料交給請求的 cache，核心解除 stall。
 2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
    - hit：當場完成（必要時改狀態，例如 MESI 的 E→M 不上 bus）。
@@ -366,16 +368,16 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
 | M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 進行中 | 吳宗喬 | | | | | scenarios/simple_memory 依 C → .s → ELF 編譯，已用 WSL GCC 10.2.0 確認 segment / 指令；待 review |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
-| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 未開始 | | | | | | 平行開發前必須先完成；只寫骨架，細節留給下列文件 |
+| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | | | | | 已記錄功能 System 的元件關係、step / run 介面（D027）；Event / cycle 模型待補，待 review |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
 | M1.2 | `elf_loader.py` | 進行中 | 吳宗喬 | | | | | ELF32 PT_LOAD、binary、BSS 清零、symbol table、stack 重疊檢查（D025）與真實 ELF 整合測試已實作；待 review |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 共用 `Memory` 讀寫實作與單元測試已完成，待 review |
-| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 已實作 38 條 RV32I 解碼（含 ECALL）與測試；M / A、FENCE / EBREAK 及反組譯待補 |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 已實作 38 條 RV32I 解碼與反組譯（含 ECALL）、CLI disasm 與測試；M / A、FENCE / EBREAK 待補，待 review |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 已實作 37 條 RV32I、五階段（D023）與 ECALL exit（D026）；write / M / 其餘指令待補；ISA-1 採未對齊報錯（D022） |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | CLI 已接 ELF、config、Hart reset、--steps 與所有 Hart exit / 非零結束碼；正式 headless / isa_tests 待補 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | main 只讀取 config / ELF 並交給 System 初始化與 run（D027）；已接 --steps 與 exit code，正式 headless / isa_tests 待補 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |

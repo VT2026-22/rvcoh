@@ -158,3 +158,10 @@
 - **錯誤：** 其他 a7（含未實作的 write=64）報含 Hart / PC / a7 的 `ValueError`，不改狀態。不加入 CSR 或 trap handler；write 的輸出方式仍依 PF-6 決定。
 - **CLI：** 保留 D024 的顯式步數上限與預設 0 步；所有 Hart exit 即提前結束，否則上限到達只回報暫停。任一已退出 Hart 的 code 非 0，CLI 回傳 1；全部為 0 正常完成。這不是 cycle / deadlock 判定。
 - **影響：** D024 中 ECALL 未實作的暫時限制已解除；正常 exit 與步數暫停會分別顯示，原始結束碼不截成 host 的 8-bit process code。
+
+## D027 — 2026-11-26 — System 接管元件整合與執行
+- **提出者：** wdfw（要求 main 載入 config / ELF 後交給 System run，不再整合元件）。
+- **決定：** main 只負責 CLI、檔案讀取與結果顯示；`System(config, image)` 持有 memory 與 Harts，負責 ELF 載入、stack 檢查的呼叫與 Hart reset。System 不讀檔、不輸出文字。
+- **執行：** `System.step()` 依 ID 執行各 active Hart 的一條指令；`run(steps)` 有限輪執行、全部 exit 即停止，回傳本次完成輪數；重複呼叫接續現有狀態。`finished` / `failed` 提供結束與非零 exit code 判斷，取代 main 內的整合邏輯。
+- **範圍：** 延續現有功能模型，尚未加入 cycle / events / cache / bus；不把一輪當成一個 cycle，不變更待決時序規則。
+- **影響：** D024 中 main 建立 memory / Hart 的分工移交 System；ELFLoader 與 Hart 的內部責任不變。當前介面見 architecture.md。

@@ -1,6 +1,41 @@
-"""Decode RV32I arithmetic, memory and control-flow instructions without execution."""
+"""Decode and disassemble supported RV32I instructions without execution."""
 
 from dataclasses import dataclass
+
+REGISTER_NAMES = (  # x0–x31 對應的 ABI register 名稱
+    "zero",
+    "ra",
+    "sp",
+    "gp",
+    "tp",
+    "t0",
+    "t1",
+    "t2",
+    "s0",
+    "s1",
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5",
+    "a6",
+    "a7",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
+    "s9",
+    "s10",
+    "s11",
+    "t3",
+    "t4",
+    "t5",
+    "t6",
+)
 
 
 @dataclass(frozen=True)
@@ -74,6 +109,44 @@ def decode(word: int) -> Instruction:
             return _decode_r(word)
         case _:
             raise _unsupported(word)
+
+
+def disassemble(instruction: Instruction) -> str:
+    """Format a decoded instruction; branch and JAL targets are PC-relative."""
+    operands = _format_operands(instruction)
+    return f"{instruction.op.lower()} {operands}".rstrip()
+
+
+def _format_operands(instruction: Instruction) -> str:
+    """Format memory and control-flow operands without inspecting CPU state."""
+    rd, rs1, rs2, imm = instruction.rd, instruction.rs1, instruction.rs2, instruction.imm
+    match instruction.op:
+        case "ECALL":
+            return ""
+        case "LUI" | "AUIPC":
+            return f"{REGISTER_NAMES[rd]}, 0x{(imm >> 12) & 0xFFFFF:x}"
+        case "JAL":
+            return f"{REGISTER_NAMES[rd]}, .{imm:+d}"
+        case "JALR" | "LB" | "LH" | "LW" | "LBU" | "LHU":
+            return f"{REGISTER_NAMES[rd]}, {imm}({REGISTER_NAMES[rs1]})"
+        case "SB" | "SH" | "SW":
+            return f"{REGISTER_NAMES[rs2]}, {imm}({REGISTER_NAMES[rs1]})"
+        case "BEQ" | "BNE" | "BLT" | "BGE" | "BLTU" | "BGEU":
+            return f"{REGISTER_NAMES[rs1]}, {REGISTER_NAMES[rs2]}, .{imm:+d}"
+        case _:
+            return _format_alu_operands(instruction)
+
+
+def _format_alu_operands(instruction: Instruction) -> str:
+    """Keep register arithmetic separate from immediate arithmetic."""
+    match instruction.op:
+        case "ADD" | "SUB" | "SLL" | "SLT" | "SLTU" | "XOR" | "SRL" | "SRA" | "OR" | "AND":
+            right = REGISTER_NAMES[instruction.rs2]
+        case "ADDI" | "SLTI" | "SLTIU" | "XORI" | "ORI" | "ANDI" | "SLLI" | "SRLI" | "SRAI":
+            right = str(instruction.imm)
+        case _:
+            raise _unsupported(instruction.word)
+    return f"{REGISTER_NAMES[instruction.rd]}, {REGISTER_NAMES[instruction.rs1]}, {right}"
 
 
 def _decode_u(word: int) -> Instruction:

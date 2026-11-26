@@ -4,9 +4,45 @@ from pathlib import Path
 
 import pytest
 
-from rvcoh.__main__ import load_program, main
+from rvcoh.__main__ import main
+from rvcoh.config import Config
+from rvcoh.elf_loader import ELFImage
+from rvcoh.system import System
 
 SCENARIO = Path(__file__).resolve().parents[2] / "programs/scenarios/simple_memory"
+
+
+def test_main_passes_parsed_inputs_to_system(monkeypatch):
+    calls = []
+
+    def create_system(config, image):
+        assert isinstance(config, Config) and isinstance(image, ELFImage)
+        assert config.system.num_cores == 1
+        assert image.entry_point == 0 and len(image.segments) == 2
+        system = System(config, image)
+
+        def run(steps):
+            calls.append(steps)
+            return 0
+
+        monkeypatch.setattr(system, "run", run)
+        return system
+
+    monkeypatch.setattr("rvcoh.__main__.System", create_system)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "rvcoh",
+            "run",
+            str(SCENARIO / "main.elf"),
+            "--config",
+            str(SCENARIO / "config.yaml"),
+            "--steps",
+            "64",
+        ],
+    )
+    main()
+    assert calls == [64]
 
 
 @pytest.mark.parametrize("absolute", [False, True], ids=["relative", "absolute"])
@@ -96,12 +132,12 @@ def test_ecall_exits_successfully(monkeypatch, capsys):
 
 
 def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys):
-    def load_failed_case(path, config):
-        image, harts = load_program(path, config)
-        harts[0].dmem.write(image.symbols["result"], 9, 4)
-        return image, harts
+    def load_failed_case(config, image):
+        system = System(config, image)
+        system.dmem.write(image.symbols["result"], 9, 4)
+        return system
 
-    monkeypatch.setattr("rvcoh.__main__.load_program", load_failed_case)
+    monkeypatch.setattr("rvcoh.__main__.System", load_failed_case)
     monkeypatch.setattr(
         "sys.argv",
         [

@@ -84,8 +84,8 @@ volatile int y RVCOH_ALIGNED;
 - 支援可省略的靜態 symbol table，提供已定義名稱到位址的對照（例如 `_start`、`main`、`result`）。沒有 section / symbol table 的 stripped ELF 仍可載入；載入不依賴 section 名稱。
 - 截斷檔案、錯誤格式、重疊 segment、不合法大小／alignment、entry 不在可執行資料或未 4-byte 對齊、容量不足等以 `ValueError` 報錯。尚不支援 ELF64、big-endian、relocatable / dynamic ELF、TLS、RVC / 浮點 ABI、extended section numbering、可寫入的 code。
 - Loader 不預先 decode 整份 binary；是否支援指令由 Hart 執行時檢查。符號僅供觀察，不做 relocation。
-- `__main__.load_program(path, config)` 建立共享 IMEM / DMEM，傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart 的 PC、sp、a0、a1。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025）。
-- `run <ELF> --config <YAML> --steps N` 載入後最多執行 N 輪，各輪依 Hart ID 順序讓尚未結束的 Hart 執行一條指令；全部 exit 時提前停止。這不是 cycle 或 System。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與 reset。
+- main 讀取 Config 與 ELFImage，再交給 `System(config, image)` 建立共享 IMEM / DMEM；System 傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025、D027）。
+- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多執行 N 輪，各輪依 Hart ID 順序讓非 exited / stalled Hart 執行一條指令；全部 exit 時提前停止。這是功能 System，不是 cycle 模型。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
 - 步數用完但仍有 Hart 未 exit，只回報暫停，不宣稱程式結束；全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。任一已結束 Hart 的 code 非 0，或執行錯誤，CLI 回傳 1。這不是 CFG-3 的 cycle / deadlock 判定。
 
 ```powershell
@@ -94,6 +94,14 @@ python -m rvcoh run programs/scenarios/simple_memory/main.elf --config programs/
 
 目前產物的 Hart 0 在第 18 條指令 ECALL 正常 exit，保留 PC = `0x0000000c`、exit_code = 0；整合測試並確認 `result = 12`。只指定 17 步仍會暫停於 ECALL 前。
 測試見 `tests/unit/test_elf_loader.py`、`tests/unit/test_cli.py`、`tests/integration/test_elf_program.py`。
+
+僅查看組合語言，不載入 memory 或執行 Hart：
+
+```powershell
+python -m rvcoh disasm programs/scenarios/simple_memory/main.elf
+```
+
+CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine word 與組合語言；不需要 config。格式與不支援編碼的顯示方式見 [isa.md §1.1](isa.md#11-decoder-目前實作範圍)。
 
 ## 7. 待決定
 

@@ -40,8 +40,11 @@
 - I / S / B / J immediate 做 sign extension；B / J 為 byte offset，不包含 PC。U immediate 已左移 12 bits 並以 signed 32-bit 表示；shift immediate 為 0–31 的 `shamt`。
 - 依 opcode 與相關的 funct3 / funct7 檢查支援性。未支援或非法編碼拋出含 instruction word 的 `ValueError`，不默默跳過；Hart / PC 錯誤資訊由後續 Hart 層補上。
 - pseudo-instruction 依實際編碼解碼，例如 `nop` → `ADDI`、`ret` → `JALR`。
-- ECALL 只接受精確編碼 `0x00000073`，無顯式 operands；其他 SYSTEM encoding 仍報錯。目前不解碼 M / A extension、FENCE / EBREAK；尚未提供 `disassemble()`。
+- ECALL 只接受精確編碼 `0x00000073`，無顯式 operands；其他 SYSTEM encoding 仍報錯。目前不解碼 M / A extension、FENCE / EBREAK。
 - 不讀寫 memory、不修改 registers / PC、不處理 cycle、alignment 或指令執行行為。單元測試見 `tests/unit/test_decoder.py`。
+- `disassemble(instruction: Instruction) -> str` 將上述 38 條解碼結果轉成小寫 mnemonic 與 ABI register 名稱（zero / ra / sp / a0 等）；無副作用，不讀 Hart 狀態。測試見 `tests/unit/test_disassemble.py`。
+- 輸出真實指令，不轉成 `li` / `ret` / `nop` 等 pseudo-instruction；load / store / JALR 使用 `offset(base)`，U-type 顯示原始 20-bit 十六進位 immediate，其他立即值為十進位。Branch / JAL 目標以 `.+N` / `.-N` 表示相對於該指令 PC 的 byte offset，不假裝是絕對位址。
+- `python -m rvcoh disasm <ELF>` 由 CLI 走訪可執行 segment 的檔案 bytes，列出位址、machine word 與組合語言。不建立 memory / Hart、不執行、不列 DMEM / BSS；未知編碼以 `.word` 加註不支援，未對齊前綴或不足 4 bytes 的尾端以 `.byte` 顯示。這是線性列表，不還原原始註解、labels 或 code 中混入的資料結構。
 
 ### 1.2 Hart 目前實作範圍
 
@@ -125,50 +128,50 @@
 
 - **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
 - **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，尚無 cycle 或 cache。
-- **反組譯：0 / 59 條**；目前只回傳結構化 `Instruction`，尚未提供 `disassemble()`。
+- **反組譯：38 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 
 | 類別 | 指令 | Decode | Hart 執行 | 反組譯 |
 |---|---|---|---|---|
-| 上半立即值 | `LUI` | 完成 | 完成 | 未實作 |
-| 上半立即值 | `AUIPC` | 完成 | 完成 | 未實作 |
-| 跳躍 | `JAL` | 完成 | 完成 | 未實作 |
-| 跳躍 | `JALR` | 完成 | 完成 | 未實作 |
-| 分支 | `BEQ` | 完成 | 完成 | 未實作 |
-| 分支 | `BNE` | 完成 | 完成 | 未實作 |
-| 分支 | `BLT` | 完成 | 完成 | 未實作 |
-| 分支 | `BGE` | 完成 | 完成 | 未實作 |
-| 分支 | `BLTU` | 完成 | 完成 | 未實作 |
-| 分支 | `BGEU` | 完成 | 完成 | 未實作 |
-| Load | `LB` | 完成 | 完成 | 未實作 |
-| Load | `LH` | 完成 | 完成 | 未實作 |
-| Load | `LW` | 完成 | 完成 | 未實作 |
-| Load | `LBU` | 完成 | 完成 | 未實作 |
-| Load | `LHU` | 完成 | 完成 | 未實作 |
-| Store | `SB` | 完成 | 完成 | 未實作 |
-| Store | `SH` | 完成 | 完成 | 未實作 |
-| Store | `SW` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `ADDI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `SLTI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `SLTIU` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `XORI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `ORI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `ANDI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `SLLI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `SRLI` | 完成 | 完成 | 未實作 |
-| 立即值運算 | `SRAI` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `ADD` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SUB` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SLL` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SLT` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SLTU` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `XOR` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SRL` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `SRA` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `OR` | 完成 | 完成 | 未實作 |
-| 暫存器運算 | `AND` | 完成 | 完成 | 未實作 |
+| 上半立即值 | `LUI` | 完成 | 完成 | 完成 |
+| 上半立即值 | `AUIPC` | 完成 | 完成 | 完成 |
+| 跳躍 | `JAL` | 完成 | 完成 | 完成 |
+| 跳躍 | `JALR` | 完成 | 完成 | 完成 |
+| 分支 | `BEQ` | 完成 | 完成 | 完成 |
+| 分支 | `BNE` | 完成 | 完成 | 完成 |
+| 分支 | `BLT` | 完成 | 完成 | 完成 |
+| 分支 | `BGE` | 完成 | 完成 | 完成 |
+| 分支 | `BLTU` | 完成 | 完成 | 完成 |
+| 分支 | `BGEU` | 完成 | 完成 | 完成 |
+| Load | `LB` | 完成 | 完成 | 完成 |
+| Load | `LH` | 完成 | 完成 | 完成 |
+| Load | `LW` | 完成 | 完成 | 完成 |
+| Load | `LBU` | 完成 | 完成 | 完成 |
+| Load | `LHU` | 完成 | 完成 | 完成 |
+| Store | `SB` | 完成 | 完成 | 完成 |
+| Store | `SH` | 完成 | 完成 | 完成 |
+| Store | `SW` | 完成 | 完成 | 完成 |
+| 立即值運算 | `ADDI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `SLTI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `SLTIU` | 完成 | 完成 | 完成 |
+| 立即值運算 | `XORI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `ORI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `ANDI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `SLLI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `SRLI` | 完成 | 完成 | 完成 |
+| 立即值運算 | `SRAI` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `ADD` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SUB` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SLL` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SLT` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SLTU` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `XOR` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SRL` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `SRA` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `OR` | 完成 | 完成 | 完成 |
+| 暫存器運算 | `AND` | 完成 | 完成 | 完成 |
 | 系統 | `FENCE` | 未實作 | 未實作 | 未實作 |
-| 系統 | `ECALL` | 完成 | 部分完成：exit；write 待補 | 未實作 |
+| 系統 | `ECALL` | 完成 | 部分完成：exit；write 待補 | 完成 |
 | 系統 | `EBREAK` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MUL` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MULH` | 未實作 | 未實作 | 未實作 |

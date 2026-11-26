@@ -83,3 +83,11 @@ python -m rvcoh run programs/scenarios/simple_memory/main.elf --config programs/
 64 是執行輪數上限，所有 Hart 結束時會提前停止；只給 17 步會暫停於 ECALL 前。未指定 `--steps` 時只載入與 reset。
 `--config` 必須明確傳入；省略時使用全域預設（目前為 1 核），不會自動尋找本目錄的 config。
 已驗證正常結束碼；非零結束碼讓 CLI 回傳失敗。其他 compiler 產物的步數應以該次指令排列為準；ECALL write 尚未實作。
+
+只查看 emulator 的反組譯列表，不執行程式：
+
+```powershell
+python -m rvcoh disasm programs/scenarios/simple_memory/main.elf
+```
+
+目前 ELF 會列出 23 條指令；這是 code 的靜態列表，不是實際執行的指令數。

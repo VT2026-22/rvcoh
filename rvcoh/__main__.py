@@ -1,4 +1,4 @@
-"""Load a RISC-V ELF and optionally step Harts without a timed System."""
+"""Read CLI inputs and display results from the functional emulator System."""
 
 import argparse
 from pathlib import Path
@@ -6,48 +6,46 @@ from pathlib import Path
 from yaml import YAMLError
 
 from rvcoh.config import Config, load_config
-from rvcoh.elf_loader import ELFImage, ELFLoader
-from rvcoh.hart import Hart
-from rvcoh.memory import DataMemory, InstructionMemory
+from rvcoh.decoder import decode, disassemble
+from rvcoh.elf_loader import PF_X, ELFImage, ELFLoader
+from rvcoh.system import System
 
 DEFAULT_STEPS = 0  # 預設只載入與 reset；指定 --steps 才執行指令
+INSTRUCTION_BYTES = 4  # 目前只反組譯 32-bit instruction
 
 
-def load_program(elf_path: Path, config: Config) -> tuple[ELFImage, list[Hart]]:
-    """Load shared memories once, then initialize each Hart's PC and registers."""
-    image = ELFLoader.from_file(elf_path).parse()
-    imem = InstructionMemory(config.imem.size)
-    dmem = DataMemory(config.dmem.size)
-    stack_bytes = config.system.num_cores * config.dmem.stack_size
-    image.load_into(imem, dmem, stack_bytes=stack_bytes)
-    harts = []
-    for hart_id in range(config.system.num_cores):
-        hart = Hart(hart_id, imem, dmem)
-        stack_pointer = dmem.end_address - hart_id * config.dmem.stack_size
-        hart.reset(image.entry_point, stack_pointer, config.system.num_cores)
-        harts.append(hart)
-    return image, harts
+def print_disassembly(image: ELFImage) -> None:
+    """List file-backed executable bytes without loading memory or running Harts."""
+    for segment in image.segments:
+        if not segment.flags & PF_X:
+            continue
+        offset = 0
+        while offset < len(segment.data):
+            address = segment.address + offset
+            chunk = segment.data[offset : offset + INSTRUCTION_BYTES]
+            if address % INSTRUCTION_BYTES or len(chunk) < INSTRUCTION_BYTES:
+                print(f"0x{address:08x}: {chunk[0]:02x}        .byte 0x{chunk[0]:02x}")
+                offset += 1
+                continue
+            word = int.from_bytes(chunk, "little")
+            try:
+                assembly = disassemble(decode(word))
+            except ValueError:
+                assembly = f".word 0x{word:08x} # unsupported or invalid instruction"
+            print(f"0x{address:08x}: {word:08x}  {assembly}")
+            offset += INSTRUCTION_BYTES
 
 
-def run(elf_path: Path, config: Config, steps: int = DEFAULT_STEPS) -> list[Hart]:
-    """Run a bounded number of instructions per Hart; this is not a cycle loop."""
-    image, harts = load_program(elf_path, config)
-    print(f"ELF path: {elf_path}")
-    print(f"Loaded {len(image.segments)} segments; entry=0x{image.entry_point:08x}")
-    for _ in range(steps):
-        for hart in harts:
-            hart.step()
-        if all(hart.exited for hart in harts):
-            break
-    for hart in harts:
+def print_run_result(system: System, rounds: int) -> None:
+    """Present System state without controlling component initialization or execution."""
+    for hart in system.harts:
         print(f"Hart {hart.hart_id}: PC=0x{hart.pc:08x}, a0=0x{hart.read_reg(10):08x}")
         if hart.exited:
             print(f"Hart {hart.hart_id}: exited, exit_code={hart.exit_code}")
-    if all(hart.exited for hart in harts):
+    if system.finished:
         print("Program exited: all Harts finished.")
     else:
-        print(f"Paused after {steps} rounds (not program exit; no cycle model).")
-    return harts
+        print(f"Paused after {rounds} rounds (not program exit; no cycle model).")
 
 
 def main() -> None:
@@ -60,15 +58,26 @@ def main() -> None:
     run_parser.add_argument(
         "--steps", type=int, default=DEFAULT_STEPS, help="Instructions per Hart"
     )
+    disasm_parser = commands.add_parser("disasm", help="Disassemble ELF code without executing")
+    disasm_parser.add_argument("elf", type=Path, help="Path to the ELF program")
     args = parser.parse_args()
-    if args.steps < 0:
+    if args.command == "run" and args.steps < 0:
         parser.error("--steps must be non-negative")
     try:
+        if args.command == "disasm":
+            print_disassembly(ELFLoader.from_file(args.elf.resolve()).parse())
+            return
         config = load_config(args.config) if args.config else Config()
-        harts = run(args.elf.resolve(), config, args.steps)
+        elf_path = args.elf.resolve()
+        image = ELFLoader.from_file(elf_path).parse()
+        system = System(config, image)
+        print(f"ELF path: {elf_path}")
+        print(f"Loaded {len(image.segments)} segments; entry=0x{image.entry_point:08x}")
+        rounds = system.run(args.steps)
+        print_run_result(system, rounds)
     except (OSError, ValueError, TypeError, IndexError, YAMLError) as error:
         parser.exit(1, f"error: {error}\n")
-    if any(hart.exited and hart.exit_code != 0 for hart in harts):
+    if system.failed:
         parser.exit(1, "error: a Hart exited with a non-zero code\n")
 
 

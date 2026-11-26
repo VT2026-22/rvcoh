@@ -8,7 +8,7 @@
 
 ## 目前狀態
 - 已完成：專案計劃、AI 協作規則、GitHub private repo `jackson8994/rvcoh`（只允許 squash merge、合併後自動刪分支）。
-- 已定案（見 DECISIONS D005–D026）：
+- 已定案（見 DECISIONS D005–D027）：
   - 定位：大學生教學 demo，CHIP-8 風格，好讀 > 真實 > 速度
   - C 程式 → xPack `riscv-none-elf-gcc` → ELF，自寫精簡 ELF loader
   - RV32IMA；IMEM `0x0000_0000` / DMEM `0x8000_0000`，大小皆可設定；L1 大小可設定
@@ -26,19 +26,19 @@
   - platform.md PF-1（**Linux 慣例**：`a7=93` exit、`a7=64` write，D017）、PF-2、PF-5、PF-7（採建議，D018）已定案。
   - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）；目前 loader 已實作。
 - 模擬器：`rvcoh/config.py` 預設單核（可設定 1–256），已實作 YAML 部分覆寫、dataclass、大小解析與集中驗證；CFG-4 的 stack / ELF 重疊檢查已定案並放在 loader（D025），其他待決規則未先加入。
-- ELF / CLI：已解析 ELF32 entry、PT_LOAD binary、symbol table，載入 IMEM / DMEM 並清零 BSS，再 reset 各 Hart；`run <ELF> --config <YAML> --steps N` 可有限步執行，預設 0 步僅載入，尚非正式 headless / cycle System（D024）。
+- ELF / System / CLI：main 讀取 config 與 ELFImage 後交給 `System(config, image)` 組裝 memory / Harts、載入與 reset，再呼叫 `run(N)`；支援 step、續跑與 finished / failed，不含 cycle / events（D027）。CLI 預設 0 步僅載入。
 - Memory：`rvcoh/memory.py` 已實作共用 `Memory`，IMEM / DMEM 共用 little-endian 讀寫與越界檢查；ISA-1 已定案（D022），alignment 與錯誤的 Hart / PC 資訊由 Hart 處理。
-- Decoder：已支援 38 條 RV32I（含精確 ECALL 編碼），固定欄位擷取已共用 function，R / U 格式獨立解碼；immediate 與非法編碼檢查不變。M / A、FENCE / EBREAK 及反組譯待補，不含執行或 cycle。
+- Decoder：已支援 38 條 RV32I 解碼與 `disassemble()`（含 ECALL）；固定欄位共用 function。`python -m rvcoh disasm <ELF>` 可列出位址 / machine word / ABI 組合語言，不執行 Hart。M / A、FENCE / EBREAK 待補。
 - Hart：已實作 registers、reset 與五階段（D023）；支援原 37 條指令與 ECALL exit（a7=93），write-back 保存結束碼並停止該 Hart（D026）。直接接 IMEM / DMEM，未加入 cycle / cache；write syscall 仍報錯。
 - Hart 整合測試：直接載入 IMEM，由 `step()` 執行；20 個案例涵蓋算術、load/store、branch loop、call/return 與 stack、錯誤停止及步數上限；新增案例驗證兩組 memory 容量與非零 entry PC。
-- 最小情境測資：`simple_memory/main.elf` 已透過 loader 與 Hart 整合測試，18 條指令後正常 exit，result = 12、exit_code = 0、PC 保留 0x0c；全專案 535 tests 通過，含多核先後 exit 與 CLI 非零結束碼。
+- 最小情境測資：`simple_memory/main.elf` 已透過 System 整合測試，18 輪後正常 exit，result = 12、exit_code = 0、PC 保留 0x0c；全專案 639 tests 通過，含 System 初始化 / 續跑 / 多核 exit 與 CLI 串接。
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
 - M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
-- M1.2 / M1.6（吳宗喬）：ELF loader、stack 重疊檢查與 CLI 已實作，所有 Hart exit 後結束，非零 code 回報失敗；正式 headless 待補，尚待 review。
+- M1.2 / M1.6（吳宗喬）：ELF loader、stack 重疊檢查、功能 System 與 CLI 已實作，所有 Hart exit 後結束，非零 code 回報失敗；正式 headless 待補，尚待 review。
 - M1.3（吳宗喬）：IMEM / DMEM 與單元測試已完成，待 review。
-- M1.4 / M1.5（吳宗喬）：38 / 59 條 Decode；Hart 原 37 條與 ECALL exit 已測試，write 與其餘指令、反組譯待補，尚待 review；逐條狀態見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
+- M1.4 / M1.5（吳宗喬）：38 / 59 條 Decode 與反組譯；Hart 原 37 條與 ECALL exit 已測試，write 與其餘指令待補，尚待 review；逐條狀態見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
 - M0.3（吳宗喬）：最小 C / 組合語言 / ELF 與編譯說明已建立，待 review。
 
 ## 下一步（M0）
@@ -46,8 +46,8 @@
    - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
 2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
 3. Review ELF loader、stack 邊界、ECALL exit、CLI 與真實 ELF 整合測試；確認 PF-6 後補 write syscall。
-4. 撰寫 `docs/architecture.md` 初版（M0.5）——M1 起要分工，介面必須先講好。
-5. Review Decoder / Hart 的指令支援、五階段狀態更新與整合測試；後續擴充其餘指令，System 階段再加入 cycle 與事件收集。
+4. Review `docs/architecture.md` 功能 System 初版（M0.5）；Event 欄位與 cycle 時序仍待補。
+5. Review System / Decoder / Hart 的介面、指令支援與整合測試；後續擴充其餘指令，再加入 cycle 與事件收集。
 
 ## 待決定
 - 細部文件中的待決定項目（各附建議）。依需要的時間排序：
