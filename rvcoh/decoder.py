@@ -93,21 +93,27 @@ def decode(word: int) -> Instruction:
 
     opcode = word & 0x7F
     match opcode:
-        case 0x37 | 0x17:
+        case 0x37:  # LUI：載入高位 immediate
             return _decode_u(word)
-        case 0x6F:
+        case 0x17:  # AUIPC：PC 加上高位 immediate
+            return _decode_u(word)
+        case 0x6F:  # JAL：PC-relative 跳躍
             return _decode_jump(word)
-        case 0x67 | 0x03 | 0x13:
+        case 0x67:  # JALR：register 間接跳躍
             return _decode_i(word)
-        case 0x23:
+        case 0x03:  # Load：讀取 memory
+            return _decode_i(word)
+        case 0x13:  # OP-IMM：immediate 算術與邏輯運算
+            return _decode_i(word)
+        case 0x23:  # Store：寫入 memory
             return _decode_store(word)
-        case 0x63:
+        case 0x63:  # Branch：條件跳躍
             return _decode_branch(word)
-        case 0x73 if word == 0x00000073:
-            return Instruction(word, "ECALL")
-        case 0x33:
+        case 0x73:  # SYSTEM：交由專用 decoder 檢查指令編碼
+            return _decode_system(word)
+        case 0x33:  # OP：register 算術與邏輯運算
             return _decode_r(word)
-        case _:
+        case _:  # 不支援的 opcode
             raise _unsupported(word)
 
 
@@ -147,6 +153,15 @@ def _format_alu_operands(instruction: Instruction) -> str:
         case _:
             raise _unsupported(instruction.word)
     return f"{REGISTER_NAMES[instruction.rd]}, {REGISTER_NAMES[instruction.rs1]}, {right}"
+
+
+def _decode_system(word: int) -> Instruction:
+    """Decode supported SYSTEM instructions, rejecting all other encodings."""
+    match word:
+        case 0x00000073:  # ECALL：僅解碼，syscall 行為由 Hart 決定
+            return Instruction(word, "ECALL")
+        case _:  # 尚未支援或無效的 SYSTEM 編碼
+            raise _unsupported(word)
 
 
 def _decode_u(word: int) -> Instruction:

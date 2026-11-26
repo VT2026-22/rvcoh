@@ -140,6 +140,10 @@ def test_known_words_and_pseudo_instructions(word, expected):
     assert decode(word) == expected
 
 
+def test_ecall():
+    assert decode(0x00000073) == Instruction(0x00000073, "ECALL")
+
+
 def test_register_funct7_rejects_every_unimplemented_combination():
     supported = {(funct3, funct7) for funct3, funct7, _ in REGISTER_OPS}
     for funct7 in range(128):
@@ -179,6 +183,8 @@ def test_invalid_funct3(opcode, allowed):
         0x0000000F,
         0x0000100F,
         0x000000F3,
+        0x00008073,
+        0x00004073,
         0x00100073,
         0x30001073,
         0x30200073,
@@ -193,6 +199,8 @@ def test_invalid_funct3(opcode, allowed):
         "fence",
         "fence.i",
         "invalid-ecall-rd",
+        "invalid-ecall-rs1",
+        "reserved-system-funct3",
         "ebreak",
         "csr",
         "mret",
