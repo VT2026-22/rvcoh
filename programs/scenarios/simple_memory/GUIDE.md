@@ -69,5 +69,7 @@ ELF 為 little-endian ELF32 RISC-V，包含兩個 PT_LOAD segment：
 IMEM 為 RX；DMEM 為 RW，檔案內容 4 bytes、記憶體需求 8 bytes。
 其他 compiler 版本可能改變指令排列與 symbol 位址，應以該次 ELF 為準。
 
-目前已確認編譯、section、segment 與反組譯；尚未在 emulator 執行，
-需等 ELF loader 與 Hart 完成後驗證上述執行結果。
+目前已確認編譯、section、segment 與反組譯。Hart 整合測試手動載入本次產物的
+指令序列與資料，已驗證 Hart 0 的 `result = 12`、`a0 = 0`，以及錯誤初值和其他 Hart 路徑。
+測試在 ECALL 前檢查結果；目前 ECALL 仍會報不支援，尚無正常 exit。
+完整 ELF 載入與結束碼驗證，需等 ELF loader 與 ECALL 支援完成。

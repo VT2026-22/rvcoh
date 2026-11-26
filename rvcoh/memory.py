@@ -2,7 +2,7 @@
 
 IMEM and DMEM are physically separate memories in rvcoh. They share the same
 read and write implementation but occupy different ranges in the 32-bit address
-space. Alignment rules belong to the Hart because ISA-1 is not decided yet.
+space. Alignment rules are enforced by the Hart, not by raw memory access.
 """
 
 IMEM_BASE = 0x0000_0000

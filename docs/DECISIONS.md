@@ -122,3 +122,17 @@
 - **新提案／決定：** `system.num_cores` 允許 1–256。UI 仍最多顯示 4 核；5–256 核只支援 headless。RQ4 既有的 1/2/4/8 掃描範圍不因本決定自動擴大。
 - **理由：** Emulator 核心模型不應被目前的研究參數綁住；提高上限可支援更大規模的 headless coherence 實驗，同時不增加 UI 版面複雜度。
 - **影響：** 使用大量核心時，config 必須提供足夠的 DMEM 與 stack 空間；相關跨欄位驗證仍依 CFG-4 定案後實作。
+
+## D022 — 2026-11-26 — Hart 未對齊存取停止並報錯（isa.md ISA-1）
+- **提出者：** wdfw（確認採原建議 A）
+- **決定：** load / store 採自然對齊；位址不是存取寬度的倍數時停止並報錯，包含 Hart、PC、address，不做部分寫入或 register 寫回。檢查放在 Hart，Memory 保留原始 byte block 存取供 loader 使用。
+- **指令位址：** 目前無 C extension，依 RV32I 採 4-byte 對齊；已採用的 branch / jump 在更新 PC 與 link register 前檢查目標，未成立的 branch 不檢查目標。
+- **理由：** 維持直接、可預期的 memory 存取流程，不增加跨位址或跨 cache line 的拆分交易。
+- **未採用：** 支援未對齊存取並在跨 line 時拆分交易。
+
+## D023 — 2026-11-26 — Hart 分離 memory access 與 register write-back
+- **提出者：** wdfw（要求接續完成記憶體存取與寫回）
+- **決定：** `step()` 依序呼叫 `fetch()`、`decode()`、`execute()`、`memory_access()`、`write_back()`。execute 只計算結果與有效位址；memory access 處理 load / store；write-back 才更新 rd 與 PC。
+- **傳值方式：** 使用單條指令的 `ExecutionResult` 保存中間結果，store 的位址與資料在 execute 階段取得，避免 memory access 重新讀取 register。memory access 報錯就不進入 write-back。
+- **範圍：** 只分離功能，不引入 pipeline、cycle、cache 或 event queue。`write_back()` 是 register 寫回，不是 cache dirty line 的 write-back。
+- **理由：** 各階段的責任與狀態更新時機明確，方便逐階段測試與後續接入 System。
