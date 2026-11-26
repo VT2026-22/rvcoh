@@ -90,3 +90,16 @@
 - **決定：** `requires-python = ">=3.10"`。ruff 啟用 `E`、`W`、`F`、`I`、`B`、`UP`，行寬 100；formatter 不處理 `*.md`（文件中的程式片段是手動對齊的示意碼）。套件採扁平結構（`rvcoh/`、`ui/` 在 repo 根目錄），開發時用 `pip install -e ".[dev]"`。
 - **理由：** 3.10 起才有 `match`，CLAUDE.md 允許解碼/protocol 用 `match`；3.10 已夠舊，協作者電腦上的 Python 都能滿足。行寬 100 讓 `if/elif` 解碼分支與表格式註解不必硬折行，仍在一般螢幕可並排兩欄。
 - **替代方案：** ≥ 3.12（新語法較多，但可能有人電腦上的 Python 較舊）；`src/` 結構（避免本機資料夾遮蔽已安裝套件，但對學生多一層目錄、不直覺）。
+
+## D017 — 2026-11-26 — ecall 採 Linux RISC-V 慣例（platform.md PF-1）
+- **提出者：** 楊凱鈞
+- **決定：** `a7=93` `exit(code)`、`a7=64` `write(fd, buf, len)`，參數放 `a0`～`a2`、結果放回 `a0`。C 程式透過 `rvcoh.h` 的 `hart_exit()`、`sys_write()`、`putchar()` 使用。Linux 沒有的標記呼叫（lock 延遲用）另訂編號（PF-1b，M5.2 前）。
+- **理由：** 與其他 RISC-V 模擬器、教材（spike/pk、newlib 的 syscall 編號）一致，學生在別處看過的知識可以直接套用；`write` 一次輸出整段字串，`print_str` 不必逐字元 ecall。
+- **代價：** (1) `write` 要傳 buffer 位址，模擬器必須從記憶體讀 buffer，而最新值可能在某個 L1 的 dirty line 裡——讀法另開 PF-8 決定。(2) 標記呼叫沒有 Linux 編號，需自訂（PF-1b）。(3) `putchar` 要先把字元存進記憶體再 `write`，反組譯比單一暫存器參數多幾行。
+- **替代方案：** 自訂小編號（`a7` = 0 exit、1 putchar、2/3 mark，platform.md 原建議）：`putchar` 只用暫存器傳字元、沒有讀 buffer 的問題，但與外界慣例不同。
+
+## D018 — 2026-11-26 — 結束條件、stack 擺放、資料擺放定案（platform.md PF-2、PF-5、PF-7）
+- **提出者：** 楊凱鈞
+- **決定：** 採 platform.md 原建議。(PF-2) 每核各自 exit，全部 exit 才結束；exit 後的 L1 仍回應 snoop；結束碼非 0 → headless 回報失敗；超過 `max_cycles` 視為 deadlock。(PF-5) hart *i* 的 stack 頂端 = DMEM 結尾 − *i* × `stack_size`，`sp` 由模擬器在 reset 時設定，stack 存取照常經 L1、計入統計。(PF-7) `rvcoh.h` 提供 `RVCOH_PAD`（64）與 `RVCOH_ALIGNED`；同一條 line 的變數包進 `struct`，要分開的各自對齊。另外：`.bss` 由 ELF loader 清零，`crt0` 不清。
+- **理由：** (PF-2) 任一核 exit 就全停，會截斷還在工作的核心，RQ4 的總 cycle 數也失真。(PF-5) `sp` 由模擬器設定，stack 大小只存在 config 一處，`crt0` 維持幾行、不必用 hartid 做乘法。(PF-7) 不依賴 linker 的擺放順序，情境現象穩定。(`.bss`) 所有 hart 同時執行 `crt0`，由 `crt0` 清零會互相覆蓋。
+- **替代方案：** (PF-2) 任一核 exit 就全停（簡單，但會截斷工作）。(PF-5) `crt0` 用 hartid 與 linker 符號自己算 `sp`（模擬器不必知道 `stack_size`，但與 reset 設 `sp` 的既定規格衝突）。(PF-7) 用自訂 section 由 `link.ld` 控制位置（較精確，但學生要多讀 linker script）。(`.bss`) 只讓 hart 0 清零、其他核等它清完（需要 barrier，`crt0` 變複雜）。
