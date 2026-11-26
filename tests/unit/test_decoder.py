@@ -5,6 +5,14 @@ import pytest
 from rvcoh.decoder import Instruction, decode
 
 REGISTER_OPS = [
+    (0, 1, "MUL"),
+    (1, 1, "MULH"),
+    (2, 1, "MULHSU"),
+    (3, 1, "MULHU"),
+    (4, 1, "DIV"),
+    (5, 1, "DIVU"),
+    (6, 1, "REM"),
+    (7, 1, "REMU"),
     (0, 0, "ADD"),
     (0, 0x20, "SUB"),
     (1, 0, "SLL"),
@@ -144,6 +152,18 @@ def test_ecall():
     assert decode(0x00000073) == Instruction(0x00000073, "ECALL")
 
 
+def test_ebreak_decode():
+    assert decode(0x00100073) == Instruction(0x00100073, "EBREAK")
+
+
+@pytest.mark.parametrize("funct5", [0, 1, 2, 3, 4, 8, 12, 16, 20, 24, 28])
+@pytest.mark.parametrize("aqrl", range(4))
+def test_atomic_extension_remains_unsupported(funct5, aqrl):
+    word = (funct5 << 27) | (aqrl << 25) | 0x202F
+    with pytest.raises(ValueError, match="unsupported or invalid"):
+        decode(word)
+
+
 def test_register_funct7_rejects_every_unimplemented_combination():
     supported = {(funct3, funct7) for funct3, funct7, _ in REGISTER_OPS}
     for funct7 in range(128):
@@ -180,15 +200,12 @@ def test_invalid_funct3(opcode, allowed):
         0,
         0x00000001,
         0xFFFFFFFF,
-        0x0000000F,
         0x0000100F,
         0x000000F3,
         0x00008073,
         0x00004073,
-        0x00100073,
         0x30001073,
         0x30200073,
-        0x02000033,
         0x1000202F,
         0x0000003B,
     ],
@@ -196,15 +213,12 @@ def test_invalid_funct3(opcode, allowed):
         "zero",
         "compressed",
         "unknown",
-        "fence",
         "fence.i",
         "invalid-ecall-rd",
         "invalid-ecall-rs1",
         "reserved-system-funct3",
-        "ebreak",
         "csr",
         "mret",
-        "mul",
         "lr.w",
         "rv64-addw",
     ],

@@ -41,7 +41,7 @@ python -m pytest -q tests/integration/test_two_harts_elf.py
 ```
 
 使用 `print_str()` 與 `putchar()`；本例限定兩核，因此以單一字元輸出 ID，
-不使用依賴 M 指令的 `print_int()`。加入輸出後，runtime 的字串讀取與 stack 存取也會計時。
+不需要呼叫 `print_int()`（其測試另見 `programs/isa_tests/rv32im/`）。加入輸出後，runtime 的字串讀取與 stack 存取也會計時。
 逐指令 stub 為 1 cycle、DMEM latency 為 20 時，兩核於 742 cycles 正常 exit，
 PC 保留 `0x0000000c`。Bus 暫允許兩核的交易重疊，不將兩核時間相加；
 未來一次一筆＋round-robin 接入後需更新時間預期。

@@ -134,7 +134,7 @@ CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine w
 - **介面：** System 持有共享 `Console`，Hart 在 write-back 發布資料；Console 不做 host I/O，`drain_lines()` 取出 `(hart_id, bytes)` 並清除已完成行，供 CLI / 未來 UI 使用。CLI 於本次 run 結束、暫停或錯誤後顯示已完成行。
 - **續跑／reset：** 暫停不 flush 半行，續跑接續內容；Hart reset 丟棄本核未換行尾段，不刪除已完成行或其他 Hart 資料。已提交輸出不因後續執行錯誤回滾。
 - **文字顯示：** 核心保留原始 bytes，CLI 以 UTF-8 解碼，無效編碼以替代字元顯示。跨 write 的 UTF-8 bytes 在組成完整行後才解碼。
-- **範例：** `programs/scenarios/hello_harts/` 驗證 print_str / putchar / sys_write 與雙核輸出；標準 printf 尚未提供，print_int 仍受 M 指令未實作限制。UI 底部輸出列留待 M2。
+- **範例：** `programs/scenarios/hello_harts/` 驗證 print_str / putchar / sys_write 與雙核輸出；`programs/isa_tests/rv32im/` 已驗證 M 與 print_int（含 INT_MIN / INT_MAX / 0 / 負數）。標準 printf 尚未提供；UI 底部輸出列留待 M2。
 
 ### PF-8 `write` 的 buffer 怎麼讀
 - **問題：** `write` 的 buffer 在 DMEM，最新的值很可能還在某個 L1 的 dirty line 裡（例如 `putchar` 的字元就放在 stack 上）。模擬器若直接讀 DMEM，會印出舊值。

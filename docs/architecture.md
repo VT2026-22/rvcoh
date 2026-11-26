@@ -28,6 +28,7 @@ main：讀取 config 與 ELF
 - **Bus（暫時性）：** 立即轉送所有 Hart 的資料存取至 DMEM，不設 outstanding 上限、不仲裁、不增加延遲。`pending` 保存來源 `hart_id` 與共用的 `MemoryRequest`，以 `while not request.done: yield` 等待；DMEM 完成後由 Bus tick 移除交易，再讓 Hart 寫回。功能 `read()` / `write()` 也經 Bus 轉送。
 - **Console（D033）：** System 持有 `console` 並傳給所有 Hart；ECALL write 在 write-back 發布 bytes，Console 依 Hart 緩衝至換行，exit 發布尾段。`drain_lines()` 回傳並清除已完成的 `(hart_id, bytes)`，CLI 在 run 返回或拋錯後顯示 `[hart N]`，核心不直接 print。暫停保留半行，reset 丟棄本核半行；已完成輸出不回滾。
 - **Hart：** System 使用 `tick(cycle)`，每核同時最多一條指令；保存 `pending_result`、`remaining_cycles` 與 `pending_request`，指令完成才 write-back。原本無時序的 `step()` 與五階段方法保留給功能測試；有 timed instruction 未完成時禁止呼叫 `step()`。詳見 [isa.md §1.2](isa.md#12-hart-目前實作範圍)。
+- **ALU：** `alu.py` 提供 RV32 整數與 M 乘除法的純運算，Hart 取得 operand 後呼叫，結果仍等到 write-back 才截斷為 32 bits。FENCE 在目前 blocking / in-order 模型為 no-op，但仍消耗自己的基本 cycles；atomic 未加入。
 - **Hart 控制流程（D030）：** `_run_instruction(cycle)` 是單條指令的 generator；`tick()` 首次用 `next()`、之後用 `send(cycle)` 恢復一次。基本執行用 `while remaining_cycles > 1` 配合 `yield`，Memory 等待用 `while not pending_request.done: yield`；完成以 `return Instruction` 結束，`tick()` 取回結果，不啟動下一條指令。
 - **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **Memory 控制流程（D031）：** 每筆 request 建立自己的 `_run_request()` generator，以 `while cycle < request.ready_cycle: cycle = yield` 等待。入列時只推進到第一次 yield，不執行讀寫；每個 DMEM tick 按送出順序各 `send(cycle)` 一次，到期完成後移除。不同 request 可同時等待，不額外引入 cycle。

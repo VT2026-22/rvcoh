@@ -216,7 +216,7 @@ def test_untaken_branch_does_not_check_target_alignment(hart):
     assert hart.pc == 68
 
 
-@pytest.mark.parametrize("word", [0, 0xF3, 0x00100073, 0x02000033, 0x1000202F])
+@pytest.mark.parametrize("word", [0, 0xF3, 0x00200073, 0x04000033, 0x1000202F])
 def test_decode_error_keeps_state_and_reports_context(hart, word):
     before = hart.regs.copy()
     with pytest.raises(ValueError, match=f"Hart 2, PC=0x00000040:.*0x{word:08x}"):
@@ -225,8 +225,8 @@ def test_decode_error_keeps_state_and_reports_context(hart, word):
 
 
 def test_execute_rejects_an_unsupported_operation(hart):
-    with pytest.raises(ValueError, match="unsupported operation: EBREAK"):
-        hart.execute(Instruction(0x00100073, "EBREAK"))
+    with pytest.raises(ValueError, match="unsupported operation: LR.W"):
+        hart.execute(Instruction(0x1000202F, "LR.W"))
     assert hart.pc == 64
 
 

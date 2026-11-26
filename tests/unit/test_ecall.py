@@ -12,7 +12,7 @@ def test_decode_ecall_has_no_explicit_operands():
     assert decode(0x00000073) == Instruction(0x00000073, "ECALL")
 
 
-@pytest.mark.parametrize("bit", range(7, 32))
+@pytest.mark.parametrize("bit", [bit for bit in range(7, 32) if bit != 20])
 def test_ecall_requires_exact_encoding(bit):
     with pytest.raises(ValueError, match="unsupported or invalid"):
         decode(0x00000073 | (1 << bit))

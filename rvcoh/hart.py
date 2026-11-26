@@ -1,8 +1,10 @@
-"""An RV32I Hart with functional stages and non-pipelined cycle stepping."""
+"""An RV32IM Hart with functional stages and non-pipelined cycle stepping."""
 
 from collections.abc import Generator
 from dataclasses import dataclass
 
+from rvcoh.alu import ALU_OPS, WORD_MASK, execute_alu
+from rvcoh.alu import signed as _signed
 from rvcoh.bus import Bus
 from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.console import Console
@@ -11,8 +13,6 @@ from rvcoh.decoder import decode as decode_instruction
 from rvcoh.memory import DataMemory, InstructionMemory, Memory, MemoryRequest
 
 REGISTER_COUNT = 32  # 每個 Hart 的整數 register 數量
-WORD_BITS = 32  # RV32 的 register 位元數
-WORD_MASK = (1 << WORD_BITS) - 1  # 保留低 32 bits
 INSTRUCTION_SIZE = 4  # 目前只支援 32-bit instruction
 SP_REG = 2  # stack pointer
 A0_REG = 10  # 第一個參數或回傳值
@@ -23,33 +23,6 @@ SYSCALL_WRITE = 64  # 平台採用的 write 編號
 SYSCALL_EXIT = 93  # 平台採用的 exit 編號
 STDOUT_FD = 1  # 目前唯一支援的輸出 fd
 MEMORY_WIDTHS = {"LB": 1, "LBU": 1, "SB": 1, "LH": 2, "LHU": 2, "SH": 2, "LW": 4, "SW": 4}
-ALU_OPS = {  # 交給 ALU 處理的已支援指令
-    "ADD",
-    "SUB",
-    "SLL",
-    "SLT",
-    "SLTU",
-    "XOR",
-    "SRL",
-    "SRA",
-    "OR",
-    "AND",
-    "ADDI",
-    "SLTI",
-    "SLTIU",
-    "XORI",
-    "ORI",
-    "ANDI",
-    "SLLI",
-    "SRLI",
-    "SRAI",
-}
-
-
-def _signed(value: int, bits: int = WORD_BITS) -> int:
-    """Interpret an unsigned bit pattern as a signed integer."""
-    sign = 1 << (bits - 1)
-    return (value ^ sign) - sign
 
 
 @dataclass
@@ -154,6 +127,8 @@ class Hart:
                 result.value = self._alu(instruction)
             case "ECALL":
                 self._ecall(result)
+            case "FENCE":
+                pass  # in-order 且每核等待存取完成，不需額外動作
             case _:
                 raise ValueError(self._context(f"unsupported operation: {instruction.op}"))
         return result
@@ -290,29 +265,7 @@ class Hart:
         right = (
             self.read_reg(instruction.rs2) if instruction.rs2 is not None else instruction.imm
         ) & WORD_MASK
-        match instruction.op:
-            case "ADD" | "ADDI":
-                return left + right
-            case "SUB":
-                return left - right
-            case "SLL" | "SLLI":
-                return left << (right & 31)
-            case "SLT" | "SLTI":
-                return int(_signed(left) < _signed(right))
-            case "SLTU" | "SLTIU":
-                return int(left < right)
-            case "XOR" | "XORI":
-                return left ^ right
-            case "SRL" | "SRLI":
-                return left >> (right & 31)
-            case "SRA" | "SRAI":
-                return _signed(left) >> (right & 31)
-            case "OR" | "ORI":
-                return left | right
-            case "AND" | "ANDI":
-                return left & right
-            case _:
-                raise ValueError(self._context(f"unsupported operation: {instruction.op}"))
+        return execute_alu(instruction.op, left, right)
 
     def _branch_taken(self, instruction: Instruction) -> bool:
         """Compare registers without changing the architectural state."""

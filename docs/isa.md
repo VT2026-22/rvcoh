@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：部分實作**——38 條指令已完成 Decode；Hart 支援原 37 條與 ECALL exit / write。ISA-1 已定案，其餘「待決定」項目仍討論中。
+> **狀態：部分實作**——48 條非 atomic 指令已完成 Decode / 反組譯；Hart 完成 47 條（含 M、FENCE、ECALL exit / write）。EBREAK 執行行為依 ISA-6 待確認；A extension 本次不實作。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -23,8 +23,8 @@
 | Store | `SB` `SH` `SW` | 3 | |
 | 立即值運算 | `ADDI` `SLTI` `SLTIU` `XORI` `ORI` `ANDI` `SLLI` `SRLI` `SRAI` | 9 | |
 | 暫存器運算 | `ADD` `SUB` `SLL` `SLT` `SLTU` `XOR` `SRL` `SRA` `OR` `AND` | 10 | |
-| 系統 | `FENCE` `ECALL` `EBREAK` | 3 | |
-| M 乘除法 | `MUL` `MULH` `MULHSU` `MULHU` `DIV` `DIVU` `REM` `REMU` | 8 | |
+| 系統 | `FENCE` `ECALL` `EBREAK` | 3 | `programs/isa_tests/rv32im/`（FENCE / ECALL）；EBREAK 執行待定 |
+| M 乘除法 | `MUL` `MULH` `MULHSU` `MULHU` `DIV` `DIVU` `REM` `REMU` | 8 | `programs/isa_tests/rv32im/` |
 | A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | |
 
 **不支援**（遇到 → 停止並報錯，顯示 hart、PC、指令 word）：C extension（壓縮指令）、CSR 指令（`Zicsr`）、`FENCE.I`、特權指令。
@@ -35,14 +35,15 @@
 
 - `decode(word)` 接收 unsigned 32-bit integer，回傳 frozen `Instruction`。
 - 固定欄位以 `_rd()`、`_rs1()`、`_rs2()`、`_funct3()`、`_funct7()` 共用擷取；R / U 格式由 `_decode_r()` / `_decode_u()` 處理。各格式的 immediate 與 shamt 保留獨立位元處理，不套用 register 欄位名稱。
-- 目前支援上半立即值、跳躍、分支、load、store、立即值運算、暫存器運算與 ECALL，共 38 條 RV32I 指令。
+- 目前解碼完整目標 RV32I + M，共 48 條非 atomic 指令；A extension 仍拒絕。
 - 結果包含 `word`、大寫 `op`、`rd`、`rs1`、`rs2`、`imm`；該指令沒有的 operand 為 `None`。
 - I / S / B / J immediate 做 sign extension；B / J 為 byte offset，不包含 PC。U immediate 已左移 12 bits 並以 signed 32-bit 表示；shift immediate 為 0–31 的 `shamt`。
 - 依 opcode 與相關的 funct3 / funct7 檢查支援性。未支援或非法編碼拋出含 instruction word 的 `ValueError`，不默默跳過；Hart / PC 錯誤資訊由後續 Hart 層補上。
 - pseudo-instruction 依實際編碼解碼，例如 `nop` → `ADDI`、`ret` → `JALR`。
-- ECALL 只接受精確編碼 `0x00000073`，無顯式 operands；其他 SYSTEM encoding 仍報錯。目前不解碼 M / A extension、FENCE / EBREAK。
+- ECALL / EBREAK 只接受精確編碼 `0x00000073` / `0x00100073`，無顯式 operands；其餘 SYSTEM encoding 仍報錯。OP opcode `0x33` 的 funct7=1 解碼 8 條 M 指令。MISC-MEM opcode `0x0f` 僅接受 funct3=0 的 FENCE，FENCE.I 仍不支援。
+- FENCE 保存 `pred`、`succ`、`fm`；依 base ISA 忽略 rd / rs1，非零 fm 仍採普通 fence 的較強排序語意。反組譯顯示 i/o/r/w 集合（空集合為 0），非零 fm 附註原始 mode，不宣稱支援額外 extension。
 - 不讀寫 memory、不修改 registers / PC、不處理 cycle、alignment 或指令執行行為。單元測試見 `tests/unit/test_decoder.py`。
-- `disassemble(instruction: Instruction) -> str` 將上述 38 條解碼結果轉成小寫 mnemonic 與 ABI register 名稱（zero / ra / sp / a0 等）；無副作用，不讀 Hart 狀態。測試見 `tests/unit/test_disassemble.py`。
+- `disassemble(instruction: Instruction) -> str` 將上述 48 條解碼結果轉成小寫 mnemonic 與 ABI register 名稱（zero / ra / sp / a0 等）；無副作用，不讀 Hart 狀態。測試見 `tests/unit/test_disassemble.py`、`test_m_extension.py`、`test_fence.py`。
 - 輸出真實指令，不轉成 `li` / `ret` / `nop` 等 pseudo-instruction；load / store / JALR 使用 `offset(base)`，U-type 顯示原始 20-bit 十六進位 immediate，其他立即值為十進位。Branch / JAL 目標以 `.+N` / `.-N` 表示相對於該指令 PC 的 byte offset，不假裝是絕對位址。
 - `python -m rvcoh disasm <ELF>` 由 CLI 走訪可執行 segment 的檔案 bytes，列出位址、machine word 與組合語言。不建立 memory / Hart、不執行、不列 DMEM / BSS；未知編碼以 `.word` 加註不支援，未對齊前綴或不足 4 bytes 的尾端以 `.byte` 顯示。這是線性列表，不還原原始註解、labels 或 code 中混入的資料結構。
 
@@ -64,20 +65,24 @@
 | `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
 | `tick(cycle)` | System 的時序入口；恢復單條指令 generator 一次，`while ...: yield` 等待基本 cycles 或 DMEM。完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D030）。 |
 
-- 執行範圍為原 37 條指令與 ECALL exit。Load / store 經 Bus 存取 DMEM；timed 路徑等待 `dmem.latency`，功能路徑同步轉送。Bus 暫不仲裁、不加延遲（D032）；尚無 cache / 通用 event queue。`hart.dmem` 僅供觀察底層 memory，執行存取走 `hart.bus`。
+- 執行範圍為 47 條非 atomic 指令（EBREAK 行為待 ISA-6）。Load / store 經 Bus 存取 DMEM；timed 路徑等待 `dmem.latency`，功能路徑同步轉送。Bus 暫不仲裁、不加延遲（D032）；尚無 cache / 通用 event queue。ECALL write 使用無時序 DMEM debug read。
+- `alu.py` 集中整數與 M 運算，Hart 保留取 operand 與 write-back。乘法使用完整精度後取高／低位；signed 除法只用整數、向零截斷，餘數符號跟隨被除數，最後寫回截斷 32 bits。M 與 FENCE 各有獨立 cycle 設定，stub 皆為 1；M 不額外送 memory request。
 - 時序控制改用 generator 後，仍保留 `pending_result`、`pending_request`、`remaining_cycles`、`stalled` 供外部觀察；reset 關閉 generator 並取消本核未完成交易，指令完成／錯誤後不重用已結束的 generator。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
 - 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 DMEM request 到期時更新。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。
-- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`，PC 保留在 ECALL；64 驗證 fd 1 並讀取 a1 / a2 指定的 DMEM bytes，存到 `ExecutionResult.output`，write-back 發布到 Console、a0 回傳 byte 數、PC 前進 4。其他 a7 報含 Hart / PC / a7 的 `ValueError`。Write 僅計 ECALL 基本 cycles，不加 DMEM stall，完整規則見 platform.md PF-6（D033）。測試見 `test_ecall.py`、`test_ecall_write.py`；M / A、FENCE / EBREAK 仍待實作。
+- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`，PC 保留在 ECALL；64 驗證 fd 1 並讀取 a1 / a2 指定的 DMEM bytes，存到 `ExecutionResult.output`，write-back 發布到 Console、a0 回傳 byte 數、PC 前進 4。其他 a7 報含 Hart / PC / a7 的 `ValueError`。Write 僅計 ECALL 基本 cycles，不加 DMEM stall，完整規則見 platform.md PF-6（D033）。測試見 `test_ecall.py`、`test_ecall_write.py`；A 本次不實作，EBREAK 執行行為仍待確認。
 - 測試見 `tests/unit/test_hart.py`、`tests/unit/test_hart_memory.py`、`tests/unit/test_hart_stages.py`、`tests/integration/test_hart_program.py`。階段測試驗證各階段修改狀態的時機。
 - 整合測試直接將 little-endian 指令寫入 IMEM，再用 `Hart.step()` 執行；涵蓋逐步 PC / register / DMEM、不同寬度 load/store、branch loop、call/return 與 stack、錯誤前已完成的指令及錯誤後不再執行。新增案例使用兩組 memory 容量與非零 entry PC。
 - 手動指令測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；保留獨立的 memory 指令序列與 ECALL exit 測試，不依賴情境 ELF。測試不含 cycle 模擬。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
 - 另有 `tests/integration/test_elf_program.py`，直接從 ELF loader 載入 `two_harts/main.elf` 的 code / data、清零 BSS 並 reset Hart；驗證正常 exit、多核先後結束與資料結果。CLI 串接見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 
 ## 2. 已定案的行為
+
+規格核對：[官方 M extension](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/m-st-ext.adoc)、[官方 RV32I（FENCE / SYSTEM）](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/rv32.adoc)。
+
 - `FENCE` 為 no-op：in-order + blocking cache 下本來就循序一致（D009）。
 - `ECALL` 的編號與作用見 platform.md PF-1。
 - 寫入 `x0` 一律忽略。
@@ -129,11 +134,11 @@
 
 ## 4. 逐條指令實作狀態
 
-> 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
+> 最後更新：2026-11-27。此表記錄實作進度，不代表已完成 review 或合併。
 
-- **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
-- **Hart 執行：38 條完成（含 ECALL exit / write）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與 Bus → DMEM cycle 模型；Bus 為暫時性實作，尚無 cache。
-- **反組譯：38 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
+- **Decode：48 / 59 條完成**，已含 M、FENCE、EBREAK，atomic 維持拒絕。
+- **Hart 執行：47 條完成**，含 M、FENCE 與 ECALL exit / write；EBREAK 執行待確認。`tests/unit/test_m_extension.py`、`test_fence.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能。
+- **反組譯：48 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 
 | 類別 | 指令 | Decode | Hart 執行 | 反組譯 |
@@ -175,17 +180,17 @@
 | 暫存器運算 | `SRA` | 完成 | 完成 | 完成 |
 | 暫存器運算 | `OR` | 完成 | 完成 | 完成 |
 | 暫存器運算 | `AND` | 完成 | 完成 | 完成 |
-| 系統 | `FENCE` | 未實作 | 未實作 | 未實作 |
+| 系統 | `FENCE` | 完成 | 完成：no-op | 完成 |
 | 系統 | `ECALL` | 完成 | 完成：exit / write | 完成 |
-| 系統 | `EBREAK` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `MUL` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `MULH` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `MULHSU` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `MULHU` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `DIV` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `DIVU` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `REM` | 未實作 | 未實作 | 未實作 |
-| M 乘除法 | `REMU` | 未實作 | 未實作 | 未實作 |
+| 系統 | `EBREAK` | 完成 | 待 ISA-6 確認 | 完成 |
+| M 乘除法 | `MUL` | 完成 | 完成 | 完成 |
+| M 乘除法 | `MULH` | 完成 | 完成 | 完成 |
+| M 乘除法 | `MULHSU` | 完成 | 完成 | 完成 |
+| M 乘除法 | `MULHU` | 完成 | 完成 | 完成 |
+| M 乘除法 | `DIV` | 完成 | 完成 | 完成 |
+| M 乘除法 | `DIVU` | 完成 | 完成 | 完成 |
+| M 乘除法 | `REM` | 完成 | 完成 | 完成 |
+| M 乘除法 | `REMU` | 完成 | 完成 | 完成 |
 | A 原子指令 | `LR.W` | 未實作 | 未實作 | 未實作 |
 | A 原子指令 | `SC.W` | 未實作 | 未實作 | 未實作 |
 | A 原子指令 | `AMOSWAP.W` | 未實作 | 未實作 | 未實作 |

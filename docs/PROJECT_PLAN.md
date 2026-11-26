@@ -257,6 +257,7 @@ FP/
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
 │   ├── bus.py                   # 請求佇列、round-robin、廣播 snoop
 │   ├── console.py               # ECALL write 的逐 Hart 緩衝與完成行
+│   ├── alu.py                   # RV32 整數與 M 乘除法純運算
 │   ├── protocols/
 │   │   ├── msi.py
 │   │   ├── mesi.py
@@ -378,9 +379,9 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
 | M1.2 | `elf_loader.py` | 進行中 | 吳宗喬 | | | | | ELF32 PT_LOAD、binary、BSS 清零、symbol table、stack 重疊檢查（D025）與真實 ELF 整合測試已實作；待 review |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 共用讀寫保留；直接 DMEM 各 request 以 while / yield 等待，保留公開狀態與取消機制（D031）；延遲與資料可見性測試通過，待 review |
-| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 已實作 38 條 RV32I 解碼與反組譯（含 ECALL）、CLI disasm 與測試；M / A、FENCE / EBREAK 待補，待 review |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 已實作 37 條 RV32I、ECALL exit / write、Console 逐 Hart 輸出（D033）；保留 yield 時序與功能五階段；print_str / putchar ELF 已測試，M / 其餘指令待補 |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | System 統一推進 cycle，CLI --steps 改為 cycle 上限並顯示 Cycle（D029）；ELF 時序測試已接入，正式 headless / isa_tests 待補 |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 48 條非 atomic 指令解碼與反組譯已完成（含 M / FENCE / EBREAK）；A 本次不實作，待 review |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 47 條執行已完成，含 M / FENCE / ECALL exit / write；新增 ALU 與 RV32IM / print_int ELF 測試；EBREAK 執行待 ISA-6，A 不在本次範圍，待 review |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | System 統一推進 cycle，CLI --steps 為 cycle 上限；新增 isa_tests/rv32im 的 M / FENCE / print_int ELF；正式 headless 與其餘逐指令 ELF 待補 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |

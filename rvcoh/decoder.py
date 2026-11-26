@@ -1,4 +1,4 @@
-"""Decode and disassemble supported RV32I instructions without execution."""
+"""Decode and disassemble supported RV32IM instructions without execution."""
 
 from dataclasses import dataclass
 
@@ -48,6 +48,9 @@ class Instruction:
     rs1: int | None = None  # 第一個來源 register 編號
     rs2: int | None = None  # 第二個來源 register 編號
     imm: int | None = None  # signed immediate；shift 指令則為 shamt
+    pred: int | None = None  # FENCE 的 predecessor I/O / memory 集合
+    succ: int | None = None  # FENCE 的 successor I/O / memory 集合
+    fm: int | None = None  # FENCE mode，base 實作以普通 fence 處理
 
 
 def _sign_extend(value: int, bits: int) -> int:
@@ -111,6 +114,8 @@ def decode(word: int) -> Instruction:
             return _decode_branch(word)
         case 0x73:  # SYSTEM：交由專用 decoder 檢查指令編碼
             return _decode_system(word)
+        case 0x0F:  # MISC-MEM：FENCE memory ordering
+            return _decode_fence(word)
         case 0x33:  # OP：register 算術與邏輯運算
             return _decode_r(word)
         case _:  # 不支援的 opcode
@@ -127,8 +132,12 @@ def _format_operands(instruction: Instruction) -> str:
     """Format memory and control-flow operands without inspecting CPU state."""
     rd, rs1, rs2, imm = instruction.rd, instruction.rs1, instruction.rs2, instruction.imm
     match instruction.op:
-        case "ECALL":
+        case "ECALL" | "EBREAK":
             return ""
+        case "FENCE":
+            pred, succ = _fence_mask(instruction.pred), _fence_mask(instruction.succ)
+            mode = f" # fm=0x{instruction.fm:x}" if instruction.fm else ""
+            return f"{pred}, {succ}{mode}"
         case "LUI" | "AUIPC":
             return f"{REGISTER_NAMES[rd]}, 0x{(imm >> 12) & 0xFFFFF:x}"
         case "JAL":
@@ -148,6 +157,8 @@ def _format_alu_operands(instruction: Instruction) -> str:
     match instruction.op:
         case "ADD" | "SUB" | "SLL" | "SLT" | "SLTU" | "XOR" | "SRL" | "SRA" | "OR" | "AND":
             right = REGISTER_NAMES[instruction.rs2]
+        case "MUL" | "MULH" | "MULHSU" | "MULHU" | "DIV" | "DIVU" | "REM" | "REMU":
+            right = REGISTER_NAMES[instruction.rs2]
         case "ADDI" | "SLTI" | "SLTIU" | "XORI" | "ORI" | "ANDI" | "SLLI" | "SRLI" | "SRAI":
             right = str(instruction.imm)
         case _:
@@ -160,6 +171,8 @@ def _decode_system(word: int) -> Instruction:
     match word:
         case 0x00000073:  # ECALL：僅解碼，syscall 行為由 Hart 決定
             return Instruction(word, "ECALL")
+        case 0x00100073:  # EBREAK：斷點指令，執行環境決定處理方式
+            return Instruction(word, "EBREAK")
         case _:  # 尚未支援或無效的 SYSTEM 編碼
             raise _unsupported(word)
 
@@ -237,6 +250,8 @@ def _immediate_op(word: int) -> str:
 
 def _register_op(word: int) -> str:
     """Check both funct3 and funct7 for register arithmetic."""
+    if _funct7(word) == 1:
+        return _multiply_op(word)
     match _funct3(word), _funct7(word):
         case 0, 0:
             return "ADD"
@@ -260,6 +275,41 @@ def _register_op(word: int) -> str:
             return "AND"
         case _:
             raise _unsupported(word)
+
+
+def _multiply_op(word: int) -> str:
+    """Decode the M extension's funct3 after validating funct7."""
+    match _funct3(word):
+        case 0:
+            return "MUL"
+        case 1:
+            return "MULH"
+        case 2:
+            return "MULHSU"
+        case 3:
+            return "MULHU"
+        case 4:
+            return "DIV"
+        case 5:
+            return "DIVU"
+        case 6:
+            return "REM"
+        case 7:
+            return "REMU"
+
+
+def _decode_fence(word: int) -> Instruction:
+    """Ignore reserved rd/rs1 fields as required by the base ISA."""
+    if _funct3(word) != 0:
+        raise _unsupported(word)
+    return Instruction(word, "FENCE", pred=(word >> 24) & 15, succ=(word >> 20) & 15, fm=word >> 28)
+
+
+def _fence_mask(mask: int) -> str:
+    """Render an ordering set in standard I/O/read/write order."""
+    return (
+        "".join(name for bit, name in ((8, "i"), (4, "o"), (2, "r"), (1, "w")) if mask & bit) or "0"
+    )
 
 
 def _decode_store(word: int) -> Instruction:

@@ -92,6 +92,7 @@ def test_upper_immediate_uses_original_20_bits(opcode, op, upper):
         (0xFE009CE3, "bne ra, zero, .-8"),
         (0x00000013, "addi zero, zero, 0"),
         (0x00000073, "ecall"),
+        (0x00100073, "ebreak"),
     ],
 )
 def test_jumps_ecall_and_no_pseudo_instructions(word, expected):
@@ -147,5 +148,5 @@ def test_all_abi_register_names(index, name):
 
 
 def test_unsupported_operation_is_not_formatted_as_valid_assembly():
-    with pytest.raises(ValueError, match="0x00100073"):
-        disassemble(Instruction(0x00100073, "EBREAK"))
+    with pytest.raises(ValueError, match="0x1000202f"):
+        disassemble(Instruction(0x1000202F, "LR.W"))

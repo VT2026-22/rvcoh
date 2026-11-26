@@ -54,5 +54,5 @@ riscv64-unknown-elf-gcc \
 riscv64-unknown-elf-objdump -d programs/scenarios/hello_harts/main.elf
 ```
 
-未加入標準 `printf()` / libc；`print_int()` 可能產生尚未支援的 M 指令，
-本次未擴充其支援範圍。不同 compiler 版本的指令與 cycle 數可能不同。
+未加入標準 `printf()` / libc；M 與 `print_int()` 的測試另見 `programs/isa_tests/rv32im/`。
+不同 compiler 版本的指令與 cycle 數可能不同。
