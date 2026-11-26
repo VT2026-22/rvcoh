@@ -31,7 +31,7 @@
 - M0.2（楊凱鈞）：見上；PR 待 review。
 
 ## 下一步（M0）
-1. 協作者：謝旻晏（BunanSia）、張毓倫（chullukechul）已寄出邀請，待接受；吳宗喬的 GitHub 帳號待提供。PR #1（協作規則與細部文件骨架）已合併；M0.1 的 PR 需其中一位 review。
+1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。
    - `main` **不設分支保護**（D015）：GitHub 不會擋直接 push 或未經 review 的合併，全靠大家遵守 CLAUDE.md 的 Git 規則。
 2. 每位協作者安裝 xPack GNU RISC-V Embedded GCC，確認 `riscv-none-elf-gcc --version` 可執行（需加入 PATH）；README 寫安裝步驟含上面的 Python 環境（M0.4）。
 3. 寫 `tools/build_programs.py`：連結 `crt0.S` + `mini_lib.c` + 程式本身，用 objdump 確認段的位址（M0.3）。M0.2 已用 xPack GCC 15.2.0-1 手動驗證過同樣的編譯參數。
