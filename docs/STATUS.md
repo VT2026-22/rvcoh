@@ -17,7 +17,7 @@
   - 研究內容 RQ1–RQ5 全部納入（D011，PLAN §1.4，里程碑 M7）
   - 多人協作流程（D012）：feature branch + PR + review + squash merge；PLAN §0 協作者名單、§6.1 進度追蹤表；`.gitattributes`、PR 模板已建立
   - Protocol 介面改為 `INVALID` + `on_cpu` / `on_fill` / `on_snoop` / `on_evict`，新增 `WriteBack` 交易（D013）
-  - 計劃一致性修正：核心數 1–8、刪 seed、golden model 適用範圍、padding 補到 64 bytes（D014）
+  - 計劃一致性修正：~~核心數 1–8~~（由 D021 取代為 1–256）、刪 seed、golden model 適用範圍、padding 補到 64 bytes（D014、D021）
 - 細部規格文件骨架已建立：`cache_and_bus`、`platform`、`isa`、`config`、`metrics`，各列出待決定項目與建議（追蹤表 M0.6–M0.8、M3.0、M3.5）。
 - M0.1 完成（分支 `chore/m0.1-repo-setup`）：`.gitignore`、`pyproject.toml`（pygame-ce、pyyaml；`[exp]` matplotlib；`[dev]` pytest、ruff）、`rvcoh/`、`ui/` 空套件、`tests/unit`、`tests/integration`。
   - 開發環境：`python -m venv .venv` → 啟用後 `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .` 皆通過。
@@ -25,10 +25,11 @@
 - M0.2 runtime（分支 `feat/m0.2-runtime`）：`programs/runtime/` 的 `crt0.S`、`link.ld`、`rvcoh.h`、`mini_lib.c`。
   - platform.md PF-1（**Linux 慣例**：`a7=93` exit、`a7=64` write，D017）、PF-2、PF-5、PF-7（採建議，D018）已定案。
   - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）——寫 `elf_loader.py`（M1.2）時要做。
-- 程式碼：模擬器本體尚未開始。
+- 模擬器：`rvcoh/config.py` 第一版已實作，包含 YAML 部分覆寫、dataclass、大小解析與集中驗證；CFG-3～CFG-5 尚未定案，因此相關欄位未先加入。
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
+- M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
 
 ## 下一步（M0）
 1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。
@@ -39,7 +40,7 @@
 
 ## 待決定
 - 細部文件中的待決定項目（各附建議）。依需要的時間排序：
-  - M1 前：isa.md ISA-1～ISA-7、config.md CFG-1～CFG-5、platform.md PF-6（putchar 輸出，影響 M2 版面）
+  - M1 前：isa.md ISA-1～ISA-7、config.md CFG-3～CFG-5、platform.md PF-6（putchar 輸出，影響 M2 版面）；CFG-1、CFG-2 已定案（D019、D020）
   - M3 前：cache_and_bus.md CB-1～CB-10、metrics.md 初版、platform.md PF-8（`write` 的 buffer 要經 L1 的 debug read，否則會讀到舊值）
   - M5 前：platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）
 - 4 核時的畫面版面——M4 前決定。

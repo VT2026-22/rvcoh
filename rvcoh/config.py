@@ -1,0 +1,231 @@
+"""Load and validate the YAML configuration for the simulator.
+
+The YAML file may override selected fields. Missing fields keep the defaults
+defined by the dataclasses below. All sizes are stored internally as bytes.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+DEFAULT_NUM_CORES = 2  # 預設 Hart 數量
+DEFAULT_PROTOCOL = "MESI"  # 預設 coherence protocol
+DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
+
+DEFAULT_IMEM_SIZE = 16 * 1024  # IMEM 預設容量
+
+DEFAULT_DMEM_SIZE = 64 * 1024  # DMEM 預設容量
+DEFAULT_DMEM_LATENCY = 20  # DMEM 存取延遲 cycle 數
+DEFAULT_STACK_SIZE = 1024  # 每個 Hart 的 stack 容量
+
+DEFAULT_CACHE_SIZE = 1024  # 每個 cache 的預設容量
+DEFAULT_CACHE_LINE_SIZE = 16  # 每條 cache line 的 byte 數
+DEFAULT_CACHE_ASSOC = 2  # 每個 set 的 way 數
+DEFAULT_CACHE_C2C_LATENCY = 5  # cache-to-cache 傳輸延遲 cycle 數
+
+_SIZE_WITH_UNIT = re.compile(r"([1-9][0-9]*)(KiB|MiB)")
+_POWER_OF_TWO_SIZE = re.compile(r"2\^([0-9]+)")
+
+
+def parse_size(value: object) -> int:
+    """Parse a configured size and return its value in bytes."""
+    if not isinstance(value, str):
+        raise TypeError("sizes must be strings such as '16KiB' or '2^4'")
+
+    unit_match = _SIZE_WITH_UNIT.fullmatch(value)
+    if unit_match:
+        number = int(unit_match.group(1))
+        scale = 1024 if unit_match.group(2) == "KiB" else 1024 * 1024
+        return number * scale
+
+    power_match = _POWER_OF_TWO_SIZE.fullmatch(value)
+    if power_match:
+        return 1 << int(power_match.group(1))
+
+    raise ValueError(f"invalid size {value!r}; use KiB, MiB, or '2^x'")
+
+
+def _check_keys(section: str, values: dict[str, object], known: set[str]) -> None:
+    unknown = values.keys() - known
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ValueError(f"unknown field in {section}: {names}")
+
+
+def _require_int(name: str, value: object, minimum: int | None = None) -> None:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}")
+
+
+def _require_power_of_two(name: str, value: int) -> None:
+    if value <= 0 or value & (value - 1):
+        raise ValueError(f"{name} must be a power of two")
+
+
+@dataclass(frozen=True)
+class SystemConfig:
+    """Settings shared by all simulated hardware components."""
+
+    num_cores: int = DEFAULT_NUM_CORES
+    protocol: str = DEFAULT_PROTOCOL
+    check_invariants: bool = DEFAULT_CHECK_INVARIANTS
+
+    @classmethod
+    def from_mapping(cls, values: dict[str, object]) -> SystemConfig:
+        """Merge one YAML section with the system defaults."""
+        _check_keys("system", values, {"num_cores", "protocol", "check_invariants"})
+        defaults = cls()
+        return cls(
+            num_cores=values.get("num_cores", defaults.num_cores),
+            protocol=values.get("protocol", defaults.protocol),
+            check_invariants=values.get("check_invariants", defaults.check_invariants),
+        )
+
+    def validate(self) -> None:
+        """Validate system-wide settings."""
+        _require_int("system.num_cores", self.num_cores)
+        if not 1 <= self.num_cores <= 256:
+            raise ValueError("system.num_cores must be between 1 and 256")
+        if self.protocol not in {"MSI", "MESI", "MOESI"}:
+            raise ValueError("system.protocol must be MSI, MESI, or MOESI")
+        if type(self.check_invariants) is not bool:
+            raise TypeError("system.check_invariants must be a boolean")
+
+
+@dataclass(frozen=True)
+class ImemConfig:
+    """Configuration of instruction memory."""
+
+    size: int = DEFAULT_IMEM_SIZE
+
+    @classmethod
+    def from_mapping(cls, values: dict[str, object]) -> ImemConfig:
+        """Merge one YAML section with the instruction-memory defaults."""
+        _check_keys("imem", values, {"size"})
+        size = parse_size(values["size"]) if "size" in values else cls().size
+        return cls(size=size)
+
+    def validate(self) -> None:
+        """Validate instruction-memory settings."""
+        _require_int("imem.size", self.size, 1)
+        _require_power_of_two("imem.size", self.size)
+
+
+@dataclass(frozen=True)
+class DmemConfig:
+    """Configuration of data memory and per-hart stacks."""
+
+    size: int = DEFAULT_DMEM_SIZE
+    latency: int = DEFAULT_DMEM_LATENCY
+    stack_size: int = DEFAULT_STACK_SIZE
+
+    @classmethod
+    def from_mapping(cls, values: dict[str, object]) -> DmemConfig:
+        """Merge one YAML section with the data-memory defaults."""
+        _check_keys("dmem", values, {"size", "latency", "stack_size"})
+        defaults = cls()
+        size = parse_size(values["size"]) if "size" in values else defaults.size
+        stack = parse_size(values["stack_size"]) if "stack_size" in values else defaults.stack_size
+        return cls(size=size, latency=values.get("latency", defaults.latency), stack_size=stack)
+
+    def validate(self) -> None:
+        """Validate data-memory settings."""
+        _require_int("dmem.size", self.size, 1)
+        _require_power_of_two("dmem.size", self.size)
+        _require_int("dmem.latency", self.latency, 1)
+        _require_int("dmem.stack_size", self.stack_size, 1)
+
+
+@dataclass(frozen=True)
+class CacheConfig:
+    """Configuration of one cache level."""
+
+    size: int = DEFAULT_CACHE_SIZE
+    line_size: int = DEFAULT_CACHE_LINE_SIZE
+    assoc: int = DEFAULT_CACHE_ASSOC
+    c2c_latency: int = DEFAULT_CACHE_C2C_LATENCY
+
+    @classmethod
+    def from_mapping(cls, values: dict[str, object]) -> CacheConfig:
+        """Merge one YAML section with the cache defaults."""
+        _check_keys("l1d", values, {"size", "line_size", "assoc", "c2c_latency"})
+        defaults = cls()
+        size = parse_size(values["size"]) if "size" in values else defaults.size
+        line = parse_size(values["line_size"]) if "line_size" in values else defaults.line_size
+        return cls(
+            size=size,
+            line_size=line,
+            assoc=values.get("assoc", defaults.assoc),
+            c2c_latency=values.get("c2c_latency", defaults.c2c_latency),
+        )
+
+    def validate(self) -> None:
+        """Validate L1 data-cache settings."""
+        _require_int("l1d.size", self.size, 1)
+        _require_power_of_two("l1d.size", self.size)
+        _require_int("l1d.line_size", self.line_size, 1)
+        _require_power_of_two("l1d.line_size", self.line_size)
+        _require_int("l1d.assoc", self.assoc, 1)
+        _require_power_of_two("l1d.assoc", self.assoc)
+        _require_int("l1d.c2c_latency", self.c2c_latency, 1)
+        if self.size < self.line_size * self.assoc:
+            raise ValueError("l1d.size must hold at least one set")
+
+
+@dataclass(frozen=True)
+class Config:
+    """Complete, validated simulator configuration."""
+
+    system: SystemConfig = field(default_factory=SystemConfig)
+    imem: ImemConfig = field(default_factory=ImemConfig)
+    dmem: DmemConfig = field(default_factory=DmemConfig)
+    l1d: CacheConfig = field(default_factory=CacheConfig)
+
+    @classmethod
+    def from_mapping(cls, values: dict[str, object]) -> Config:
+        """Build a config by merging a mapping with all defaults."""
+        _check_keys("config", values, {"system", "imem", "dmem", "l1d"})
+        sections = {}
+        for name in ("system", "imem", "dmem", "l1d"):
+            section = values.get(name, {})
+            if not isinstance(section, dict):
+                raise TypeError(f"{name} must be a mapping")
+            sections[name] = section
+
+        config = cls(
+            system=SystemConfig.from_mapping(sections["system"]),
+            imem=ImemConfig.from_mapping(sections["imem"]),
+            dmem=DmemConfig.from_mapping(sections["dmem"]),
+            l1d=CacheConfig.from_mapping(sections["l1d"]),
+        )
+        config.validate()
+        return config
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> Config:
+        """Load, merge, and validate a YAML configuration file."""
+        with Path(path).open(encoding="utf-8") as config_file:
+            values = yaml.safe_load(config_file) or {}
+        if not isinstance(values, dict):
+            raise TypeError("the YAML root must be a mapping")
+        return cls.from_mapping(values)
+
+    def validate(self) -> None:
+        """Run section-level and cross-section validation."""
+        self.system.validate()
+        self.imem.validate()
+        self.dmem.validate()
+        self.l1d.validate()
+        if self.dmem.stack_size % self.l1d.line_size:
+            raise ValueError("dmem.stack_size must be a multiple of l1d.line_size")
+
+
+def load_config(path: str | Path) -> Config:
+    """Load a simulator configuration from a YAML file."""
+    return Config.from_yaml(path)

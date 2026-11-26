@@ -12,7 +12,7 @@
 | 謝旻晏 | BunanSia | （待填） | （待填） | 2026-11-24 |
 | 楊凱鈞 | jackson8994 | JacksonYang | （待填） | 2026-11-24 |
 | 張毓倫 | chullukechul | （待填） | （待填） | 2026-11-24 |
-| 吳宗喬 | wdfw | （待填） | （待填） | 2026-11-24 |
+| 吳宗喬 | wdfw | wdfw | RISC-V Emulator | 2026-11-24 |
 
 新成員加入時在此加一列。DECISIONS 的「提出者」與追蹤表可能出現 git 名稱，以本表對照。各工作項目的負責人與協作者記在 §6.1 進度追蹤表。
 
@@ -30,7 +30,7 @@
 
 | | CHIP-8 | rvcoh |
 |---|---|---|
-| 核心數 | 1 | 1–8（可設定；UI 最多顯示 4 核，5–8 核只用於 headless 實驗） |
+| 核心數 | 1 | ~~1–8~~ 1–256（可設定；UI 最多顯示 4 核，5–256 核只用於 headless 實驗；D021） |
 | 指令 | 35 條自訂指令 | RV32IMA（59 條真實 RISC-V 指令，清單見 `isa.md`） |
 | 記憶體 | 一塊 4 KiB | IMEM + DMEM（大小可設定）+ 每核 L1 D-cache（大小可設定） |
 | 程式來源 | ROM 檔 | C 程式 → GCC → ELF |
@@ -158,18 +158,18 @@ def on_evict(self, state):            # my line is chosen as the LRU victim
 ### 2.4 Config（YAML）
 ```yaml
 system:
-  num_cores: 2            # 1–8；UI 最多顯示 4 核，5–8 核只用於 headless 實驗
+  num_cores: 2            # 1–256；UI 最多顯示 4 核，5–256 核只用於 headless 實驗
   protocol: MESI          # MSI | MESI | MOESI
   check_invariants: true
 imem:
-  size: 16KiB
+  size: "16KiB"
 dmem:                     # = main memory
-  size: 64KiB
+  size: "64KiB"
   latency: 20             # cycles for a memory read/write-back
-  stack_size: 1KiB        # per core
+  stack_size: "1KiB"      # per core
 l1d:
-  size: 1KiB              # per core
-  line_size: 16           # bytes
+  size: "1KiB"            # per core
+  line_size: "2^4"        # 16 bytes
   assoc: 2                # 1 = direct-mapped
   c2c_latency: 5          # cache-to-cache transfer
 ```
@@ -373,7 +373,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
-| M1.1 | `config.py`：YAML → dataclass + 驗證 | 未開始 | | | | | | |
+| M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
 | M1.2 | `elf_loader.py` | 未開始 | | | | | | |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 未開始 | | | | | | |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 未開始 | | | | | | |

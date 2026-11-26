@@ -74,7 +74,7 @@
 
 ## D014 — 2026-11-24 — 計劃一致性修正：核心數、seed、golden model 適用範圍、padding
 - **提出者：** JacksonYang
-- **決定：** (1) 核心數統一為 1–8，UI 最多顯示 4 核。(2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
+- **決定：** (1) ~~核心數統一為 1–8，UI 最多顯示 4 核。~~ **此項由 D021 取代。** (2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
 - **理由：** (1)(2) 是 PLAN 前後矛盾或指涉不存在的東西；(3) 關掉 cache 後時序改變、交錯不同，有 lock 競爭的程式最終結果本來就可能不同，硬比會誤報；(4) padding 大小在編譯時決定，補到最大 line size 可避免為每種 line size 重編，代價只是小 line size 時浪費一點空間。
 - **替代方案：** (4) 每種 line size 各編一支 ELF（padding 剛好等於 line size，較精準，但 build 與實驗腳本變複雜）。
 
@@ -103,3 +103,22 @@
 - **決定：** 採 platform.md 原建議。(PF-2) 每核各自 exit，全部 exit 才結束；exit 後的 L1 仍回應 snoop；結束碼非 0 → headless 回報失敗；超過 `max_cycles` 視為 deadlock。(PF-5) hart *i* 的 stack 頂端 = DMEM 結尾 − *i* × `stack_size`，`sp` 由模擬器在 reset 時設定，stack 存取照常經 L1、計入統計。(PF-7) `rvcoh.h` 提供 `RVCOH_PAD`（64）與 `RVCOH_ALIGNED`；同一條 line 的變數包進 `struct`，要分開的各自對齊。另外：`.bss` 由 ELF loader 清零，`crt0` 不清。
 - **理由：** (PF-2) 任一核 exit 就全停，會截斷還在工作的核心，RQ4 的總 cycle 數也失真。(PF-5) `sp` 由模擬器設定，stack 大小只存在 config 一處，`crt0` 維持幾行、不必用 hartid 做乘法。(PF-7) 不依賴 linker 的擺放順序，情境現象穩定。(`.bss`) 所有 hart 同時執行 `crt0`，由 `crt0` 清零會互相覆蓋。
 - **替代方案：** (PF-2) 任一核 exit 就全停（簡單，但會截斷工作）。(PF-5) `crt0` 用 hartid 與 linker 符號自己算 `sp`（模擬器不必知道 `stack_size`，但與 reset 設 `sp` 的既定規格衝突）。(PF-7) 用自訂 section 由 `link.ld` 控制位置（較精確，但學生要多讀 linker script）。(`.bss`) 只讓 hart 0 清零、其他核等它清完（需要 barrier，`crt0` 變複雜）。
+
+## D019 — 2026-11-26 — Config 大小只接受二進位單位或 2 的冪寫法（config.md CFG-1）
+- **提出者：** wdfw
+- **決定：** YAML 的大小欄位不接受裸整數，只接受大小寫固定、無空白的 `KiB` / `MiB` 字串，或以 bytes 為結果的 `"2^x"` 字串（`x` 為非負十進位整數）。例如 `"16KiB"`、`"1MiB"`、`"2^4"`；拒絕 `"16B"`、`"16KB"`、`"16k"`、`16` 與其他算式。解析後仍套用欄位本身的範圍、2 的冪與容量驗證。
+- **理由：** `KiB` / `MiB` 明確表示 1024 進位，避免 `KB` / `MB` 的 1000 與 1024 歧義；`"2^x"` 讓 line size 等小型 2 的冪數值不必引入 `B` 單位，且能直接表達硬體容量的設計限制。
+- **替代方案：** 接受裸整數 bytes（簡短但看不出單位）；接受 `B` / `KB` / `MB`（寫法較多但容易混淆）；只接受 `KiB` / `MiB`（無法自然表達 16-byte line size）。
+
+## D020 — 2026-11-26 — Config 採 dataclass 預設值與情境逐欄覆寫（config.md CFG-2）
+- **提出者：** wdfw
+- **決定：** Config 預設值集中在 `config.py` 的 dataclass；情境 `config.yaml` 可只提供要修改的欄位，載入時依 section 逐欄覆蓋，未提供的欄位保留預設值。未知 section 或欄位一律報錯，合併後再驗證。實驗腳本使用 `dataclasses.replace()` 修改已載入的 config，不另做命令列覆寫語法。
+- **理由：** 情境檔只呈現該情境的重要差異，較適合教學，也避免多份完整 config 重複相同預設值；嚴格拒絕未知欄位可及早抓到拼字錯誤。
+- **替代方案：** 每份情境 config 寫完整欄位（內容明確但重複且容易不同步）；加入命令列覆寫（操作彈性較高，但增加解析與優先順序規則）。
+
+## D021 — 2026-11-26 — Emulator 核心數上限改為 256，取代 D014 第 1 項
+- **提出者：** wdfw
+- **否決提案：** ~~核心數限制為 1–8，UI 最多顯示 4 核。~~
+- **新提案／決定：** `system.num_cores` 允許 1–256。UI 仍最多顯示 4 核；5–256 核只支援 headless。RQ4 既有的 1/2/4/8 掃描範圍不因本決定自動擴大。
+- **理由：** Emulator 核心模型不應被目前的研究參數綁住；提高上限可支援更大規模的 headless coherence 實驗，同時不增加 UI 版面複雜度。
+- **影響：** 使用大量核心時，config 必須提供足夠的 DMEM 與 stack 空間；相關跨欄位驗證仍依 CFG-4 定案後實作。
