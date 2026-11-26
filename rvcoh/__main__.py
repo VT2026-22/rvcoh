@@ -49,6 +49,15 @@ def print_run_result(system: System, cycles: int) -> None:
         print(f"Paused after {cycles} cycles (not program exit).")
 
 
+def run_and_print_output(system: System, steps: int) -> int:
+    """Display completed guest lines even if a later instruction fails."""
+    try:
+        return system.run(steps)
+    finally:
+        for hart_id, data in system.console.drain_lines():
+            print(f"[hart {hart_id}] {data.decode('utf-8', errors='replace')}")
+
+
 def main() -> None:
     """Resolve CLI paths, read explicit config overrides and report input errors."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -74,7 +83,7 @@ def main() -> None:
         system = System(config, image)
         print(f"ELF path: {elf_path}")
         print(f"Loaded {len(image.segments)} segments; entry=0x{image.entry_point:08x}")
-        cycles = system.run(args.steps)
+        cycles = run_and_print_output(system, args.steps)
         print_run_result(system, cycles)
     except (OSError, ValueError, TypeError, IndexError, YAMLError) as error:
         parser.exit(1, f"error: {error}\n")

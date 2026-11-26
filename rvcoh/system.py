@@ -2,6 +2,7 @@
 
 from rvcoh.bus import Bus
 from rvcoh.config import Config
+from rvcoh.console import Console
 from rvcoh.elf_loader import ELFImage
 from rvcoh.hart import Hart
 from rvcoh.memory import DataMemory, InstructionMemory
@@ -17,11 +18,12 @@ class System:
         self.imem = InstructionMemory(config.imem.size)
         self.dmem = DataMemory(config.dmem.size, config.dmem.latency)
         self.bus = Bus(self.dmem)
+        self.console = Console()
         stack_bytes = config.system.num_cores * config.dmem.stack_size
         image.load_into(self.imem, self.dmem, stack_bytes=stack_bytes)
         self.harts = []
         for hart_id in range(config.system.num_cores):
-            hart = Hart(hart_id, self.imem, self.bus)
+            hart = Hart(hart_id, self.imem, self.bus, self.console)
             stack_pointer = self.dmem.end_address - hart_id * config.dmem.stack_size
             hart.reset(image.entry_point, stack_pointer, config.system.num_cores)
             self.harts.append(hart)

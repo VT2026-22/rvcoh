@@ -198,3 +198,10 @@
 - **決定：** 目前資料路徑為 Hart → 共享 Bus → DMEM。Bus 立即轉送、不設 outstanding 上限、不仲裁、不增加延遲；同 cycle 到期依送出順序完成。IMEM fetch 仍不經 Bus。
 - **時序：** System 每 cycle 依序更新 DMEM、Bus、Harts。Bus 用 while / yield 等待共用的 MemoryRequest；公開來源 Hart 與 request 狀態，取消跟隨同一 request，不重複計算 DMEM 延遲。每個 Hart 仍一次只執行一條指令。
 - **範圍：** 這是 cache 接入前的暫時性方法；原「一次一筆＋round-robin」保留為後續目標，尚未實作，不推翻 D002，也不替 CB 待決規則定案。無 cache / snoop，最小 ELF 仍為 98 cycles。
+
+## D033 — 2026-11-27 — 實作 ECALL write，PF-6 採逐 Hart 逐行輸出
+- **提出者：** wdfw（要求完成輸出，並確認採文件建議，加 Hart 標籤、各核獨立緩衝至換行）。
+- **決定：** 支援 a7=64、fd=1，a1 / a2 為 DMEM buffer / byte 數；execute 驗證並保存 bytes 快照，write-back 發布資料、將長度寫回 a0、PC 前進 4。長度 0 不存取指標；非法 fd / 未知 syscall / 越界均報錯且不產生部分輸出。
+- **時序：** 目前無 cache，buffer 使用同步 debug read，不送 Bus 交易、不增加 memory stall，只計 ECALL 基本 cycles；普通 load / store 與 runtime 的 stack 存取仍照既有時序。PF-8 的 cache-aware 路徑仍待決定。
+- **輸出：** 共享 Console 保存 raw bytes，按 Hart 緩衝至換行並保留行完成順序；exit 發布尾段，暫停保留半行、reset 丟棄本核半行。CLI 在 run 返回／錯誤後 drain 完成行，以 UTF-8（無效編碼替換）加 `[hart N]` 顯示；核心不做 host I/O。UI 可使用同介面，UI 實作仍待 M2。
+- **範圍：** 不加入 OS / trap / CSR / 標準 printf，不擴充 M 指令或 print_int；新增 hello_harts ELF 驗證 print_str / putchar / sys_write、回傳值與雙核輸出。

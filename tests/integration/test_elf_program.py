@@ -1,4 +1,4 @@
-"""Load the committed ELF into real memories and execute it with a Hart."""
+"""Load a real ELF and check memory sizing, startup and independent Hart exit."""
 
 from pathlib import Path
 
@@ -8,36 +8,30 @@ from rvcoh.config import Config
 from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
-ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/simple_memory/main.elf"
+ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts/main.elf"
 
 
-@pytest.mark.parametrize(("imem_size", "dmem_size"), [("2^7", "2^6"), ("1KiB", "2KiB")])
+@pytest.mark.parametrize(("imem_size", "dmem_size"), [("1KiB", "2^9"), ("2KiB", "2KiB")])
 @pytest.mark.parametrize("latency", [1, 3, 20])
 def test_real_elf_exits_successfully(imem_size, dmem_size, latency):
     config = Config.from_mapping(
         {
-            "system": {"num_cores": 1},
+            "system": {"num_cores": 2},
             "imem": {"size": imem_size},
-            "dmem": {"size": dmem_size, "stack_size": "2^4", "latency": latency},
+            "dmem": {"size": dmem_size, "stack_size": "2^7", "latency": latency},
         }
     )
     image = ELFLoader.from_file(ELF_PATH).parse()
     system = System(config, image)
-    (hart,) = system.harts
-    assert image.entry_point == image.symbols["_start"] == hart.pc
-    assert hart.dmem.read(image.symbols["input"], 4) == 7
-    assert hart.dmem.read(image.symbols["result"], 4) == 0
-    assert hart.read_reg(2) == hart.dmem.end_address
-    assert hart.read_reg(10) == 0 and hart.read_reg(11) == 1
-
-    assert system.run(256) == 18 + 4 * latency
-    assert system.cycle == 18 + 4 * latency
+    inputs, results = image.symbols["inputs"], image.symbols["results"]
+    assert image.entry_point == image.symbols["_start"] == system.harts[0].pc
+    assert [system.dmem.read(inputs + i * 4, 4) for i in range(2)] == [7, 11]
+    assert system.dmem.read(results, 8) == 0
+    assert system.run(4096) < 4096
     assert system.finished and not system.failed
-    assert hart.dmem.read(image.symbols["input"], 4) == 7
-    assert hart.dmem.read(image.symbols["result"], 4) == 12
-    assert hart.read_reg(10) == 0 and hart.read_reg(17) == 93
-    assert hart.exited and hart.exit_code == 0
-    assert hart.step() is None
+    assert [system.dmem.read(results + i * 4, 4) for i in range(2)] == [12, 16]
+    assert [hart.exit_code for hart in system.harts] == [0, 0]
+    assert all(hart.step() is None for hart in system.harts)
 
 
 def test_harts_share_loaded_memory_but_have_separate_registers_and_stacks():
@@ -54,21 +48,22 @@ def test_harts_share_loaded_memory_but_have_separate_registers_and_stacks():
     assert harts[1].read_reg(5) == 0
 
 
-@pytest.mark.parametrize("steps", [8, 256])
+@pytest.mark.parametrize("steps", [300, 4096])
 def test_runner_waits_for_all_harts_and_skips_exited_harts(steps):
     config = Config.from_mapping({"system": {"num_cores": 2}})
-    system = System(config, ELFLoader.from_file(ELF_PATH).parse())
+    image = ELFLoader.from_file(ELF_PATH).parse()
+    system = System(config, image)
+    system.dmem.write(image.symbols["results"] + 4, 9, 4)  # Hart 1 提前失敗，Hart 0 繼續
     cycles = system.run(steps)
     harts = system.harts
-    assert harts[1].exited and harts[1].exit_code == 0
-    assert harts[1].pc == 12
-    if steps == 8:
+    assert harts[1].exited and harts[1].exit_code == 1 and harts[1].pc == 12
+    if steps == 300:
         assert not harts[0].exited
-        assert not system.finished and cycles == 8
+        assert not system.finished and cycles == 300
     else:
         assert harts[0].exited and harts[0].exit_code == 0
-        assert harts[0].dmem.read(0x80000004, 4) == 12
-        assert system.finished and cycles == 98
+        assert system.dmem.read(image.symbols["results"], 4) == 12
+        assert system.finished and cycles == 742
 
 
 @pytest.mark.parametrize("num_cores", [3, 4, 5])
@@ -76,13 +71,13 @@ def test_system_reserves_every_harts_stack(num_cores):
     config = Config.from_mapping(
         {
             "system": {"num_cores": num_cores},
-            "dmem": {"size": "2^6", "stack_size": "2^4"},
+            "dmem": {"size": "2^8", "stack_size": "2^6"},
         }
     )
     image = ELFLoader.from_file(ELF_PATH).parse()
     if num_cores == 3:
         harts = System(config, image).harts
-        assert [hart.read_reg(2) for hart in harts] == [0x80000040, 0x80000030, 0x80000020]
+        assert [hart.read_reg(2) for hart in harts] == [0x80000100, 0x800000C0, 0x80000080]
     else:
         message = "overlaps reserved stacks" if num_cores == 4 else "reserved stacks require"
         with pytest.raises(ValueError, match=message):

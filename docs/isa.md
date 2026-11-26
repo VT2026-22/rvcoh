@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：部分實作**——38 條指令已完成 Decode；Hart 支援原 37 條與 ECALL exit，write syscall 待補。ISA-1 已定案，其餘「待決定」項目仍討論中。
+> **狀態：部分實作**——38 條指令已完成 Decode；Hart 支援原 37 條與 ECALL exit / write。ISA-1 已定案，其餘「待決定」項目仍討論中。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -48,7 +48,7 @@
 
 ### 1.2 Hart 目前實作範圍
 
-`rvcoh/hart.py` 的 `Hart(hart_id, imem, bus)` 接收已建立的 IMEM 與共享 Bus，
+`rvcoh/hart.py` 的 `Hart(hart_id, imem, bus, console=None)` 接收 IMEM、共享 Bus 與可選的 Console（未指定時建立獨立 Console），
 每個 Hart 各自保存 `regs[32]`、`pc`、`exited`、`exit_code`、`stalled`。
 建構時 registers 為 0、PC 為 IMEM base；程式啟動時再呼叫 `reset()` 設定平台初值。
 
@@ -71,11 +71,11 @@
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。
-- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`；PC 保留在 ECALL，之後 `step()` 不再 fetch。其他 a7（包含尚未實作的 write = 64）以含 Hart / PC / a7 的 `ValueError` 報錯，不改狀態。測試見 `tests/unit/test_ecall.py`（D026）。M / A、FENCE / EBREAK 仍待實作。
+- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`，PC 保留在 ECALL；64 驗證 fd 1 並讀取 a1 / a2 指定的 DMEM bytes，存到 `ExecutionResult.output`，write-back 發布到 Console、a0 回傳 byte 數、PC 前進 4。其他 a7 報含 Hart / PC / a7 的 `ValueError`。Write 僅計 ECALL 基本 cycles，不加 DMEM stall，完整規則見 platform.md PF-6（D033）。測試見 `test_ecall.py`、`test_ecall_write.py`；M / A、FENCE / EBREAK 仍待實作。
 - 測試見 `tests/unit/test_hart.py`、`tests/unit/test_hart_memory.py`、`tests/unit/test_hart_stages.py`、`tests/integration/test_hart_program.py`。階段測試驗證各階段修改狀態的時機。
 - 整合測試直接將 little-endian 指令寫入 IMEM，再用 `Hart.step()` 執行；涵蓋逐步 PC / register / DMEM、不同寬度 load/store、branch loop、call/return 與 stack、錯誤前已完成的指令及錯誤後不再執行。新增案例使用兩組 memory 容量與非零 entry PC。
-- 手動指令測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；simple_memory 案例另外執行 ECALL 驗證 exit。測試不含 cycle 模擬。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
-- 另有 `tests/integration/test_elf_program.py`，直接從 ELF loader 載入 `simple_memory/main.elf` 的 code / data、清零 BSS 並 reset Hart；驗證正常 exit、多核先後結束與資料結果。CLI 串接見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
+- 手動指令測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；保留獨立的 memory 指令序列與 ECALL exit 測試，不依賴情境 ELF。測試不含 cycle 模擬。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
+- 另有 `tests/integration/test_elf_program.py`，直接從 ELF loader 載入 `two_harts/main.elf` 的 code / data、清零 BSS 並 reset Hart；驗證正常 exit、多核先後結束與資料結果。CLI 串接見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 
 ## 2. 已定案的行為
 - `FENCE` 為 no-op：in-order + blocking cache 下本來就循序一致（D009）。
@@ -132,7 +132,7 @@
 > 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
-- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與 Bus → DMEM cycle 模型；Bus 為暫時性實作，尚無 cache。
+- **Hart 執行：38 條完成（含 ECALL exit / write）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與 Bus → DMEM cycle 模型；Bus 為暫時性實作，尚無 cache。
 - **反組譯：38 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 
@@ -176,7 +176,7 @@
 | 暫存器運算 | `OR` | 完成 | 完成 | 完成 |
 | 暫存器運算 | `AND` | 完成 | 完成 | 完成 |
 | 系統 | `FENCE` | 未實作 | 未實作 | 未實作 |
-| 系統 | `ECALL` | 完成 | 部分完成：exit；write 待補 | 完成 |
+| 系統 | `ECALL` | 完成 | 完成：exit / write | 完成 |
 | 系統 | `EBREAK` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MUL` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MULH` | 未實作 | 未實作 | 未實作 |

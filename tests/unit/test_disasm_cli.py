@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from rvcoh.__main__ import main, print_disassembly
-from rvcoh.elf_loader import ELFImage, ELFSegment
+from rvcoh.elf_loader import PF_X, ELFImage, ELFLoader, ELFSegment
 
-ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/simple_memory/main.elf"
+ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts/main.elf"
 
 
 def test_disasm_command_does_not_initialize_or_run_harts(monkeypatch, capsys):
@@ -19,10 +19,12 @@ def test_disasm_command_does_not_initialize_or_run_harts(monkeypatch, capsys):
     main()
     output = capsys.readouterr().out
     assert "0x00000000: 00000097  auipc ra, 0x0" in output
-    assert "0x00000004: 014080e7  jalr ra, 20(ra)" in output
+    assert "0x00000004: 07c080e7  jalr ra, 124(ra)" in output
     assert "0x0000000c: 00000073  ecall" in output
-    assert "0x00000038: 00e7a023  sw a4, 0(a5)" in output
-    assert len(output.splitlines()) == 23
+    image = ELFLoader.from_file(ELF_PATH).parse()
+    assert len(output.splitlines()) == sum(
+        len(segment.data) // 4 for segment in image.segments if segment.flags & PF_X
+    )
     assert "0x80000000:" not in output and "Hart" not in output
 
 

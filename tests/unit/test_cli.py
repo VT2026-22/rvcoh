@@ -9,7 +9,7 @@ from rvcoh.config import Config
 from rvcoh.elf_loader import ELFImage
 from rvcoh.system import System
 
-SCENARIO = Path(__file__).resolve().parents[2] / "programs/scenarios/simple_memory"
+SCENARIO = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts"
 
 
 def test_main_passes_parsed_inputs_to_system(monkeypatch):
@@ -17,7 +17,7 @@ def test_main_passes_parsed_inputs_to_system(monkeypatch):
 
     def create_system(config, image):
         assert isinstance(config, Config) and isinstance(image, ELFImage)
-        assert config.system.num_cores == 1
+        assert config.system.num_cores == 2
         assert image.entry_point == 0 and len(image.segments) == 2
         system = System(config, image)
 
@@ -74,13 +74,13 @@ def test_config_and_bounded_execution(monkeypatch, capsys):
             "--config",
             str(SCENARIO / "config.yaml"),
             "--steps",
-            "97",
+            "1",
         ],
     )
     main()
     output = capsys.readouterr().out
-    assert "Hart 0: PC=0x0000000c, a0=0x00000000" in output
-    assert "Hart 1:" not in output
+    assert "Hart 0: PC=0x00000004, a0=0x00000000" in output
+    assert "Hart 1: PC=0x00000004, a0=0x00000001" in output
     assert "not program exit" in output
 
 
@@ -120,13 +120,16 @@ def test_ecall_exits_successfully(monkeypatch, capsys):
             "--config",
             str(SCENARIO / "config.yaml"),
             "--steps",
-            "98",
+            "4096",
         ],
     )
     main()
     output = capsys.readouterr()
     assert output.err == ""
     assert "Hart 0: exited, exit_code=0" in output.out
+    assert "Hart 1: exited, exit_code=0" in output.out
+    assert "[hart 0] My Hart ID: 0" in output.out
+    assert "[hart 1] My Hart ID: 1" in output.out
     assert "Program exited: all Harts finished." in output.out
     assert "Paused after" not in output.out
 
@@ -134,7 +137,7 @@ def test_ecall_exits_successfully(monkeypatch, capsys):
 def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys):
     def load_failed_case(config, image):
         system = System(config, image)
-        system.dmem.write(image.symbols["result"], 9, 4)
+        system.dmem.write(image.symbols["results"], 9, 4)
         return system
 
     monkeypatch.setattr("rvcoh.__main__.System", load_failed_case)
@@ -144,8 +147,10 @@ def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys):
             "rvcoh",
             "run",
             str(SCENARIO / "main.elf"),
+            "--config",
+            str(SCENARIO / "config.yaml"),
             "--steps",
-            "64",
+            "4096",
         ],
     )
     with pytest.raises(SystemExit) as error:

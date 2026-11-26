@@ -55,7 +55,7 @@ def test_exit_captures_a0_in_execute(hart):
     assert hart.exit_code == 7
 
 
-@pytest.mark.parametrize("number", [0, 64, 94, 0xFFFFFFFF])
+@pytest.mark.parametrize("number", [0, 65, 94, 0xFFFFFFFF])
 def test_unsupported_syscall_preserves_state(hart, number):
     hart.write_reg(17, number)
     before = hart.regs.copy()
