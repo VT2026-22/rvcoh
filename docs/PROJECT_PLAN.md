@@ -375,7 +375,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
 | M1.2 | `elf_loader.py` | 未開始 | | | | | | |
-| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 未開始 | | | | | | |
+| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 共用 `Memory` 讀寫實作與單元測試已完成，待 review |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 未開始 | | | | | | |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 未開始 | | | | | | |
 | M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 未開始 | | | | | | |

@@ -26,10 +26,12 @@
   - platform.md PF-1（**Linux 慣例**：`a7=93` exit、`a7=64` write，D017）、PF-2、PF-5、PF-7（採建議，D018）已定案。
   - `.bss` 由 ELF loader 清零，`crt0` 不清（platform.md §6）——寫 `elf_loader.py`（M1.2）時要做。
 - 模擬器：`rvcoh/config.py` 第一版已實作，包含 YAML 部分覆寫、dataclass、大小解析與集中驗證；CFG-3～CFG-5 尚未定案，因此相關欄位未先加入。
+- Memory：`rvcoh/memory.py` 已實作共用 `Memory`，`InstructionMemory` / `DataMemory` 繼承相同的 little-endian 讀寫與越界檢查；ISA-1 尚未定案，因此 alignment 留給 Hart 處理。
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
 - M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
+- M1.3（吳宗喬）：IMEM / DMEM 與單元測試已完成，待 review。
 
 ## 下一步（M0）
 1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。
