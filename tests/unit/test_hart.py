@@ -2,6 +2,7 @@
 
 import pytest
 
+from rvcoh.bus import Bus
 from rvcoh.decoder import Instruction
 from rvcoh.hart import Hart
 from rvcoh.memory import DataMemory, InstructionMemory
@@ -9,7 +10,7 @@ from rvcoh.memory import DataMemory, InstructionMemory
 
 @pytest.fixture
 def hart():
-    core = Hart(2, InstructionMemory(256), DataMemory(256))
+    core = Hart(2, InstructionMemory(256), Bus(DataMemory(256)))
     core.reset(64, core.dmem.end_address - 64, 4)
     return core
 
@@ -61,7 +62,7 @@ def test_register_writes_are_32_bit_and_x0_is_constant(hart, value, expected):
 
 
 def test_harts_have_independent_registers_and_pc(hart):
-    other = Hart(3, hart.imem, hart.dmem)
+    other = Hart(3, hart.imem, hart.bus)
     other.reset(0, 0x80000040, 4)
     hart.write_reg(1, 7)
     assert other.read_reg(1) == 0

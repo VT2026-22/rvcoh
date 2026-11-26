@@ -2,6 +2,7 @@
 
 import pytest
 
+from rvcoh.bus import Bus
 from rvcoh.decoder import Instruction, decode
 from rvcoh.hart import Hart
 from rvcoh.memory import DataMemory, InstructionMemory
@@ -19,7 +20,7 @@ def test_ecall_requires_exact_encoding(bit):
 
 @pytest.fixture
 def hart():
-    core = Hart(2, InstructionMemory(32), DataMemory(64))
+    core = Hart(2, InstructionMemory(32), Bus(DataMemory(64)))
     core.reset(16, core.dmem.end_address, 3)
     core.imem.write(16, 0x00000073, 4)
     core.imem.write(20, 0x00100293, 4)  # addi x5, x0, 1；exit 後不可執行

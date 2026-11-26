@@ -215,3 +215,111 @@ def test_reset_discards_partial_alu_execution():
     assert hart.pending_result is None and hart.remaining_cycles == 0
     system.run(3)
     assert hart.read_reg(5) == 0 and hart.read_reg(6) == 2
+
+
+def test_generator_keeps_public_state_visible_at_each_yield():
+    system = make_system([0x0000A283, 0x00100313], latency=2)
+    hart = system.harts[0]
+    hart.instruction_cycles["LW"] = 3
+    system.dmem.write(DMEM_BASE, 42, 4)
+    for remaining in (2, 1):
+        system.step()
+        assert hart.pending_result.instruction.op == "LW"
+        assert hart.pending_result.address == DMEM_BASE
+        assert hart.remaining_cycles == remaining and hart.pending_request is None
+        assert not hart.stalled and hart.pc == 0 and hart.read_reg(5) == 0
+    system.step()
+    request = hart.pending_request
+    assert hart.remaining_cycles == 0 and hart.stalled and request.ready_cycle == 5
+    system.step()
+    assert hart.pending_request is request and not request.done and hart.pc == 0
+    system.step()
+    assert request.done and hart.pending_result is None and hart.pending_request is None
+    assert hart.remaining_cycles == 0 and not hart.stalled and hart.pc == 4
+    assert hart.read_reg(5) == 42 and hart.read_reg(6) == 0
+    system.step()
+    assert hart.read_reg(6) == 1
+
+
+def test_generator_uses_latest_cycle_after_external_stall():
+    system = make_system([0x0000A283], latency=3)
+    hart = system.harts[0]
+    hart.instruction_cycles["LW"] = 3
+    system.step()
+    hart.stalled = True
+    system.run(2)
+    assert hart.remaining_cycles == 2 and hart.pending_request is None
+    hart.stalled = False
+    system.run(2)
+    assert system.cycle == 5 and hart.pending_request.ready_cycle == 8
+    system.run(3)
+    assert hart.pc == 4 and hart.pending_result is None
+
+
+@pytest.mark.parametrize("word, op, cycles", [(0x00100293, "ADDI", 1), (0x0000A283, "LW", 2)])
+def test_tick_returns_instruction_only_when_generator_finishes(word, op, cycles):
+    system = make_system([word], latency=1)
+    hart = system.harts[0]
+    for cycle in range(1, cycles + 1):
+        system.dmem.tick(cycle)
+        system.bus.tick(cycle)
+        completed = hart.tick(cycle)
+        if cycle < cycles:
+            assert completed is None
+        else:
+            assert completed.op == op and hart.pc == 4
+            assert hart.pending_result is None and hart.pending_request is None
+
+
+def test_generator_error_does_not_silently_skip_next_attempt():
+    system = make_system([0xFFFFFFFF])
+    hart = system.harts[0]
+    with pytest.raises(ValueError, match="unsupported"):
+        system.step()
+    assert hart.pending_result is None and hart.pc == 0
+    system.imem.write(0, 0x00100293, 4)
+    system.step()
+    assert system.cycle == 2 and hart.pc == 4 and hart.read_reg(5) == 1
+
+
+@pytest.mark.parametrize("latency", [1, 3, 20])
+def test_memory_generator_waits_exact_latency_with_visible_state(latency):
+    memory = DataMemory(64, latency=latency)
+    memory.write(DMEM_BASE, 7, 4)
+    request = memory.request(DMEM_BASE, 4, 10)
+    assert request.ready_cycle == 10 + latency
+    assert not request.done and not request.cancelled and request.result is None
+    for cycle in range(10, 10 + latency):
+        memory.tick(cycle)
+        assert memory.pending == [request] and request.result is None and not request.done
+    memory.write(DMEM_BASE, 42, 4)
+    memory.tick(10 + latency)
+    assert request.result == 42 and request.done and memory.pending == []
+    assert request._execution is None
+
+
+def test_memory_generators_overlap_with_different_start_cycles():
+    memory = DataMemory(64, latency=3)
+    store = memory.request(DMEM_BASE, 4, 10, 42)
+    memory.tick(11)
+    load = memory.request(DMEM_BASE, 4, 11)
+    memory.tick(12)
+    assert not store.done and not load.done and memory.read(DMEM_BASE, 4) == 0
+    memory.tick(13)
+    assert store.done and not load.done and memory.pending == [load]
+    memory.tick(14)
+    assert load.done and load.result == 42 and memory.pending == []
+
+
+@pytest.mark.parametrize("value", [None, 42])
+def test_cancelled_memory_generator_is_closed_without_access(value):
+    memory = DataMemory(64, latency=3)
+    request = memory.request(DMEM_BASE, 4, 10, value)
+    execution = request._execution
+    request.cancelled = True
+    memory.tick(11)
+    assert memory.pending == [] and request._execution is None
+    assert request.cancelled and not request.done and request.result is None
+    with pytest.raises(StopIteration):
+        execution.send(13)
+    assert memory.read(DMEM_BASE, 4) == 0

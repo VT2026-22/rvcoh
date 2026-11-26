@@ -180,3 +180,21 @@
 - **Memory：** 基本指令耗時結束後送出 Load / Store，於送出 cycle + `dmem.latency` 完成並在同 cycle 寫回，下一 cycle 才啟動下一條指令。Read 在完成時取值，Store 在完成時生效；驗證在入列前進行，Hart reset 取消自己的未完成 request。
 - **暫用模型：** 多筆直接 DMEM 交易可重疊等待，同時到期按送出順序完成；不建模 port / bandwidth / 仲裁。DMEM 延遲由 Memory 單獨管理，不重複計時；不據此推論真實記憶體效能。
 - **範圍：** 不加入 cache、bus、通用 Event、checker 或 System reset / replay；CB-1～CB-4 仍待決定，日後 cache / bus 接入時另行調整交易語意。最小 ELF 預設由 18 條指令加上 4 × 20 DMEM cycles，共 98 cycles 正常 exit。
+
+## D030 — 2026-11-27 — Hart 用 generator 等待，保留外部可觀察狀態
+- **提出者：** wdfw（要求以 `yield` 簡化 Hart 控制流程，等待以 `while ...: yield` 表達，並保留狀態變數供外部查看）。
+- **決定：** 每條 timed instruction 使用一個 `_run_instruction(cycle)` generator；`tick()` 每次只恢復一次，以 while / yield 等待基本執行 cycles 與 DMEM 完成，最後寫回並回傳指令。等待基本 cycles 時以 `send(cycle)` 取得最新全域時間，不新增 Hart 時鐘。
+- **可觀察性：** 保留並同步更新 `pending_result`、`pending_request`、`remaining_cycles`、`stalled`；外部不依賴 generator frame。Reset 取消未完成交易、關閉並丟棄 generator；錯誤照常向外拋出並清除已失效的 generator。
+- **影響：** 改變 D029 的 Hart 內部控制方式，不改變 cycle 邊界、request 順序、完成回傳值或無時序 `step()`；1-cycle 指令當次完成，最小 ELF 仍為 98 cycles。不加入 cache / bus 或通用 scheduler。
+
+## D031 — 2026-11-27 — DMEM 時序等待也統一使用 yield
+- **提出者：** wdfw（要求時序等待都改用 yield）。
+- **決定：** 在 D030 的 Hart generator 之外，每筆直接 DMEM request 也建立 generator，以 `while cycle < ready_cycle: cycle = yield` 等待。Request 入列時停在第一次 yield，System 每 cycle 先推進 Memory 中每筆 request，再推進 Hart，無額外啟動／結束 cycle。
+- **狀態與取消：** 保留 request 的完成時間、資料、done / cancelled 供外部觀察；完成後清除 generator，取消後於下一個 Memory tick 關閉並移除，不執行讀寫。
+- **影響：** 所有目前已建模的時序等待都由 generator 暫停／恢復；IMEM / Decode 仍無額外延遲，不加入不必要的 yield。D029 的延遲、完成順序、資料可見性與 98-cycle 最小 ELF 結果不變；仍無 cache / bus。
+
+## D032 — 2026-11-27 — 加入暫時性 Bus，保留一次一筆＋round-robin 目標
+- **提出者：** wdfw（要求 Hart 經 Bus 存取 DMEM，先採可同時等待多筆的模型，原一次一筆＋round-robin 文件保留）。
+- **決定：** 目前資料路徑為 Hart → 共享 Bus → DMEM。Bus 立即轉送、不設 outstanding 上限、不仲裁、不增加延遲；同 cycle 到期依送出順序完成。IMEM fetch 仍不經 Bus。
+- **時序：** System 每 cycle 依序更新 DMEM、Bus、Harts。Bus 用 while / yield 等待共用的 MemoryRequest；公開來源 Hart 與 request 狀態，取消跟隨同一 request，不重複計算 DMEM 延遲。每個 Hart 仍一次只執行一條指令。
+- **範圍：** 這是 cache 接入前的暫時性方法；原「一次一筆＋round-robin」保留為後續目標，尚未實作，不推翻 D002，也不替 CB 待決規則定案。無 cache / snoop，最小 ELF 仍為 98 cycles。

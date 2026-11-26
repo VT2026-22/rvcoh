@@ -37,6 +37,7 @@ def test_system_owns_loaded_memories_and_initialized_harts(system, capsys):
     assert system.dmem.read(DMEM_BASE, 4) == 7
     assert system.dmem.read(DMEM_BASE + 4, 4) == 0
     for index, hart in enumerate(system.harts):
+        assert hart.bus is system.bus and system.bus.memory is system.dmem
         assert hart.imem is system.imem and hart.dmem is system.dmem
         assert hart.pc == system.image.entry_point
         assert hart.read_reg(10) == index and hart.read_reg(11) == 2

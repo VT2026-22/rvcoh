@@ -2,13 +2,14 @@
 
 import pytest
 
+from rvcoh.bus import Bus
 from rvcoh.hart import Hart
 from rvcoh.memory import DMEM_BASE, DataMemory, InstructionMemory
 
 
 @pytest.fixture
 def hart():
-    core = Hart(0, InstructionMemory(64), DataMemory(64))
+    core = Hart(0, InstructionMemory(64), Bus(DataMemory(64)))
     core.reset(16, core.dmem.end_address, 1)
     return core
 

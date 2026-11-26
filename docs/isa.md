@@ -48,7 +48,7 @@
 
 ### 1.2 Hart 目前實作範圍
 
-`rvcoh/hart.py` 的 `Hart(hart_id, imem, dmem)` 接收已建立的兩塊 memory，
+`rvcoh/hart.py` 的 `Hart(hart_id, imem, bus)` 接收已建立的 IMEM 與共享 Bus，
 每個 Hart 各自保存 `regs[32]`、`pc`、`exited`、`exit_code`、`stalled`。
 建構時 registers 為 0、PC 為 IMEM base；程式啟動時再呼叫 `reset()` 設定平台初值。
 
@@ -62,9 +62,10 @@
 | `memory_access(result)` | load 從 DMEM 讀取並處理符號延伸，更新 `result.value`；store 將 execute 階段取得的資料寫入 DMEM。其他指令直接通過，回傳同一份 result。 |
 | `write_back(result)` | 有 rd 時經 `write_reg()` 寫回結果，之後更新 PC；store / branch 沒有 rd，只更新 PC。 |
 | `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
-| `tick(cycle)` | System 的時序入口；推進指令基本 cycles 或等待 DMEM，完成才寫回並回傳 `Instruction`，否則回傳 `None`。不在同 cycle 執行下一條指令。 |
+| `tick(cycle)` | System 的時序入口；恢復單條指令 generator 一次，`while ...: yield` 等待基本 cycles 或 DMEM。完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D030）。 |
 
-- 執行範圍為原 37 條指令與 ECALL exit。Timed 路徑的 load / store 直接向 DMEM 發 request 並等待 `dmem.latency`；尚無 cache / bus / 通用 event queue。
+- 執行範圍為原 37 條指令與 ECALL exit。Load / store 經 Bus 存取 DMEM；timed 路徑等待 `dmem.latency`，功能路徑同步轉送。Bus 暫不仲裁、不加延遲（D032）；尚無 cache / 通用 event queue。`hart.dmem` 僅供觀察底層 memory，執行存取走 `hart.bus`。
+- 時序控制改用 generator 後，仍保留 `pending_result`、`pending_request`、`remaining_cycles`、`stalled` 供外部觀察；reset 關閉 generator 並取消本核未完成交易，指令完成／錯誤後不重用已結束的 generator。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
 - 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 DMEM request 到期時更新。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
@@ -131,7 +132,7 @@
 > 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
-- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與直接 DMEM cycle 模型，尚無 cache / bus。
+- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與 Bus → DMEM cycle 模型；Bus 為暫時性實作，尚無 cache。
 - **反組譯：38 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 

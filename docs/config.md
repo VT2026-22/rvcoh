@@ -27,7 +27,7 @@
 - 依 ISA-5 / D028，每條指令有各自的基本執行 cycle 設定；目前暫定的 stub config 對每條指令都提供 1 cycle。
 - 正式欄位名稱、資料結構、序列化與驗證規則尚未定義，因此暫不加入上方 YAML 欄位表，也不提供可載入的 YAML 範例。
 - `config.py` 已提供 `STUB_INSTRUCTION_CYCLES`，涵蓋目前支援的 38 條指令且各為 1；Hart 複製成自己的 `instruction_cycles`，目前只在 Python 層使用。每次開始指令時驗證其值為正整數，不增加 YAML 欄位。
-- 基本執行 cycle 與額外等待分開計算。System / Hart 已接入 stub；直接 DMEM 交易使用既有 `dmem.latency`，IMEM / Decode 無額外延遲。Cache / bus 尚未實作（D029）。
+- 基本執行 cycle 與額外等待分開計算。System / Hart 已接入 stub；DMEM 交易使用既有 `dmem.latency`，IMEM / Decode 無額外延遲。Bus 暫時只轉送、不加延遲、不新增 config 欄位；cache / round-robin 尚未實作（D032）。
 
 ## 2. 已定案與待決定
 

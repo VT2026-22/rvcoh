@@ -1,7 +1,9 @@
 """An RV32I Hart with functional stages and non-pipelined cycle stepping."""
 
+from collections.abc import Generator
 from dataclasses import dataclass
 
+from rvcoh.bus import Bus
 from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
@@ -58,12 +60,12 @@ class ExecutionResult:
 
 
 class Hart:
-    """Execute the decoder's RV32I subset directly against IMEM and DMEM."""
+    """Fetch from IMEM and send data accesses through the shared bus."""
 
-    def __init__(self, hart_id: int, imem: InstructionMemory, dmem: DataMemory):
+    def __init__(self, hart_id: int, imem: InstructionMemory, bus: Bus):
         self.hart_id = hart_id
         self.imem = imem
-        self.dmem = dmem
+        self.bus = bus
         self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
         self.pc = imem.base_address  # 下一次 fetch 的位址
         self.exited = False  # ECALL exit 後停止執行指令
@@ -73,6 +75,12 @@ class Hart:
         self.pending_result: ExecutionResult | None = None  # 尚未寫回的指令結果
         self.pending_request: MemoryRequest | None = None  # 正在等待的 DMEM 交易
         self.remaining_cycles = 0  # 目前指令剩餘的基本執行 cycles
+        self._execution: Generator[None, int, Instruction] | None = None  # 指令的暫停位置
+
+    @property
+    def dmem(self) -> DataMemory:
+        """Expose backing memory for inspection; execution accesses it via Bus."""
+        return self.bus.memory
 
     def reset(self, entry_point: int, stack_pointer: int, num_cores: int) -> None:
         """Clear registers and apply the platform's startup register values."""
@@ -86,6 +94,9 @@ class Hart:
         self.stalled = False
         if self.pending_request is not None:
             self.pending_request.cancelled = True
+        if self._execution is not None:
+            self._execution.close()
+        self._execution = None
         self.pending_result = None
         self.pending_request = None
         self.remaining_cycles = 0
@@ -178,27 +189,43 @@ class Hart:
         return instruction
 
     def tick(self, cycle: int) -> Instruction | None:
-        """Advance one cycle, retiring at most one instruction without a pipeline."""
-        if self.exited:
+        """Resume the instruction generator once for this System cycle."""
+        if self.exited or (self.stalled and self.pending_request is None):
             return None
-        if self.pending_request is not None:
-            return self._complete_memory()
-        if self.stalled:
-            return None
+        try:
+            if self._execution is None:
+                self._execution = self._run_instruction(cycle)
+                return next(self._execution)
+            return self._execution.send(cycle)
+        except StopIteration as completed:
+            self._execution = None
+            return completed.value
+        except Exception:
+            self._execution = None  # 拋錯後 generator 已結束，不保留失效的執行位置
+            raise
+
+    def _start_instruction(self) -> None:
+        """Decode, validate timing and publish the instruction's pending state."""
+        instruction = self.decode(self.fetch())
+        duration = self.instruction_cycles[instruction.op]
+        if type(duration) is not int or duration < 1:
+            raise ValueError(self._context("instruction cycles must be a positive integer"))
+        self.pending_result = self.execute(instruction)
+        self.remaining_cycles = duration
+
+    def _run_instruction(self, cycle: int) -> Generator[None, int, Instruction]:
+        """Wait through base execution and DMEM, then commit exactly once."""
         if self.pending_result is None:
-            instruction = self.decode(self.fetch())
-            duration = self.instruction_cycles[instruction.op]
-            if type(duration) is not int or duration < 1:
-                raise ValueError(self._context("instruction cycles must be a positive integer"))
-            self.pending_result = self.execute(instruction)
-            self.remaining_cycles = duration
-        if self.remaining_cycles:
+            self._start_instruction()
+        while self.remaining_cycles > 1:
             self.remaining_cycles -= 1
-        if self.remaining_cycles:
-            return None
+            cycle = yield  # 暫停至下個 tick，同時取得最新的全域 cycle
+        self.remaining_cycles = 0
         if self.pending_result.address is not None:
             self._request_memory(cycle)
-            return None
+            while not self.pending_request.done:
+                yield  # Memory 由 System 推進，Hart 只等待完成
+            return self._complete_memory()
         return self._retire_pending()
 
     def _request_memory(self, cycle: int) -> None:
@@ -208,16 +235,16 @@ class Hart:
         self._check_alignment(result.address, size)
         value = result.value if result.instruction.rs2 is not None else None
         try:
-            self.pending_request = self.dmem.request(result.address, size, cycle, value)
+            self.pending_request = self.bus.request(
+                self.hart_id, result.address, size, cycle, value
+            )
         except IndexError as error:
             raise IndexError(self._context(str(error))) from error
         self.stalled = True
 
-    def _complete_memory(self) -> Instruction | None:
+    def _complete_memory(self) -> Instruction:
         """Consume a completed response without fetching the next instruction."""
         request = self.pending_request
-        if not request.done:
-            return None
         if request.value is None:
             value = request.result
             if self.pending_result.instruction.op in ("LB", "LH"):
@@ -302,7 +329,7 @@ class Hart:
             case "LW":
                 size = 4
         self._check_alignment(address, size)
-        value = self._read_memory(self.dmem, address, size)
+        value = self._read_memory(self.bus, address, size)
         if op in ("LB", "LH"):
             value = _signed(value, size * 8)
         return value
@@ -318,11 +345,11 @@ class Hart:
                 size = 4
         self._check_alignment(address, size)
         try:
-            self.dmem.write(address, value, size)
+            self.bus.write(address, value, size)
         except IndexError as error:
             raise IndexError(self._context(str(error))) from error
 
-    def _read_memory(self, memory: Memory, address: int, size: int) -> int:
+    def _read_memory(self, memory: Memory | Bus, address: int, size: int) -> int:
         """Read memory while preserving Hart and PC in access errors."""
         try:
             return memory.read(address, size)

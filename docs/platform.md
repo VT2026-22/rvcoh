@@ -85,7 +85,7 @@ volatile int y RVCOH_ALIGNED;
 - 截斷檔案、錯誤格式、重疊 segment、不合法大小／alignment、entry 不在可執行資料或未 4-byte 對齊、容量不足等以 `ValueError` 報錯。尚不支援 ELF64、big-endian、relocatable / dynamic ELF、TLS、RVC / 浮點 ABI、extended section numbering、可寫入的 code。
 - Loader 不預先 decode 整份 binary；是否支援指令由 Hart 執行時檢查。符號僅供觀察，不做 relocation。
 - main 讀取 Config 與 ELFImage，再交給 `System(config, image)` 建立共享 IMEM / DMEM；System 傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025、D027）。
-- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 先完成到期的直接 DMEM 交易，再依 ID 推進各 Hart，全部 exit 時提前停止（D029）。指令使用逐條 1-cycle stub，DMEM 使用 `dmem.latency`；不含 cache / bus。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
+- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 依序更新 DMEM、Bus，再依 ID 推進各 Hart，全部 exit 時提前停止（D029、D032）。指令使用逐條 1-cycle stub，DMEM 使用 `dmem.latency`；Bus 為不加延遲、不仲裁的暫時性實作，尚無 cache。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
 - cycle 上限用完但仍有 Hart 未 exit，只回報暫停，不宣稱程式結束；輸出包含目前 `Cycle`。全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。任一已結束 Hart 的 code 非 0，或執行錯誤，CLI 回傳 1；尚未實作 CFG-3 的 deadlock 判定。
 
 ```powershell

@@ -5,7 +5,8 @@ read and write implementation but occupy different ranges in the 32-bit address
 space. Alignment rules are enforced by the Hart, not by raw memory access.
 """
 
-from dataclasses import dataclass
+from collections.abc import Generator
+from dataclasses import dataclass, field
 
 from rvcoh.config import DEFAULT_DMEM_LATENCY
 
@@ -24,6 +25,9 @@ class MemoryRequest:
     result: int | None = None  # read 完成後的 unsigned 資料
     done: bool = False  # 交易是否完成
     cancelled: bool = False  # Hart reset 後取消尚未完成的交易
+    _execution: Generator[None, int, None] | None = field(
+        default=None, init=False, repr=False
+    )  # 交易的暫停位置，外部觀察使用上方狀態
 
 
 class Memory:
@@ -93,21 +97,33 @@ class DataMemory(Memory):
         """Validate and enqueue a read or write without accessing the data yet."""
         self._offset(address, size)
         request = MemoryRequest(address, size, cycle + self.latency, value)
+        request._execution = self._run_request(request, cycle)
+        next(request._execution)  # 停在第一次等待，不提前讀寫或額外推進 cycle
         self.pending.append(request)
         return request
 
+    def _run_request(self, request: MemoryRequest, cycle: int) -> Generator[None, int, None]:
+        """Yield until the transaction's due cycle, then perform the access once."""
+        while cycle < request.ready_cycle:
+            cycle = yield
+        if request.value is None:
+            request.result = self.read(request.address, request.size)
+        else:
+            self.write(request.address, request.value, request.size)
+        request.done = True
+
     def tick(self, cycle: int) -> None:
-        """Complete due requests in issue order; direct transactions may overlap."""
+        """Resume every pending transaction once in issue order."""
         waiting = []
         for request in self.pending:
             if request.cancelled:
+                request._execution.close()
+                request._execution = None
                 continue
-            if request.ready_cycle > cycle:
-                waiting.append(request)
-                continue
-            if request.value is None:
-                request.result = self.read(request.address, request.size)
+            try:
+                request._execution.send(cycle)
+            except StopIteration:
+                request._execution = None
             else:
-                self.write(request.address, request.value, request.size)
-            request.done = True
+                waiting.append(request)
         self.pending = waiting

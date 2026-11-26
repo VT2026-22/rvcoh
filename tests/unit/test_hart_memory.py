@@ -2,13 +2,14 @@
 
 import pytest
 
+from rvcoh.bus import Bus
 from rvcoh.hart import Hart
 from rvcoh.memory import DMEM_BASE, DataMemory, InstructionMemory
 
 
 @pytest.fixture(params=[16, 64, 4096])
 def hart(request):
-    core = Hart(3, InstructionMemory(request.param), DataMemory(request.param))
+    core = Hart(3, InstructionMemory(request.param), Bus(DataMemory(request.param)))
     core.reset(0, core.dmem.end_address, 4)
     return core
 
@@ -106,7 +107,7 @@ def test_fetch_errors_report_hart_pc_and_address(hart, address):
 
 
 def test_fetch_checks_entire_instruction_range():
-    hart = Hart(0, InstructionMemory(6), DataMemory(16))
+    hart = Hart(0, InstructionMemory(6), Bus(DataMemory(16)))
     hart.pc = 4
     with pytest.raises(IndexError, match="PC=0x00000004"):
         hart.fetch()

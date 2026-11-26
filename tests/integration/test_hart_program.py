@@ -2,6 +2,7 @@
 
 import pytest
 
+from rvcoh.bus import Bus
 from rvcoh.config import Config
 from rvcoh.hart import Hart
 from rvcoh.memory import DMEM_BASE, DataMemory, InstructionMemory
@@ -52,7 +53,7 @@ def _prepare_hart(words, config):
     imem = InstructionMemory(config.imem.size)
     dmem = DataMemory(config.dmem.size)
     imem.write_bytes(ENTRY_POINT, b"".join(word.to_bytes(4, "little") for word in words))
-    hart = Hart(0, imem, dmem)
+    hart = Hart(0, imem, Bus(dmem))
     hart.reset(ENTRY_POINT, dmem.end_address, config.system.num_cores)
     return hart
 
@@ -210,7 +211,7 @@ def test_simple_memory_instruction_sequence(hart_id, initial_result, expected_re
         imem.write(index * 4, word, 4)
     dmem.write(DMEM_BASE, 7, 4)
     dmem.write(DMEM_BASE + 4, initial_result, 4)
-    hart = Hart(hart_id, imem, dmem)
+    hart = Hart(hart_id, imem, Bus(dmem))
     hart.reset(0, dmem.end_address - hart_id * config.dmem.stack_size, config.system.num_cores)
 
     for _ in range(32):
@@ -241,7 +242,7 @@ def test_backward_branch_loop_and_memory_result():
     ]
     for index, word in enumerate(words):
         imem.write(index * 4, word, 4)
-    hart = Hart(0, imem, dmem)
+    hart = Hart(0, imem, Bus(dmem))
     for _ in range(14):
         hart.step()
     assert hart.pc == 32
