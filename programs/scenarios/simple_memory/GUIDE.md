@@ -76,11 +76,11 @@ IMEM 為 RX；DMEM 為 RW，檔案內容 4 bytes、記憶體需求 8 bytes。
 從專案根目錄執行：
 
 ```powershell
-python -m rvcoh run programs/scenarios/simple_memory/main.elf --config programs/scenarios/simple_memory/config.yaml --steps 64
+python -m rvcoh run programs/scenarios/simple_memory/main.elf --config programs/scenarios/simple_memory/config.yaml --steps 256
 ```
 
 目前產物的 Hart 0 在第 18 條指令 ECALL 正常結束，`exit_code = 0`，PC 保留為 `0x0000000c`。
-64 是執行輪數上限，所有 Hart 結束時會提前停止；只給 17 步會暫停於 ECALL 前。未指定 `--steps` 時只載入與 reset。
+目前逐指令 stub 為 1 cycle，4 次 DMEM 存取各加 `dmem.latency`，因此預設延遲 20 時共 `18 + 4 × 20 = 98 cycles`。256 是 cycle 上限，所有 Hart 結束時提前停止；只給 97 cycles 會暫停於 ECALL 前。未指定 `--steps` 時只載入與 reset。
 `--config` 必須明確傳入；省略時使用全域預設（目前為 1 核），不會自動尋找本目錄的 config。
 已驗證正常結束碼；非零結束碼讓 CLI 回傳失敗。其他 compiler 產物的步數應以該次指令排列為準；ECALL write 尚未實作。
 

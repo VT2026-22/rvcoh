@@ -50,7 +50,7 @@ index_bits  = log2(num_sets)
 ### CB-4 各種交易的延遲
 | 情況 | 建議延遲 | 說明 |
 |---|---|---|
-| L1 hit | 0（含在指令的 1 cycle 內） | |
+| L1 hit | 0（含在該指令的基本執行 cycles 內） | ISA-5：每指令獨立設定，stub config 暫皆為 1 cycle |
 | `BusRd` / `BusRdX`，資料來自 DMEM | `dmem.latency` | |
 | `BusRd` / `BusRdX`，資料來自其他 cache | `c2c_latency` | 同時更新 DMEM 不額外計時 |
 | `BusUpgr`（不帶資料） | **新欄位** `bus.upgrade_latency`，建議 1 | 待決定是否新增欄位（見 config.md CFG-3） |

@@ -12,12 +12,13 @@ ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/simple_memo
 
 
 @pytest.mark.parametrize(("imem_size", "dmem_size"), [("2^7", "2^6"), ("1KiB", "2KiB")])
-def test_real_elf_exits_successfully(imem_size, dmem_size):
+@pytest.mark.parametrize("latency", [1, 3, 20])
+def test_real_elf_exits_successfully(imem_size, dmem_size, latency):
     config = Config.from_mapping(
         {
             "system": {"num_cores": 1},
             "imem": {"size": imem_size},
-            "dmem": {"size": dmem_size, "stack_size": "2^4"},
+            "dmem": {"size": dmem_size, "stack_size": "2^4", "latency": latency},
         }
     )
     image = ELFLoader.from_file(ELF_PATH).parse()
@@ -29,7 +30,8 @@ def test_real_elf_exits_successfully(imem_size, dmem_size):
     assert hart.read_reg(2) == hart.dmem.end_address
     assert hart.read_reg(10) == 0 and hart.read_reg(11) == 1
 
-    assert system.run(64) == 18
+    assert system.run(256) == 18 + 4 * latency
+    assert system.cycle == 18 + 4 * latency
     assert system.finished and not system.failed
     assert hart.dmem.read(image.symbols["input"], 4) == 7
     assert hart.dmem.read(image.symbols["result"], 4) == 12
@@ -52,21 +54,21 @@ def test_harts_share_loaded_memory_but_have_separate_registers_and_stacks():
     assert harts[1].read_reg(5) == 0
 
 
-@pytest.mark.parametrize("steps", [8, 64])
+@pytest.mark.parametrize("steps", [8, 256])
 def test_runner_waits_for_all_harts_and_skips_exited_harts(steps):
     config = Config.from_mapping({"system": {"num_cores": 2}})
     system = System(config, ELFLoader.from_file(ELF_PATH).parse())
-    rounds = system.run(steps)
+    cycles = system.run(steps)
     harts = system.harts
     assert harts[1].exited and harts[1].exit_code == 0
     assert harts[1].pc == 12
     if steps == 8:
         assert not harts[0].exited
-        assert not system.finished and rounds == 8
+        assert not system.finished and cycles == 8
     else:
         assert harts[0].exited and harts[0].exit_code == 0
         assert harts[0].dmem.read(0x80000004, 4) == 12
-        assert system.finished and rounds == 18
+        assert system.finished and cycles == 98
 
 
 @pytest.mark.parametrize("num_cores", [3, 4, 5])

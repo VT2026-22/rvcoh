@@ -54,18 +54,19 @@
 
 | Method | 責任 |
 |---|---|
-| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，清除 exit / stall 狀態；不清 memory。 |
+| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，清除 exit / stall / pending 狀態並取消本核未完成的 DMEM request；不清 memory，不改 cycle 設定。 |
 | `read_reg(index)` / `write_reg(index, value)` | 集中 register 存取；x0 讀取為 0、寫入忽略，寫回截斷為 32 bits。外部要修改 registers 時也使用 `write_reg()`。 |
 | `fetch()` | 只從 IMEM 的 PC 位址讀取 4 bytes，不推進 PC。 |
 | `decode(word)` | 呼叫純 Decoder；解碼錯誤補上 Hart / PC。 |
 | `execute(instruction)` | 計算 ALU 結果、有效位址、store 資料與 next PC，回傳 `ExecutionResult`；不修改 registers、PC 或 memory。 |
 | `memory_access(result)` | load 從 DMEM 讀取並處理符號延伸，更新 `result.value`；store 將 execute 階段取得的資料寫入 DMEM。其他指令直接通過，回傳同一份 result。 |
 | `write_back(result)` | 有 rd 時經 `write_reg()` 寫回結果，之後更新 PC；store / branch 沒有 rd，只更新 PC。 |
-| `step()` | 串起 fetch → decode → execute → memory_access → write_back，回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。一次 step 是一條指令，不代表已定義一個 cycle。 |
+| `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
+| `tick(cycle)` | System 的時序入口；推進指令基本 cycles 或等待 DMEM，完成才寫回並回傳 `Instruction`，否則回傳 `None`。不在同 cycle 執行下一條指令。 |
 
-- 執行範圍為原 37 條指令與 ECALL exit。load / store 直接存取 DMEM，尚無 cache、latency 或 event queue。
-- `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，只用於單條指令階段間傳值，不是 architectural register 或 event。手動呼叫階段時須依上述順序；不是多條指令重疊執行的 pipeline（D023）。
-- store 在 memory access 階段更新 DMEM；register 與 PC 統一在 write-back 階段更新。memory access 報錯時，`step()` 不會進入 write-back。
+- 執行範圍為原 37 條指令與 ECALL exit。Timed 路徑的 load / store 直接向 DMEM 發 request 並等待 `dmem.latency`；尚無 cache / bus / 通用 event queue。
+- `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
+- 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 DMEM request 到期時更新。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。
@@ -110,8 +111,11 @@
 - **狀態：** 待決定
 
 ### ISA-5 每條指令的 cycle 數
-- **建議：** 所有指令（含 `MUL` / `DIV`）都是 1 cycle；load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md CB-4）。本專案不模擬 pipeline，時序只用於相對比較。
-- **狀態：** 待決定
+- **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
+- **新規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時；目前暫以 stub config 將每條指令（含未來的 `MUL` / `DIV`）設為 1 cycle。
+- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。
+- load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md CB-4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
+- **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
 
 ### ISA-6 EBREAK 的行為
 - **建議：** UI 模式：暫停在該指令（當作斷點，學生可在 C 裡用 `__builtin_trap()` 或 inline asm 設斷點）；headless 模式：停止並報錯。
@@ -127,7 +131,7 @@
 > 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
-- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，尚無 cycle 或 cache。
+- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，已加入基本指令與直接 DMEM cycle 模型，尚無 cache / bus。
 - **反組譯：38 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 

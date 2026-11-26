@@ -165,3 +165,18 @@
 - **執行：** `System.step()` 依 ID 執行各 active Hart 的一條指令；`run(steps)` 有限輪執行、全部 exit 即停止，回傳本次完成輪數；重複呼叫接續現有狀態。`finished` / `failed` 提供結束與非零 exit code 判斷，取代 main 內的整合邏輯。
 - **範圍：** 延續現有功能模型，尚未加入 cycle / events / cache / bus；不把一輪當成一個 cycle，不變更待決時序規則。
 - **影響：** D024 中 main 建立 memory / Hart 的分工移交 System；ELFLoader 與 Hart 的內部責任不變。當前介面見 architecture.md。
+
+## D028 — 2026-11-27 — 每條指令獨立設定執行 cycles，暫用 1-cycle stub config
+- **提出者：** wdfw
+- **否決的原提案：** ~~所有指令（含 MUL / DIV）固定都是 1 cycle（ISA-5 原建議）。~~
+- **決定：** 每條指令各自有基本執行 cycle 設定；正式 config 格式尚未定義，目前暫以 stub config 將每條指令設為 1 cycle。不以 opcode 類別或 R / I / S / B / U / J 格式取代逐指令設定。
+- **理由：** 保留不同指令耗時的設定空間，同時以一致的暫定值推進後續時序設計，避免現在先定死 config 格式。
+- **範圍：** memory / bus 額外 stall 另計；不加入 pipeline，不改動 CB-1～CB-4 的待決規則。本次只更新文件，未實作 stub config 或 cycle 模型。
+
+## D029 — 2026-11-27 — 實作 System / Hart / 直接 DMEM 時序，暫不加入 cache / bus
+- **提出者：** wdfw（要求先不管 cache / bus，製作剩餘時間模型）；直接 DMEM 的完成與重疊語意為本次簡化實作假設。
+- **決定：** System 維護唯一全域 cycle，每次 step 加 1，先完成到期 DMEM request，再依 Hart ID 呼叫 `tick(cycle)`。`run(N)` 與 CLI `--steps N` 改以 cycles 計，取代 D027 的功能輪數；0 不執行、全部 exit 提前停止、可續跑。
+- **Hart：** 接入 D028 的逐指令 stub config，目前 38 條支援指令各為 1 cycle，正式 YAML 格式未定。每核同時一條指令，保存結果與剩餘 cycles，完成才寫回；IMEM fetch / decode 不額外計時。保留 `Hart.step()` 無時序功能測試路徑，禁止在 timed instruction 中途混用。
+- **Memory：** 基本指令耗時結束後送出 Load / Store，於送出 cycle + `dmem.latency` 完成並在同 cycle 寫回，下一 cycle 才啟動下一條指令。Read 在完成時取值，Store 在完成時生效；驗證在入列前進行，Hart reset 取消自己的未完成 request。
+- **暫用模型：** 多筆直接 DMEM 交易可重疊等待，同時到期按送出順序完成；不建模 port / bandwidth / 仲裁。DMEM 延遲由 Memory 單獨管理，不重複計時；不據此推論真實記憶體效能。
+- **範圍：** 不加入 cache、bus、通用 Event、checker 或 System reset / replay；CB-1～CB-4 仍待決定，日後 cache / bus 接入時另行調整交易語意。最小 ELF 預設由 18 條指令加上 4 × 20 DMEM cycles，共 98 cycles 正常 exit。

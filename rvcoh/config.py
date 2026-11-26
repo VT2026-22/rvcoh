@@ -15,6 +15,14 @@ import yaml
 DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
 DEFAULT_PROTOCOL = "MESI"  # 預設 coherence protocol
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
+STUB_INSTRUCTION_CYCLES = {  # 暫用逐指令 cycle 設定；正式 YAML 格式待定
+    op: 1
+    for op in (
+        "LUI AUIPC JAL JALR BEQ BNE BLT BGE BLTU BGEU "
+        "LB LH LW LBU LHU SB SH SW ADDI SLTI SLTIU XORI ORI ANDI SLLI SRLI SRAI "
+        "ADD SUB SLL SLT SLTU XOR SRL SRA OR AND ECALL"
+    ).split()
+}
 
 DEFAULT_IMEM_SIZE = 16 * 1024  # IMEM 預設容量
 

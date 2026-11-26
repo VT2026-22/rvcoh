@@ -1,10 +1,11 @@
-"""A functional RV32I Hart with five explicit instruction-processing stages."""
+"""An RV32I Hart with functional stages and non-pipelined cycle stepping."""
 
 from dataclasses import dataclass
 
+from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
-from rvcoh.memory import DataMemory, InstructionMemory, Memory
+from rvcoh.memory import DataMemory, InstructionMemory, Memory, MemoryRequest
 
 REGISTER_COUNT = 32  # 每個 Hart 的整數 register 數量
 WORD_BITS = 32  # RV32 的 register 位元數
@@ -15,6 +16,7 @@ A0_REG = 10  # 第一個參數或回傳值
 A1_REG = 11  # 第二個參數
 A7_REG = 17  # ECALL 的系統呼叫編號
 SYSCALL_EXIT = 93  # 平台採用的 exit 編號
+MEMORY_WIDTHS = {"LB": 1, "LBU": 1, "SB": 1, "LH": 2, "LHU": 2, "SH": 2, "LW": 4, "SW": 4}
 ALU_OPS = {  # 交給 ALU 處理的已支援指令
     "ADD",
     "SUB",
@@ -66,7 +68,11 @@ class Hart:
         self.pc = imem.base_address  # 下一次 fetch 的位址
         self.exited = False  # ECALL exit 後停止執行指令
         self.exit_code: int | None = None  # 尚未 exit 時沒有結束碼
-        self.stalled = False  # 保留給後續等待交易的狀態
+        self.stalled = False  # 等待 DMEM 回應時暫停發出下一條指令
+        self.instruction_cycles = STUB_INSTRUCTION_CYCLES.copy()  # 各 Hart 的暫用時序設定
+        self.pending_result: ExecutionResult | None = None  # 尚未寫回的指令結果
+        self.pending_request: MemoryRequest | None = None  # 正在等待的 DMEM 交易
+        self.remaining_cycles = 0  # 目前指令剩餘的基本執行 cycles
 
     def reset(self, entry_point: int, stack_pointer: int, num_cores: int) -> None:
         """Clear registers and apply the platform's startup register values."""
@@ -78,6 +84,11 @@ class Hart:
         self.exited = False
         self.exit_code = None
         self.stalled = False
+        if self.pending_request is not None:
+            self.pending_request.cancelled = True
+        self.pending_result = None
+        self.pending_request = None
+        self.remaining_cycles = 0
 
     def read_reg(self, index: int) -> int:
         """Read an integer register; x0 always reads as zero."""
@@ -155,6 +166,8 @@ class Hart:
 
     def step(self) -> Instruction | None:
         """Execute one instruction, not one timed cycle; return it for inspection."""
+        if self.pending_result is not None:
+            raise ValueError(self._context("cannot use functional step during a timed instruction"))
         if self.exited or self.stalled:
             return None
         word = self.fetch()
@@ -163,6 +176,63 @@ class Hart:
         result = self.memory_access(result)
         self.write_back(result)
         return instruction
+
+    def tick(self, cycle: int) -> Instruction | None:
+        """Advance one cycle, retiring at most one instruction without a pipeline."""
+        if self.exited:
+            return None
+        if self.pending_request is not None:
+            return self._complete_memory()
+        if self.stalled:
+            return None
+        if self.pending_result is None:
+            instruction = self.decode(self.fetch())
+            duration = self.instruction_cycles[instruction.op]
+            if type(duration) is not int or duration < 1:
+                raise ValueError(self._context("instruction cycles must be a positive integer"))
+            self.pending_result = self.execute(instruction)
+            self.remaining_cycles = duration
+        if self.remaining_cycles:
+            self.remaining_cycles -= 1
+        if self.remaining_cycles:
+            return None
+        if self.pending_result.address is not None:
+            self._request_memory(cycle)
+            return None
+        return self._retire_pending()
+
+    def _request_memory(self, cycle: int) -> None:
+        """Issue memory once after the instruction's base execution cycles."""
+        result = self.pending_result
+        size = MEMORY_WIDTHS[result.instruction.op]
+        self._check_alignment(result.address, size)
+        value = result.value if result.instruction.rs2 is not None else None
+        try:
+            self.pending_request = self.dmem.request(result.address, size, cycle, value)
+        except IndexError as error:
+            raise IndexError(self._context(str(error))) from error
+        self.stalled = True
+
+    def _complete_memory(self) -> Instruction | None:
+        """Consume a completed response without fetching the next instruction."""
+        request = self.pending_request
+        if not request.done:
+            return None
+        if request.value is None:
+            value = request.result
+            if self.pending_result.instruction.op in ("LB", "LH"):
+                value = _signed(value, request.size * 8)
+            self.pending_result.value = value
+        self.pending_request = None
+        self.stalled = False
+        return self._retire_pending()
+
+    def _retire_pending(self) -> Instruction:
+        """Commit a completed instruction and clear its timing state."""
+        result = self.pending_result
+        self.write_back(result)
+        self.pending_result = None
+        return result.instruction
 
     def _alu(self, instruction: Instruction) -> int:
         """Evaluate register and immediate arithmetic using 32-bit operands."""

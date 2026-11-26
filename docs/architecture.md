@@ -1,6 +1,6 @@
-# Emulator 架構：目前的功能模型
+# Emulator 架構：直接連接 Memory 的 cycle 模型
 
-> **狀態：初版，待 review。** 本文件描述已實作的 System 整合（D027），不是 PROJECT_PLAN §2.1 的未來 cycle / cache / bus 模型；Event 欄位與事件收集尚未定義。
+> **狀態：初版，待 review。** D029 在 D027 的 System 整合上加入 Hart / DMEM 時序；尚無 cache / bus / Event，不取代 PROJECT_PLAN §2.1 的未來 coherence 模型。
 
 ## 1. 責任與資料流
 
@@ -13,13 +13,17 @@ main：讀取 config 與 ELF
        ├─ DMEM（所有 Hart 共用）
        └─ Hart 0 … N-1（各自 registers、PC、exit / stall 狀態）
             ↑
-       System.run(steps) → System.step() → Hart.step()
+       System.run(steps) → System.step()
+                            ├─ cycle += 1
+                            ├─ DMEM.tick(cycle)
+                            └─ Hart.tick(cycle)（依 ID 順序）
 ```
 
 - **main：** 解析 CLI、讀取檔案、建立 System 並呼叫 `run()`；只讀取狀態顯示結果與轉換 process exit code，不建立 memory / Hart、不安排指令執行。
 - **ELFLoader / ELFImage：** 解析 entry、segments、binary、symbols；`load_into()` 檢查目的位址、容量與 stack 預留空間，再載入與清零 BSS。詳見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
-- **System：** 持有 `config`、`image`、`imem`、`dmem`、`harts`；不讀檔、不 print、不依賴 CLI / UI。建構時載入 ELF 一次，再依平台規格 reset 各 Hart。
-- **Hart：** 一次 `step()` 依序執行 fetch / decode / execute / memory_access / write_back；直接接 memory。詳見 [isa.md §1.2](isa.md#12-hart-目前實作範圍)。
+- **System：** 持有 `config`、`image`、`imem`、`dmem`、`harts` 與全域 `cycle`；不讀檔、不 print、不依賴 CLI / UI。建構時載入 ELF 一次並 reset 各 Hart，這些初始化不耗 cycle。
+- **Hart：** System 使用 `tick(cycle)`，每核同時最多一條指令；保存 `pending_result`、`remaining_cycles` 與 `pending_request`，指令完成才 write-back。原本無時序的 `step()` 與五階段方法保留給功能測試；有 timed instruction 未完成時禁止呼叫 `step()`。詳見 [isa.md §1.2](isa.md#12-hart-目前實作範圍)。
+- **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **反組譯：** CLI `disasm` 直接使用 ELFImage 與 `decoder.disassemble()`，不建立 System。
 
 ## 2. System 公開介面
@@ -27,24 +31,35 @@ main：讀取 config 與 ELF
 | 介面 | 目前行為 |
 |---|---|
 | `System(config, image)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入，再 reset 所有 Hart。 |
-| `step() -> None` | 依 Hart ID 順序，每個非 exited / stalled Hart 最多執行一條指令。這是一輪功能步進，不是一個 cycle。 |
-| `run(steps: int) -> int` | 最多執行指定輪數，所有 Hart exit 即提前停止，回傳本次實際完成輪數。0 不執行，負值報 ValueError。 |
+| `cycle` | 全域 cycle，初值為 0；元件不維護各自獨立的時鐘。 |
+| `step() -> None` | 推進 1 cycle，先完成到期 DMEM 交易，再依 Hart ID 推進每核；每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
+| `run(steps: int) -> int` | 最多執行指定額外 cycles，所有 Hart exit 即提前停止，回傳本次實際推進 cycles。0 不執行，負值報 ValueError。 |
 | `finished` | 所有 Hart 都 exit 時為 True。 |
 | `failed` | 任一已 exit Hart 的 code 非 0 時為 True，不要求全部已結束。 |
 
 再次呼叫 `run()` 會接續現有狀態，不清 memory、不 reset；已全部結束時回傳 0。
-非零結束碼不會阻止其他 Hart 繼續執行。一般執行錯誤會直接向呼叫端拋出，停止本輪後續 Hart；本輪先前 Hart 已完成的指令不回滾。
-所有 Hart 都 stalled 時仍受輪數上限約束，不在此推定 deadlock。
+非零結束碼不會阻止其他 Hart 繼續執行。一般執行錯誤直接向呼叫端拋出，停止本 cycle 後續 Hart；cycle 已前進，先前完成的 memory / Hart 變化不回滾。
+所有 Hart 都等待 DMEM 時，System 仍推進 memory；上限到達可續跑，不推定 deadlock。
 
 ```python
 config = load_config(config_path)
 image = ELFLoader.from_file(elf_path).parse()
 system = System(config, image)
-rounds = system.run(64)
+cycles = system.run(256)
 ```
 
-## 3. 後續範圍
+## 3. 時序與資料可見性
 
-- 本次不加入 cycle counter、Event / event queue、cache、bus、latency、checker 或 System reset / replay。
-- PROJECT_PLAN §2.1 描述的 cycle 時序仍是未來目標，相關待決規則不因本次整合自動定案。
-- 測試：`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
+- `config.py` 的 `STUB_INSTRUCTION_CYCLES` 按已支援的 mnemonic 各自設為 1；每個 Hart 複製成 `instruction_cycles`。正式 YAML 格式待定，此 dict 只作為 stub，可在 Python 中調整各指令值驗證時序。
+- 基本耗時為正整數 C：cycle t 開始 fetch / decode / execute 並保存結果，在 t + C − 1 完成基本執行；期間 PC / registers 不提前更新。IMEM / Decode 無獨立延遲，不模擬 pipeline。
+- 非 memory 指令在基本執行完成時 write-back。Load / Store 則在該 cycle 送出一次 request，並設定 stalled；`ready_cycle = 送出 cycle + dmem.latency`。
+- DMEM 完成時才讀取資料或寫入 store；Load 符號延伸、register / PC 寫回由 Hart 在同 cycle 完成。該 Hart 下一個 cycle 才開始下一條指令。DMEM 延遲只計一次，基本執行 C 加上 DMEM latency L 總共為 C + L cycles。
+- 例：C=1、L=3，cycle 1 發出 Load，cycles 2–3 等待，cycle 4 完成與寫回，cycle 5 開始下一條指令。
+- 暫採可重疊等待的直接 DMEM 模型；同時到期的交易依送出順序生效。無 bandwidth / port / bus 仲裁模型，不宣稱真實硬體吞吐量。讀取使用完成時的資料值。
+- Request 入列前檢查 alignment / 範圍；錯誤包含 Hart / PC / address，不入列、不寫回。Hart reset 會取消自己的待處理交易、清空未完成指令；不清 memory、不重設 System 時鐘。
+
+## 4. 後續範圍
+
+- 尚無通用 Event / event queue、cache、bus、checker 或 System reset / replay；目前只維護 DMEM pending request 清單。
+- CB-1～CB-4 等 cache / bus 時序仍待決定，本次直接 DMEM 完成語意不替它們定案。
+- 測試：`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。

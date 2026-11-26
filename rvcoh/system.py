@@ -1,4 +1,4 @@
-"""Assemble shared memories and Harts, then advance functional instruction rounds."""
+"""Assemble Harts and direct memories under one global cycle clock."""
 
 from rvcoh.config import Config
 from rvcoh.elf_loader import ELFImage
@@ -7,13 +7,14 @@ from rvcoh.memory import DataMemory, InstructionMemory
 
 
 class System:
-    """Own emulator components without reading files, printing or modeling cycles."""
+    """Advance timed components without file I/O, cache or bus arbitration."""
 
     def __init__(self, config: Config, image: ELFImage):
         self.config = config
         self.image = image
+        self.cycle = 0  # 全域模擬時間，載入與 reset 不耗 cycle
         self.imem = InstructionMemory(config.imem.size)
-        self.dmem = DataMemory(config.dmem.size)
+        self.dmem = DataMemory(config.dmem.size, config.dmem.latency)
         stack_bytes = config.system.num_cores * config.dmem.stack_size
         image.load_into(self.imem, self.dmem, stack_bytes=stack_bytes)
         self.harts = []
@@ -34,17 +35,19 @@ class System:
         return any(hart.exited and hart.exit_code != 0 for hart in self.harts)
 
     def step(self) -> None:
-        """Advance each active Hart by one instruction in Hart ID order, not one cycle."""
+        """Advance one cycle: complete memory first, then tick Harts in ID order."""
+        self.cycle += 1
+        self.dmem.tick(self.cycle)
         for hart in self.harts:
-            if not hart.exited and not hart.stalled:
-                hart.step()
+            if not hart.exited and (not hart.stalled or hart.pending_request is not None):
+                hart.tick(self.cycle)
 
     def run(self, steps: int) -> int:
-        """Run at most this many additional rounds and return the completed round count."""
+        """Run a bounded number of additional cycles, stopping when all Harts exit."""
         if steps < 0:
             raise ValueError("steps must be non-negative")
-        rounds = 0
-        while rounds < steps and not self.finished:
+        cycles = 0
+        while cycles < steps and not self.finished:
             self.step()
-            rounds += 1
-        return rounds
+            cycles += 1
+        return cycles

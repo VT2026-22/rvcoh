@@ -1,4 +1,4 @@
-"""Check component ownership, instruction rounds and resumable System execution."""
+"""Check component ownership, cycle stepping and resumable System execution."""
 
 import pytest
 
@@ -47,20 +47,21 @@ def test_system_owns_loaded_memories_and_initialized_harts(system, capsys):
 
 def test_step_advances_each_hart_once_in_id_order(system, monkeypatch):
     order = []
-    first_step, second_step = system.harts[0].step, system.harts[1].step
+    first_step, second_step = system.harts[0].tick, system.harts[1].tick
 
-    def first():
+    def first(cycle):
         order.append(0)
-        first_step()
+        first_step(cycle)
 
-    def second():
+    def second(cycle):
         order.append(1)
-        second_step()
+        second_step(cycle)
 
-    monkeypatch.setattr(system.harts[0], "step", first)
-    monkeypatch.setattr(system.harts[1], "step", second)
+    monkeypatch.setattr(system.harts[0], "tick", first)
+    monkeypatch.setattr(system.harts[1], "tick", second)
     system.step()
     assert order == [0, 1]
+    assert system.cycle == 1
     assert [hart.pc for hart in system.harts] == [20, 20]
     assert [hart.read_reg(5) for hart in system.harts] == [1, 1]
 
@@ -81,11 +82,11 @@ def test_run_zero_and_resume_without_resetting(system, capsys):
 
 @pytest.mark.parametrize("state", ["exited", "stalled"])
 def test_step_skips_inactive_hart(system, monkeypatch, state):
-    def unexpected_step():
+    def unexpected_step(cycle):
         pytest.fail("inactive Hart must not be stepped")
 
     setattr(system.harts[0], state, True)
-    monkeypatch.setattr(system.harts[0], "step", unexpected_step)
+    monkeypatch.setattr(system.harts[0], "tick", unexpected_step)
     system.step()
     assert system.harts[0].pc == 16
     assert system.harts[1].pc == 20

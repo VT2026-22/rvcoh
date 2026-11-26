@@ -1,4 +1,4 @@
-"""Read CLI inputs and display results from the functional emulator System."""
+"""Read CLI inputs and display results from the cycle-stepped emulator System."""
 
 import argparse
 from pathlib import Path
@@ -10,7 +10,7 @@ from rvcoh.decoder import decode, disassemble
 from rvcoh.elf_loader import PF_X, ELFImage, ELFLoader
 from rvcoh.system import System
 
-DEFAULT_STEPS = 0  # 預設只載入與 reset；指定 --steps 才執行指令
+DEFAULT_STEPS = 0  # 預設只載入與 reset；--steps 指定 cycle 上限
 INSTRUCTION_BYTES = 4  # 目前只反組譯 32-bit instruction
 
 
@@ -36,16 +36,17 @@ def print_disassembly(image: ELFImage) -> None:
             offset += INSTRUCTION_BYTES
 
 
-def print_run_result(system: System, rounds: int) -> None:
+def print_run_result(system: System, cycles: int) -> None:
     """Present System state without controlling component initialization or execution."""
     for hart in system.harts:
         print(f"Hart {hart.hart_id}: PC=0x{hart.pc:08x}, a0=0x{hart.read_reg(10):08x}")
         if hart.exited:
             print(f"Hart {hart.hart_id}: exited, exit_code={hart.exit_code}")
+    print(f"Cycle: {system.cycle}")
     if system.finished:
         print("Program exited: all Harts finished.")
     else:
-        print(f"Paused after {rounds} rounds (not program exit; no cycle model).")
+        print(f"Paused after {cycles} cycles (not program exit).")
 
 
 def main() -> None:
@@ -56,7 +57,7 @@ def main() -> None:
     run_parser.add_argument("elf", type=Path, help="Path to the ELF program")
     run_parser.add_argument("--config", type=Path, help="YAML config (otherwise use defaults)")
     run_parser.add_argument(
-        "--steps", type=int, default=DEFAULT_STEPS, help="Instructions per Hart"
+        "--steps", type=int, default=DEFAULT_STEPS, help="Maximum additional System cycles"
     )
     disasm_parser = commands.add_parser("disasm", help="Disassemble ELF code without executing")
     disasm_parser.add_argument("elf", type=Path, help="Path to the ELF program")
@@ -73,8 +74,8 @@ def main() -> None:
         system = System(config, image)
         print(f"ELF path: {elf_path}")
         print(f"Loaded {len(image.segments)} segments; entry=0x{image.entry_point:08x}")
-        rounds = system.run(args.steps)
-        print_run_result(system, rounds)
+        cycles = system.run(args.steps)
+        print_run_result(system, cycles)
     except (OSError, ValueError, TypeError, IndexError, YAMLError) as error:
         parser.exit(1, f"error: {error}\n")
     if system.failed:

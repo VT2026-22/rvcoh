@@ -61,7 +61,7 @@ def test_run_receives_absolute_elf_path(tmp_path, monkeypatch, capsys, absolute)
     assert "Loaded 2 segments; entry=0x00000000" in output
     assert "Hart 0: PC=0x00000000" in output
     assert "Hart 1:" not in output
-    assert "Paused after 0 rounds" in output
+    assert "Paused after 0 cycles" in output
 
 
 def test_config_and_bounded_execution(monkeypatch, capsys):
@@ -74,7 +74,7 @@ def test_config_and_bounded_execution(monkeypatch, capsys):
             "--config",
             str(SCENARIO / "config.yaml"),
             "--steps",
-            "17",
+            "97",
         ],
     )
     main()
@@ -120,7 +120,7 @@ def test_ecall_exits_successfully(monkeypatch, capsys):
             "--config",
             str(SCENARIO / "config.yaml"),
             "--steps",
-            "18",
+            "98",
         ],
     )
     main()

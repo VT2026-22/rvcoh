@@ -5,8 +5,25 @@ read and write implementation but occupy different ranges in the 32-bit address
 space. Alignment rules are enforced by the Hart, not by raw memory access.
 """
 
+from dataclasses import dataclass
+
+from rvcoh.config import DEFAULT_DMEM_LATENCY
+
 IMEM_BASE = 0x0000_0000
 DMEM_BASE = 0x8000_0000
+
+
+@dataclass(eq=False)
+class MemoryRequest:
+    """One direct-memory transaction scheduled on the System clock."""
+
+    address: int  # 存取的絕對位址
+    size: int  # 存取 byte 數
+    ready_cycle: int  # 預定完成的全域 cycle
+    value: int | None = None  # None 為 read，否則為 write 資料
+    result: int | None = None  # read 完成後的 unsigned 資料
+    done: bool = False  # 交易是否完成
+    cancelled: bool = False  # Hart reset 後取消尚未完成的交易
 
 
 class Memory:
@@ -63,5 +80,34 @@ class InstructionMemory(Memory):
 class DataMemory(Memory):
     """Main memory used by load, store, and atomic instructions."""
 
-    def __init__(self, size: int):
+    def __init__(self, size: int, latency: int = DEFAULT_DMEM_LATENCY):
         super().__init__(DMEM_BASE, size)
+        if latency < 1:
+            raise ValueError("DMEM latency must be positive")
+        self.latency = latency
+        self.pending: list[MemoryRequest] = []  # 依送出順序保留尚未完成的交易
+
+    def request(
+        self, address: int, size: int, cycle: int, value: int | None = None
+    ) -> MemoryRequest:
+        """Validate and enqueue a read or write without accessing the data yet."""
+        self._offset(address, size)
+        request = MemoryRequest(address, size, cycle + self.latency, value)
+        self.pending.append(request)
+        return request
+
+    def tick(self, cycle: int) -> None:
+        """Complete due requests in issue order; direct transactions may overlap."""
+        waiting = []
+        for request in self.pending:
+            if request.cancelled:
+                continue
+            if request.ready_cycle > cycle:
+                waiting.append(request)
+                continue
+            if request.value is None:
+                request.result = self.read(request.address, request.size)
+            else:
+                self.write(request.address, request.value, request.size)
+            request.done = True
+        self.pending = waiting
