@@ -11,7 +11,7 @@
 
 | 欄位 | 型別 / 單位 | 預設 | 驗證 | 說明 |
 |---|---|---|---|---|
-| `system.num_cores` | 整數 | 2 | ~~1–8~~ 1–256（D021） | UI 最多顯示 4 核；5–256 核只用於 headless |
+| `system.num_cores` | 整數 | 1 | ~~1–8~~ 1–256（D021） | 預設單核；UI 最多顯示 4 核；5–256 核只用於 headless |
 | `system.protocol` | 字串 | `MESI` | `MSI` / `MESI` / `MOESI` | |
 | `system.check_invariants` | 布林 | `true` | | 實驗時可關閉以加速 |
 | `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text` | |
@@ -46,12 +46,15 @@
 - **狀態：** 待決定（依 CB-4 的結論）
 
 ### CFG-4 驗證規則補完
-- **建議再加：**
+- **已定案（D025）：** 載入 ELF 前檢查所有 Hart 預留的 stack，與 ELF 資料段不得重疊；不符合就報 `ValueError`，不寫入任何 segment。
+  - `stack_bytes = num_cores × stack_size` 不得超過 `dmem.size`。
+  - `stack_bottom = DMEM_BASE + dmem.size − stack_bytes`；每個非空 DMEM segment 的 `p_vaddr + p_memsz` 必須 ≤ `stack_bottom`，相等允許。
+  - 計入 `.bss`、唯讀資料與位址空洞，不能只加總 `p_filesz`。這是初始配置檢查，不是執行時的 stack overflow 偵測。
+- **其餘建議待決定：**
   - `line_size` ≥ 4（至少一個 word；LR/SC 與對齊檢查需要）。
   - `line_size` > 64 時發出**警告**：D014 的 padding 是 64 bytes，超過後 S2 / RQ1 的 padding 失效。
-  - `num_cores × stack_size` + ELF 資料段 ≤ `dmem.size`（載入 ELF 後才能檢查）。
   - `c2c_latency` > `dmem.latency` 時發出警告（不合理但不禁止，留給敏感度測試）。
-- **狀態：** 待決定
+- **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）；line size 與 latency 警告規則仍待決定。
 
 ### CFG-5 config 與實驗結果的綁定
 - **建議：** 實驗的 metadata 記錄**合併後的完整 config**（不是只記情境檔），格式見 metrics.md MET-6。

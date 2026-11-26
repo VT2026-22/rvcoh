@@ -371,11 +371,11 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
-| M1.2 | `elf_loader.py` | 未開始 | | | | | | |
+| M1.2 | `elf_loader.py` | 進行中 | 吳宗喬 | | | | | ELF32 PT_LOAD、binary、BSS 清零、symbol table、stack 重疊檢查（D025）與真實 ELF 整合測試已實作；待 review |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 共用 `Memory` 讀寫實作與單元測試已完成，待 review |
-| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 已實作 37 條 RV32I 基礎解碼與測試；M / A、系統指令及反組譯尚未加入 |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 已實作 37 條 RV32I、registers 與五階段方法及測試（D023）；M / 系統指令待補；ISA-1 採未對齊報錯（D022） |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 未開始 | | | | | | |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 已實作 38 條 RV32I 解碼（含 ECALL）與測試；M / A、FENCE / EBREAK 及反組譯待補 |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 已實作 37 條 RV32I、五階段（D023）與 ECALL exit（D026）；write / M / 其餘指令待補；ISA-1 採未對齊報錯（D022） |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | CLI 已接 ELF、config、Hart reset、--steps 與所有 Hart exit / 非零結束碼；正式 headless / isa_tests 待補 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |

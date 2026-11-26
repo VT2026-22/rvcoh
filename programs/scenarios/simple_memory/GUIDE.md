@@ -69,7 +69,17 @@ ELF 為 little-endian ELF32 RISC-V，包含兩個 PT_LOAD segment：
 IMEM 為 RX；DMEM 為 RW，檔案內容 4 bytes、記憶體需求 8 bytes。
 其他 compiler 版本可能改變指令排列與 symbol 位址，應以該次 ELF 為準。
 
-目前已確認編譯、section、segment 與反組譯。Hart 整合測試手動載入本次產物的
-指令序列與資料，已驗證 Hart 0 的 `result = 12`、`a0 = 0`，以及錯誤初值和其他 Hart 路徑。
-測試在 ECALL 前檢查結果；目前 ECALL 仍會報不支援，尚無正常 exit。
-完整 ELF 載入與結束碼驗證，需等 ELF loader 與 ECALL 支援完成。
+目前已確認編譯、section、segment 與反組譯；`tests/integration/test_elf_program.py`
+透過 ELF loader 直接載入本檔、清零 `.bss` 並執行 Hart，已驗證 `result = 12`、`a0 = 0`。
+另保留手動指令序列測試，覆蓋錯誤初值與其他 Hart 路徑。
+
+從專案根目錄執行：
+
+```powershell
+python -m rvcoh run programs/scenarios/simple_memory/main.elf --config programs/scenarios/simple_memory/config.yaml --steps 64
+```
+
+目前產物的 Hart 0 在第 18 條指令 ECALL 正常結束，`exit_code = 0`，PC 保留為 `0x0000000c`。
+64 是執行輪數上限，所有 Hart 結束時會提前停止；只給 17 步會暫停於 ECALL 前。未指定 `--steps` 時只載入與 reset。
+`--config` 必須明確傳入；省略時使用全域預設（目前為 1 核），不會自動尋找本目錄的 config。
+已驗證正常結束碼；非零結束碼讓 CLI 回傳失敗。其他 compiler 產物的步數應以該次指令排列為準；ECALL write 尚未實作。

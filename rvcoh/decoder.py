@@ -26,6 +26,31 @@ def _unsupported(word: int) -> ValueError:
     return ValueError(f"unsupported or invalid instruction: 0x{word:08x}")
 
 
+def _rd(word: int) -> int:
+    """Extract the destination register index."""
+    return (word >> 7) & 0x1F
+
+
+def _rs1(word: int) -> int:
+    """Extract the first source register index."""
+    return (word >> 15) & 0x1F
+
+
+def _rs2(word: int) -> int:
+    """Extract the second source register index."""
+    return (word >> 20) & 0x1F
+
+
+def _funct3(word: int) -> int:
+    """Extract the three-bit operation selector."""
+    return (word >> 12) & 7
+
+
+def _funct7(word: int) -> int:
+    """Extract the seven-bit operation selector."""
+    return word >> 25
+
+
 def decode(word: int) -> Instruction:
     """Decode an unsigned 32-bit instruction word, or raise ValueError."""
     if not 0 <= word <= 0xFFFF_FFFF:
@@ -34,10 +59,7 @@ def decode(word: int) -> Instruction:
     opcode = word & 0x7F
     match opcode:
         case 0x37 | 0x17:
-            op = "LUI" if opcode == 0x37 else "AUIPC"
-            return Instruction(
-                word, op, rd=(word >> 7) & 0x1F, imm=_sign_extend(word & 0xFFFF_F000, 32)
-            )
+            return _decode_u(word)
         case 0x6F:
             return _decode_jump(word)
         case 0x67 | 0x03 | 0x13:
@@ -46,22 +68,29 @@ def decode(word: int) -> Instruction:
             return _decode_store(word)
         case 0x63:
             return _decode_branch(word)
+        case 0x73 if word == 0x00000073:
+            return Instruction(word, "ECALL")
         case 0x33:
-            return Instruction(
-                word,
-                _register_op(word),
-                rd=(word >> 7) & 0x1F,
-                rs1=(word >> 15) & 0x1F,
-                rs2=(word >> 20) & 0x1F,
-            )
+            return _decode_r(word)
         case _:
             raise _unsupported(word)
+
+
+def _decode_u(word: int) -> Instruction:
+    """Decode LUI and AUIPC with the shifted upper immediate."""
+    op = "LUI" if word & 0x7F == 0x37 else "AUIPC"
+    return Instruction(word, op, rd=_rd(word), imm=_sign_extend(word & 0xFFFF_F000, 32))
+
+
+def _decode_r(word: int) -> Instruction:
+    """Decode register arithmetic and its three register operands."""
+    return Instruction(word, _register_op(word), rd=_rd(word), rs1=_rs1(word), rs2=_rs2(word))
 
 
 def _decode_i(word: int) -> Instruction:
     """Decode loads, immediate arithmetic and JALR."""
     opcode = word & 0x7F
-    funct3 = (word >> 12) & 7
+    funct3 = _funct3(word)
     imm = _sign_extend(word >> 20, 12)
     if opcode == 0x03:
         op = _load_op(word)
@@ -73,12 +102,12 @@ def _decode_i(word: int) -> Instruction:
         if funct3 != 0:
             raise _unsupported(word)
         op = "JALR"
-    return Instruction(word, op, rd=(word >> 7) & 0x1F, rs1=(word >> 15) & 0x1F, imm=imm)
+    return Instruction(word, op, rd=_rd(word), rs1=_rs1(word), imm=imm)
 
 
 def _load_op(word: int) -> str:
     """Check the load width and signedness encoding."""
-    match (word >> 12) & 7:
+    match _funct3(word):
         case 0:
             return "LB"
         case 1:
@@ -95,7 +124,7 @@ def _load_op(word: int) -> str:
 
 def _immediate_op(word: int) -> str:
     """Check immediate operations, including the upper bits of RV32 shifts."""
-    match (word >> 12) & 7, word >> 25:
+    match _funct3(word), _funct7(word):
         case 0, _:
             return "ADDI"
         case 2, _:
@@ -120,7 +149,7 @@ def _immediate_op(word: int) -> str:
 
 def _register_op(word: int) -> str:
     """Check both funct3 and funct7 for register arithmetic."""
-    match (word >> 12) & 7, word >> 25:
+    match _funct3(word), _funct7(word):
         case 0, 0:
             return "ADD"
         case 0, 0x20:
@@ -147,7 +176,7 @@ def _register_op(word: int) -> str:
 
 def _decode_store(word: int) -> Instruction:
     """Decode the split S-type immediate and store operands."""
-    match (word >> 12) & 7:
+    match _funct3(word):
         case 0:
             op = "SB"
         case 1:
@@ -160,15 +189,15 @@ def _decode_store(word: int) -> Instruction:
     return Instruction(
         word,
         op,
-        rs1=(word >> 15) & 0x1F,
-        rs2=(word >> 20) & 0x1F,
+        rs1=_rs1(word),
+        rs2=_rs2(word),
         imm=_sign_extend(imm, 12),
     )
 
 
 def _decode_branch(word: int) -> Instruction:
     """Decode the B-type immediate as a signed byte offset, not a target PC."""
-    match (word >> 12) & 7:
+    match _funct3(word):
         case 0:
             op = "BEQ"
         case 1:
@@ -192,8 +221,8 @@ def _decode_branch(word: int) -> Instruction:
     return Instruction(
         word,
         op,
-        rs1=(word >> 15) & 0x1F,
-        rs2=(word >> 20) & 0x1F,
+        rs1=_rs1(word),
+        rs2=_rs2(word),
         imm=_sign_extend(imm, 13),
     )
 
@@ -206,4 +235,4 @@ def _decode_jump(word: int) -> Instruction:
         | (((word >> 20) & 1) << 11)
         | (((word >> 21) & 0x3FF) << 1)
     )
-    return Instruction(word, "JAL", rd=(word >> 7) & 0x1F, imm=_sign_extend(imm, 21))
+    return Instruction(word, "JAL", rd=_rd(word), imm=_sign_extend(imm, 21))

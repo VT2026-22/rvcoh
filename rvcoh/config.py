@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-DEFAULT_NUM_CORES = 2  # 預設 Hart 數量
+DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
 DEFAULT_PROTOCOL = "MESI"  # 預設 coherence protocol
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
 

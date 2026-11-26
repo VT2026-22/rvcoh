@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：部分實作**——37 條指令已完成 Decode 與 Hart 執行；ISA-1 已定案，其餘「待決定」項目仍討論中。有取捨的定案另記 DECISIONS。
+> **狀態：部分實作**——38 條指令已完成 Decode；Hart 支援原 37 條與 ECALL exit，write syscall 待補。ISA-1 已定案，其餘「待決定」項目仍討論中。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -34,12 +34,13 @@
 上表為完整目標清單，不代表目前已全部實作。第一版 `rvcoh/decoder.py` 只提供純解碼：
 
 - `decode(word)` 接收 unsigned 32-bit integer，回傳 frozen `Instruction`。
-- 目前支援上半立即值、跳躍、分支、load、store、立即值運算、暫存器運算，共 37 條 RV32I 指令。
+- 固定欄位以 `_rd()`、`_rs1()`、`_rs2()`、`_funct3()`、`_funct7()` 共用擷取；R / U 格式由 `_decode_r()` / `_decode_u()` 處理。各格式的 immediate 與 shamt 保留獨立位元處理，不套用 register 欄位名稱。
+- 目前支援上半立即值、跳躍、分支、load、store、立即值運算、暫存器運算與 ECALL，共 38 條 RV32I 指令。
 - 結果包含 `word`、大寫 `op`、`rd`、`rs1`、`rs2`、`imm`；該指令沒有的 operand 為 `None`。
 - I / S / B / J immediate 做 sign extension；B / J 為 byte offset，不包含 PC。U immediate 已左移 12 bits 並以 signed 32-bit 表示；shift immediate 為 0–31 的 `shamt`。
 - 依 opcode 與相關的 funct3 / funct7 檢查支援性。未支援或非法編碼拋出含 instruction word 的 `ValueError`，不默默跳過；Hart / PC 錯誤資訊由後續 Hart 層補上。
 - pseudo-instruction 依實際編碼解碼，例如 `nop` → `ADDI`、`ret` → `JALR`。
-- 目前不解碼 M / A extension、FENCE / ECALL / EBREAK；尚未提供 `disassemble()`。
+- ECALL 只接受精確編碼 `0x00000073`，無顯式 operands；其他 SYSTEM encoding 仍報錯。目前不解碼 M / A extension、FENCE / EBREAK；尚未提供 `disassemble()`。
 - 不讀寫 memory、不修改 registers / PC、不處理 cycle、alignment 或指令執行行為。單元測試見 `tests/unit/test_decoder.py`。
 
 ### 1.2 Hart 目前實作範圍
@@ -59,16 +60,17 @@
 | `write_back(result)` | 有 rd 時經 `write_reg()` 寫回結果，之後更新 PC；store / branch 沒有 rd，只更新 PC。 |
 | `step()` | 串起 fetch → decode → execute → memory_access → write_back，回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。一次 step 是一條指令，不代表已定義一個 cycle。 |
 
-- 執行範圍對應目前 Decode 的 37 條指令。load / store 直接存取 DMEM，尚無 cache、latency 或 event queue。
-- `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`，只用於單條指令階段間傳值，不是 architectural register 或 event。手動呼叫階段時須依上述順序；不是多條指令重疊執行的 pipeline（D023）。
+- 執行範圍為原 37 條指令與 ECALL exit。load / store 直接存取 DMEM，尚無 cache、latency 或 event queue。
+- `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，只用於單條指令階段間傳值，不是 architectural register 或 event。手動呼叫階段時須依上述順序；不是多條指令重疊執行的 pipeline（D023）。
 - store 在 memory access 階段更新 DMEM；register 與 PC 統一在 write-back 階段更新。memory access 報錯時，`step()` 不會進入 write-back。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。
-- M / A、FENCE / ECALL / EBREAK 尚未支援，因此目前沒有程式正常 exit 的路徑；`exited` / `exit_code` 為後續保留狀態。
+- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`；PC 保留在 ECALL，之後 `step()` 不再 fetch。其他 a7（包含尚未實作的 write = 64）以含 Hart / PC / a7 的 `ValueError` 報錯，不改狀態。測試見 `tests/unit/test_ecall.py`（D026）。M / A、FENCE / EBREAK 仍待實作。
 - 測試見 `tests/unit/test_hart.py`、`tests/unit/test_hart_memory.py`、`tests/unit/test_hart_stages.py`、`tests/integration/test_hart_program.py`。階段測試驗證各階段修改狀態的時機。
 - 整合測試直接將 little-endian 指令寫入 IMEM，再用 `Hart.step()` 執行；涵蓋逐步 PC / register / DMEM、不同寬度 load/store、branch loop、call/return 與 stack、錯誤前已完成的指令及錯誤後不再執行。新增案例使用兩組 memory 容量與非零 entry PC。
-- 測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；這不是 Hart 的正常 exit，也不代表 ELF loader 或 cycle 模擬已完成。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
+- 手動指令測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；simple_memory 案例另外執行 ECALL 驗證 exit。測試不含 cycle 模擬。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
+- 另有 `tests/integration/test_elf_program.py`，直接從 ELF loader 載入 `simple_memory/main.elf` 的 code / data、清零 BSS 並 reset Hart；驗證正常 exit、多核先後結束與資料結果。CLI 串接見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 
 ## 2. 已定案的行為
 - `FENCE` 為 no-op：in-order + blocking cache 下本來就循序一致（D009）。
@@ -84,7 +86,7 @@
 - **建議：** A。正常 C 程式在 `-O1` 下不會產生未對齊存取；規格允許實作直接 trap；A 指令的未對齊存取本來就必須 trap。B 會讓 cache 存取路徑多一個少見分支。
 - **決定：** 採 A（D022）。Hart 的 load / store 位址必須為存取寬度的倍數：byte 不限制、halfword 為 2-byte 對齊、word 為 4-byte 對齊。違反時拋出 `ValueError`，包含 Hart、PC、address，且不產生寫回或 memory 修改。
 - **指令位址：** 目前無 C extension，fetch 與已採用的 branch / jump 目標須 4-byte 對齊。跳轉目標未對齊在跳轉指令報錯，且不寫回 link register；未成立的 branch 不檢查目標。JALR 先清除 bit 0 再檢查。
-- **狀態：** 已定案；目前 37 條指令已實作，未來 A 指令沿用自然對齊要求。
+- **狀態：** 已定案；目前已支援指令沿用上述規則，未來 A 指令沿用自然對齊要求。
 
 ### ISA-2 LR/SC 的 reservation 規則
 - **問題：** 規格把 reservation 的範圍與失效條件留給實作。**這會直接影響 RQ3 的 LR/SC 結果。**
@@ -121,8 +123,8 @@
 
 > 最後更新：2026-11-26。此表記錄實作進度，不代表已完成 review 或合併。
 
-- **Decode：37 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，並有 `tests/unit/test_decoder.py` 單元測試。
-- **Hart 執行：37 / 59 條完成**，範圍對應目前 Decoder，含單元與指令序列整合測試；尚無 cycle、cache 或 ELF 載入。
+- **Decode：38 / 59 條完成**，已含欄位解碼、immediate 處理與編碼檢查，測試見 `tests/unit/test_decoder.py`、`tests/unit/test_ecall.py`。
+- **Hart 執行：37 條完成，ECALL 部分完成（exit 已支援、write 待補）**；含單元、指令序列與 ELF 整合測試，尚無 cycle 或 cache。
 - **反組譯：0 / 59 條**；目前只回傳結構化 `Instruction`，尚未提供 `disassemble()`。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 
@@ -166,7 +168,7 @@
 | 暫存器運算 | `OR` | 完成 | 完成 | 未實作 |
 | 暫存器運算 | `AND` | 完成 | 完成 | 未實作 |
 | 系統 | `FENCE` | 未實作 | 未實作 | 未實作 |
-| 系統 | `ECALL` | 未實作 | 未實作 | 未實作 |
+| 系統 | `ECALL` | 完成 | 部分完成：exit；write 待補 | 未實作 |
 | 系統 | `EBREAK` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MUL` | 未實作 | 未實作 | 未實作 |
 | M 乘除法 | `MULH` | 未實作 | 未實作 | 未實作 |

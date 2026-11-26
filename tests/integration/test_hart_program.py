@@ -166,9 +166,9 @@ def test_mixed_width_memory_and_dependent_arithmetic(config):
         (0x005320A3, ValueError, "0x80000001"),  # sw x5, 1(x6)；未對齊
         (0x00002283, IndexError, "0x00000000"),  # lw x5, 0(x0)；超出 DMEM
         (0xFFFFFFFF, ValueError, "0xffffffff"),  # 非法 encoding
-        (0x00000073, ValueError, "0x00000073"),  # ECALL 尚未支援
+        (0x00000073, ValueError, "a7=0"),  # ECALL 的 syscall 編號不支援
     ],
-    ids=["misaligned-store", "out-of-range-load", "illegal-word", "unsupported-ecall"],
+    ids=["misaligned-store", "out-of-range-load", "illegal-word", "unsupported-syscall"],
 )
 def test_program_error_preserves_completed_instructions(config, bad_word, error_type, detail):
     words = [
@@ -204,7 +204,7 @@ def test_runner_limits_infinite_loop(config):
     [(0, 0, 12, 0), (0, 9, 9, 1), (1, 0, 0, 0)],
 )
 def test_simple_memory_instruction_sequence(hart_id, initial_result, expected_result, expected_a0):
-    config = Config()
+    config = Config.from_mapping({"system": {"num_cores": 2}})
     imem, dmem = InstructionMemory(config.imem.size), DataMemory(config.dmem.size)
     for index, word in enumerate(SIMPLE_MEMORY_WORDS):
         imem.write(index * 4, word, 4)
@@ -221,9 +221,9 @@ def test_simple_memory_instruction_sequence(hart_id, initial_result, expected_re
     assert hart.read_reg(10) == expected_a0 and hart.read_reg(17) == 93
     assert dmem.read(DMEM_BASE, 4) == 7
     assert dmem.read(DMEM_BASE + 4, 4) == expected_result
-    with pytest.raises(ValueError, match="0x00000073"):
-        hart.step()
-    assert not hart.exited and hart.exit_code is None and hart.pc == 12
+    assert hart.step().op == "ECALL"
+    assert hart.exited and hart.exit_code == expected_a0 and hart.pc == 12
+    assert hart.step() is None
 
 
 def test_backward_branch_loop_and_memory_result():

@@ -136,3 +136,25 @@
 - **傳值方式：** 使用單條指令的 `ExecutionResult` 保存中間結果，store 的位址與資料在 execute 階段取得，避免 memory access 重新讀取 register。memory access 報錯就不進入 write-back。
 - **範圍：** 只分離功能，不引入 pipeline、cycle、cache 或 event queue。`write_back()` 是 register 寫回，不是 cache dirty line 的 write-back。
 - **理由：** 各階段的責任與狀態更新時機明確，方便逐階段測試與後續接入 System。
+
+## D024 — 2026-11-26 — ELF 解析、載入與 CLI 啟動分離
+- **提出者：** wdfw（要求 ELF loader 解析資訊與 binary，並串接 main）；以下為本次實作方式。
+- **決定：** `ELFLoader` 只解析靜態 ELF32，回傳含 entry point、PT_LOAD segments / binary 與 symbols 的 `ELFImage`；`load_into()` 驗證目的區域後載入並清零 BSS。main 建立 memory、載入一次，再 reset 各 Hart。
+- **位址：** 使用 segment 的 `p_vaddr` 作為絕對位址；code（PF_X）進 IMEM，其餘資料進 DMEM，不另加 base、不輸出中間 `.bin`，也不做 relocation。
+- **暫時 CLI：** `--config` 明確指定設定，未指定就用預設；`--steps N` 是每個 Hart 的指令步數，不是 cycle，預設 0 僅載入。ECALL 未實作前不提供假 exit，步數用完只回報暫停。
+- **理由：** 分離檔案格式、memory 初始化與指令執行，後續 System 可以重用 loader，不必依賴 CLI。
+- **未決：** CFG-4 的 stack 重疊檢查與 platform §4 狀態不一致，已提出確認，未在本次自行定案；CFG-3 / CFG-5 與 cycle / headless 行為維持待辦。
+
+## D025 — 2026-11-26 — ELF 載入前拒絕資料與 stack 重疊
+- **提出者：** wdfw（確認「載入時發現重疊就報錯」）。
+- **決定：** 採用 CFG-4 的 stack / ELF 空間檢查，解決 D024 記錄的未決事項；其餘 CFG-4 規則仍待決定。
+- **規則：** `stack_bytes = num_cores × stack_size` 不得超過 DMEM 容量；每個非空 DMEM segment 的結尾 `p_vaddr + p_memsz` 必須 ≤ `dmem.end_address − stack_bytes`，相等允許。使用完整記憶體範圍，計入 BSS、唯讀資料與位址空洞。
+- **時機與錯誤：** `load_into()` 在任何 memory 寫入前檢查，失敗報 `ValueError`；重疊錯誤包含資料結尾與 stack 邊界。main 傳入全部 Hart 的 stack 總量，通過後才載入並建立 Hart。
+- **範圍：** 僅檢查載入配置，不增加執行時 stack overflow 偵測，不改 line size 或 latency 規則。
+
+## D026 — 2026-11-26 — ECALL exit 接入 Hart 與 CLI
+- **提出者：** wdfw（要求接續實作 ECALL）；依既有 PF-1 / PF-2（D017 / D018）先支援 exit。
+- **決定：** decode 接受精確的 `0x00000073`；execute 檢查 a7=93，擷取 a0 完整 32-bit 值至 `ExecutionResult.exit_code`。memory access 不做事，write-back 才設定 `exited` 與 `exit_code`。PC 保留在 ECALL，之後不再 fetch；reset 可重新啟動。
+- **錯誤：** 其他 a7（含未實作的 write=64）報含 Hart / PC / a7 的 `ValueError`，不改狀態。不加入 CSR 或 trap handler；write 的輸出方式仍依 PF-6 決定。
+- **CLI：** 保留 D024 的顯式步數上限與預設 0 步；所有 Hart exit 即提前結束，否則上限到達只回報暫停。任一已退出 Hart 的 code 非 0，CLI 回傳 1；全部為 0 正常完成。這不是 cycle / deadlock 判定。
+- **影響：** D024 中 ECALL 未實作的暫時限制已解除；正常 exit 與步數暫停會分別顯示，原始結束碼不截成 host 的 8-bit process code。

@@ -13,6 +13,8 @@ INSTRUCTION_SIZE = 4  # 目前只支援 32-bit instruction
 SP_REG = 2  # stack pointer
 A0_REG = 10  # 第一個參數或回傳值
 A1_REG = 11  # 第二個參數
+A7_REG = 17  # ECALL 的系統呼叫編號
+SYSCALL_EXIT = 93  # 平台採用的 exit 編號
 ALU_OPS = {  # 交給 ALU 處理的已支援指令
     "ADD",
     "SUB",
@@ -50,6 +52,7 @@ class ExecutionResult:
     next_pc: int  # write-back 時才更新的 PC
     value: int | None = None  # ALU / load 結果、返回位址或 store 資料
     address: int | None = None  # load / store 的有效位址
+    exit_code: int | None = None  # ECALL exit 的結束碼，於 write-back 生效
 
 
 class Hart:
@@ -61,7 +64,7 @@ class Hart:
         self.dmem = dmem
         self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
         self.pc = imem.base_address  # 下一次 fetch 的位址
-        self.exited = False  # 保留給後續 ECALL exit
+        self.exited = False  # ECALL exit 後停止執行指令
         self.exit_code: int | None = None  # 尚未 exit 時沒有結束碼
         self.stalled = False  # 保留給後續等待交易的狀態
 
@@ -118,6 +121,9 @@ class Hart:
                     result.value = self.read_reg(instruction.rs2)
             case op if op in ALU_OPS:
                 result.value = self._alu(instruction)
+            case "ECALL":
+                result.exit_code = self._ecall()
+                result.next_pc = self.pc  # exit 不返回，保留結束指令的 PC
             case _:
                 raise ValueError(self._context(f"unsupported operation: {instruction.op}"))
         return result
@@ -135,7 +141,17 @@ class Hart:
         """Write rd when present, then advance PC after successful memory access."""
         if result.instruction.rd is not None:
             self.write_reg(result.instruction.rd, result.value)
+        if result.exit_code is not None:
+            self.exit_code = result.exit_code
+            self.exited = True
         self.pc = result.next_pc
+
+    def _ecall(self) -> int:
+        """Validate the syscall and capture its exit code without changing state."""
+        number = self.read_reg(A7_REG)
+        if number != SYSCALL_EXIT:
+            raise ValueError(self._context(f"unsupported syscall: a7={number}"))
+        return self.read_reg(A0_REG)
 
     def step(self) -> Instruction | None:
         """Execute one instruction, not one timed cycle; return it for inspection."""
