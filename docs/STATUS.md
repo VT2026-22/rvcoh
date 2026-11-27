@@ -36,12 +36,12 @@
 
 ## 進行中
 - M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
-- M1.1（吳宗喬）：`config.py` 實作已完成，待 review；依目前任務不新增測試，尚未標記完成。
-- M1.2 / M1.6（吳宗喬）：ELF loader、stack 重疊檢查、cycle System 與 CLI 已實作，所有 Hart exit 後結束，非零 code 回報失敗；正式 headless 待補，尚待 review。
-- M1.3（吳宗喬）：IMEM / DMEM 與單元測試已完成，待 review。
-- M1.4 / M1.5（吳宗喬）：48 / 59 條 Decode 與反組譯，47 條執行已測試；EBREAK 執行待確認，atomic 本次排除，尚待 review；逐條狀態見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
-- M0.3（吳宗喬）：保留 two_harts / hello_harts 的 C / 組合語言 / ELF、編譯說明與執行測試，待 review。
-- M4.1（吳宗喬）：暫時性 Bus 與多核整合已測試；一次一筆＋round-robin / snoop 後續實作。
+- M1.1（吳宗喬）：config 已完成，PR #5 審查中；依任務要求不新增 config 單元測試，合併日待填。
+- M1.2 / M1.6（吳宗喬）：PR #5 已送；ELF loader 為審查中，System / CLI / isa_tests 部分送審，正式 headless 與其餘逐指令 ELF 待補。
+- M1.3（吳宗喬）：IMEM / DMEM 與測試已完成，PR #5 審查中，合併日待填。
+- M0.5 / M1.4 / M1.5（吳宗喬）：PR #5 部分送審；架構 Event、EBREAK 執行、atomic 仍待後續。48 條 Decode／反組譯、47 條執行，見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
+- M0.3（吳宗喬）：two_harts / hello_harts / rv32im 的 C / 組合語言 / ELF、GUIDE 與測試已完成，PR #5 審查中。
+- M4.1（吳宗喬）：暫時性 Bus 與多核整合已測試，PR #5 部分送審；一次一筆＋round-robin / snoop 後續實作。尚無已確認的其他人員協作／review，追蹤表以「—」表示。
 
 ## 下一步（M0）
 1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。

@@ -370,18 +370,18 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 |---|---|---|---|---|---|---|---|---|
 | M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 完成 | 楊凱鈞 | | 2026-11-24 | 2026-11-24 | #2 | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015）；Python ≥ 3.10（D016）；`test_layering.py` 自動檢查 `rvcoh/` 不 import UI/繪圖套件 |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
-| M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 進行中 | 吳宗喬 | | | | | two_harts / hello_harts 依 C → .s → ELF 編譯；two_harts 印出各自 ID，原 simple_memory 已移除，相關測試改用雙核案例，待 review |
+| M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 審查中 | 吳宗喬 | — | | | #5 | 2026-11-27 送審，合併日待填；two_harts / hello_harts / rv32im 的 C → .s → ELF 與 GUIDE 已完成，原 simple_memory 已移除 |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
-| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | | | | | 已記錄 System / Hart / Bus / DMEM cycle 模型與 yield 等待（D029–D032）；Bus 為暫時性實作，Event / cache / 仲裁待補，待 review |
+| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄；Event 欄位與後續 cache / 仲裁架構待補 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
-| M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 實作已完成，待 review；依目前任務不新增測試 |
-| M1.2 | `elf_loader.py` | 進行中 | 吳宗喬 | | | | | ELF32 PT_LOAD、binary、BSS 清零、symbol table、stack 重疊檢查（D025）與真實 ELF 整合測試已實作；待 review |
-| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 進行中 | 吳宗喬 | | 2026-11-26 | | | 共用讀寫保留；直接 DMEM 各 request 以 while / yield 等待，保留公開狀態與取消機制（D031）；延遲與資料可見性測試通過，待 review |
-| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | | | | | 48 條非 atomic 指令解碼與反組譯已完成（含 M / FENCE / EBREAK）；A 本次不實作，待 review |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | | | | | 47 條執行已完成，含 M / FENCE / ECALL exit / write；新增 ALU 與 RV32IM / print_int ELF 測試；EBREAK 執行待 ISA-6，A 不在本次範圍，待 review |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | | | | | System 統一推進 cycle，CLI --steps 為 cycle 上限；新增 isa_tests/rv32im 的 M / FENCE / print_int ELF；正式 headless 與其餘逐指令 ELF 待補 |
+| M1.1 | `config.py`：YAML → dataclass + 驗證 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；實作已完成，依任務要求不新增 config 單元測試 |
+| M1.2 | `elf_loader.py` | 審查中 | 吳宗喬 | — | | | #5 | 2026-11-27 送審，合併日待填；ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試已完成 |
+| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；共用讀寫、DMEM request 的 yield 等待／公開狀態／取消（D031）已完成，延遲與資料可見性測試通過 |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：48 條非 atomic 指令解碼與反組譯已完成（含 M / FENCE / EBREAK）；A 解碼不在本次範圍 |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：47 條執行、ALU、ECALL exit / write 與 print_int ELF 測試已完成；EBREAK 執行待 ISA-6，A 不在本次範圍 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：System cycle、CLI --steps、isa_tests/rv32im 已完成；正式 headless 與其餘逐指令 ELF 待補 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
@@ -391,7 +391,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-7） | 未開始 | | | | | | 骨架已建立；M3.2 前出初版，M7 前定稿 |
-| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | | | | | 暫時性 Bus 已接入，允許多筆重疊、依送出順序完成、不加延遲；一次一筆＋round-robin / snoop 留待後續，待 review（D032） |
+| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：暫時性 Bus 允許多筆重疊、依送出順序完成、不加延遲；一次一筆＋round-robin / snoop 留待後續（D032） |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 未開始 | | | | | | |
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
