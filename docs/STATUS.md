@@ -20,6 +20,7 @@
   - §3.6 只有 dirty 的 M、O 供應資料；§3.7 miss 流程與 victim 規則；§3.8 真正的 LRU
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
+- M0.4 README 工具鏈安裝說明（PR #7）已於 2026-11-30 合併。
 
 ## 進行中
 - PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
@@ -27,14 +28,13 @@
   - M1.1：補 `tests/unit/test_config.py`。
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
-- M0.4（楊凱鈞）：README 草稿，PR #7（draft）。
 
 ## 下一步
 1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。在此之前照文件在 YAML 寫 `bus:` 會因「不認得的 section」報錯。
 2. **M3.1 `cache.py`** 可以開工：照 cache_and_bus.md §2、§3.7、§3.8、§3.9；大小一律來自 config，測試 parametrize 多組大小。
 3. **接 cache 時調整 `System.step()`**：把匯流排「選中」移到 hart 之後（§3.1，D034）；Bus 改為一次一筆＋round-robin（§3.5）。
-4. M0.4 README 工具鏈安裝說明；PF-8（ECALL write 的 buffer 要經 L1 的 debug read）在 M3 接 cache 前要定。
-5. 協作者：謝旻晏（BunanSia）的邀請待接受。`main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
+4. PF-8（ECALL write 的 buffer 要經 L1 的 debug read）在 M3 接 cache 前要定。
+5. 協作者：4 人皆已加入 repo，wdfw、chullukechul、BunanSia 皆有寫入權限。`main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
 
 ## 待決定
 - M1 前：isa.md ISA-2～ISA-4 / ISA-6～ISA-7、ISA-5 的 config 格式；config.md CFG-3 的 `system.max_cycles`、CFG-4 其餘規則、CFG-5。
