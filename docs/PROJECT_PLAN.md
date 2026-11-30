@@ -392,7 +392,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
-| M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
+| M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 進行中 | 楊凱鈞 | | 2026-12-04 | | | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1 |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
