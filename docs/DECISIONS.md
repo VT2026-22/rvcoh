@@ -205,3 +205,10 @@
 - **時序：** 目前無 cache，buffer 使用同步 debug read，不送 Bus 交易、不增加 memory stall，只計 ECALL 基本 cycles；普通 load / store 與 runtime 的 stack 存取仍照既有時序。PF-8 的 cache-aware 路徑仍待決定。
 - **輸出：** 共享 Console 保存 raw bytes，按 Hart 緩衝至換行並保留行完成順序；exit 發布尾段，暫停保留半行、reset 丟棄本核半行。CLI 在 run 返回／錯誤後 drain 完成行，以 UTF-8（無效編碼替換）加 `[hart N]` 顯示；核心不做 host I/O。UI 可使用同介面，UI 實作仍待 M2。
 - **範圍：** 不加入 OS / trap / CSR / 標準 printf，不擴充 M 指令或 print_int；新增 hello_harts ELF 驗證 print_str / putchar / sys_write、回傳值與雙核輸出。
+
+## D034 — 2026-11-30 — 匯流排交易在被選中時生效；同 cycle 內 hart 固定編號順序（CB-1、CB-2）
+- **提出者：** 楊凱鈞
+- **決定：** CB-1：交易被選中的 cycle 一次完成 snoop、狀態改變與資料搬移，請求方再 stall 延遲 cycles，期間匯流排保持忙碌。CB-2：每 cycle 依「匯流排完成 → hart 0…N−1 → 匯流排選中 → checker → events」執行。規格見 cache_and_bus.md §3。
+- **理由：** 真實 snooping bus 在請求廣播時就 snoop / invalidate，資料才晚到；對 L1 coherence 而言被選中時生效較擬真，畫面上交易與 invalidate 同時出現，因果清楚。atomic bus 下 DMEM 在延遲期間不會被寫，讀取時點不影響結果，因此不推翻 D029～D032 的 DMEM 時序實作。固定 hart 順序確定性、好講解；公平性由 round-robin 負責。
+- **替代方案：** CB-1 延遲結束才生效（其他核多 hit L 個 cycle，coherence miss 與 cycle 數偏離真實行為，畫面因果延後）；CB-2 每 cycle 輪替起始 hart（較公平但難講解，且 hit 不競爭資源，效益小）。
+- **影響：** 匯流排「選中」要從目前 `DMEM → Bus → Hart` 的順序移到 hart 之後，接 cache（M3.1 / M4.1）時調整 `System.step()`；單核下一次 miss 仍為 C + L cycles，與 D029 一致。

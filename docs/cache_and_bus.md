@@ -34,19 +34,46 @@ index_bits  = log2(num_sets)
 範例（預設 1 KiB、16 B line、2-way → 32 sets，offset 4 bits、index 5 bits）：
 位址 `0x8000_0014` → offset `0x4`、index `1`、tag `0x40_0000`。
 
-## 3. 待決定
+## 3. 時序（規格）
 
-### CB-1 匯流排交易在哪個 cycle 生效
-- **問題：** 交易被仲裁選中後要等延遲（例如 20 cycles）。snoop、其他 cache 的狀態改變、資料搬移，是在「被選中那個 cycle」發生，還是「延遲結束」才發生？
-- **選項：** A. 被選中時一次完成所有狀態改變與資料搬移，請求方再 stall 延遲 cycles（延遲只代表「請求方在等」）。B. 延遲結束才一起生效。
-- **建議：** A。畫面上交易一出現就看得到其他核被 invalidate，因果關係最清楚；交易順序 = 被選中的順序，CB-5 的競爭情況也比較好推理。
-- **狀態：** 待決定
+### 3.1 一個 cycle 內的順序（CB-2，D034）
+`System.step()` 每個 cycle 依下列順序執行，與 PLAN §2.1 一致：
 
-### CB-2 同一個 cycle 內的執行順序
-- **問題：** PLAN §2.1 的五個步驟中，第 2 步多顆 hart 的先後順序？hart 0 的 hit 寫入（如 MESI E→M 不上 bus）hart 1 同一 cycle 看得到嗎？
-- **選項：** A. 固定 hart 0 → N 依序執行，前面的寫入後面立刻看得到。B. 每 cycle 輪替起始 hart。
-- **建議：** A。確定性、好講解；公平性由匯流排 round-robin 負責（需要上 bus 的存取不受 hart 編號影響）。
-- **狀態：** 待決定
+1. **匯流排完成交易：** 進行中的交易延遲到期 → 請求方 hart 解除 stall。
+2. **Hart 0 → N−1 依序執行：** 固定依編號，不輪替。load / store 先問自己的 L1：
+   - hit：當場完成，包含不上匯流排的狀態改變（例如 MESI 的 E→M）。
+   - miss 或需要升級權限：向匯流排排隊，hart stall。
+3. **匯流排選中請求：** 匯流排空閒時（包含第 1 步剛完成），以 round-robin 選下一筆請求並立即生效（§3.2）。第 2 步剛排隊的請求同一個 cycle 就可能被選中；第 1 步完成與第 3 步選中可以在同一個 cycle，匯流排不會空一拍。
+4. **Invariant checker** 檢查一次。
+5. **Events** 交給 UI 顯示、計入統計。
+
+說明：
+- 第 3 步 snoop 造成的狀態改變，其他 hart **下一個 cycle** 才看到（它們本 cycle 的第 2 步已經執行過）。
+- 同一個 cycle 內，hart 1 在第 2 步 hit 讀到舊值，hart 0 的 `BusRdX` 在第 3 步才被選中：等於 hart 1 的讀排在 hart 0 的寫之前，是合法的循序順序（每核都是 blocking、in-order）。
+- 「hart 0 的 hit 寫入，hart 1 同一個 cycle 看不看得到」不需要特別處理：hart 0 能 hit 寫入代表它是 M / E，依 invariant hart 1 必為 `INVALID`，只能排隊，最早在第 3 步被選中，此時 snoop 到的就是 hart 0 剛寫入的值。
+- 公平性由匯流排 round-robin 負責。hit 之間不競爭任何資源，固定編號順序不會造成不公平。
+
+### 3.2 交易在被選中時生效（CB-1，D034）
+- 交易被選中的那個 cycle **一次完成**：snoop、其他 cache 的狀態改變與 flush、需要時的 `WriteBack`（CB-7）、請求方 line 的資料與新狀態（`on_fill`）。
+- 之後請求方 stall 該交易的延遲（CB-4）。延遲期間匯流排**保持忙碌**，不選中新交易（atomic bus，D002）；延遲不再改變任何 cache 狀態，只代表「請求方在等、匯流排被佔用」。
+- 第 t cycle 被選中、延遲 L 的交易，在第 t + L cycle 的第 1 步完成。
+- DMEM 的延遲怎麼計時（例如沿用 D031 的 request generator）由實作決定：atomic bus 下只有匯流排會寫 DMEM，延遲期間 DMEM 不會改變，讀取時點不影響任何結果。
+- 關閉 cache 的路徑（golden model，PLAN §7）維持 [architecture.md](architecture.md) 的直接 DMEM 時序（D029～D032）。
+- **UI：** 請求方的 line 在 stall 期間已經是新狀態，畫面標示「fill 中」。真實硬體這段期間有 transient state（例如 IS_D），本專案依 D002 省略。
+- **為什麼不是延遲結束才生效：** 真實 snooping bus 在請求廣播時就 snoop / invalidate，資料才晚到。延到結束才生效，會讓其他核多 hit L 個 cycle，coherence miss 與 cycle 數偏離真實行為，畫面上的因果也延後出現。
+
+範例（指令基本 cycles C = 1、DMEM 延遲 L = 20，hart 1 原本持有該 line 的 S）：
+```
+c10 ② hart 0 執行 lw → miss，排隊、stall
+    ③ 匯流排空閒 → 選中 BusRd：snoop（hart 1 S→I）、fill hart 0 的 line、改狀態；匯流排忙到 c30
+c30 ① 交易完成，hart 0 解除 stall
+    ② hart 0 重新執行 lw → hit，寫回暫存器（CB-3）
+    ③ 匯流排已空閒，可在同一個 cycle 選中下一筆
+c31 hart 0 開始下一條指令
+```
+一次 miss 共 C + L = 21 cycles，與 D029 的直接 DMEM 時序一致。
+
+## 4. 待決定
 
 ### CB-3 Stall 結束後怎麼完成那條指令
 - **選項：** A. 交易完成的**同一個 cycle**（第 1 步完成 → 第 2 步）重新執行該指令，此時必定 hit。B. 匯流排完成時直接把 load 結果寫進暫存器、PC 前進。

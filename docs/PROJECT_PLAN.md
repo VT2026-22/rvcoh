@@ -116,7 +116,7 @@
 
 指令基本執行時間依 ISA-5 / D028 各自設定；正式 config 格式待定，暫以 stub config 將每條指令設為 1 cycle。Hart 已支援基本耗時倒數與完成寫回，以下 cache / bus 流程先描述 1-cycle stub 情況；與未來交易的整合仍依 CB 待決規則處理。
 
-1. 匯流排若有進行中的交易，倒數延遲；完成時把資料交給請求的 cache，核心解除 stall。
+1. 匯流排若有進行中的交易，倒數延遲；完成時核心解除 stall（狀態與資料在第 3 步被選中時就已生效，cache_and_bus.md §3.2）。
 2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
    - hit：當場完成（必要時改狀態，例如 MESI 的 E→M 不上 bus）。
    - miss 或需要升級權限：向匯流排排隊，核心 stall。
