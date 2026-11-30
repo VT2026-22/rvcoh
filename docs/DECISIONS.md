@@ -260,3 +260,10 @@
 - **決定：** 值的檢查用與 DMEM 同大小的 byte 影子記憶體（初始值 = ELF 載入後的 DMEM），在 hit 路徑上 store 時更新、load 時比對，不一致當場報錯。狀態的檢查在第 4 步每 cycle 全掃：可寫 = `on_cpu(state, "write")` 直接 hit，dirty = `on_evict(state)` 為 true；檢查 Single-Writer 與「只有一個 owner」。protocol 方法須為純函式。checker 與 miss classifier 不影響模擬（開關 `check_invariants` 結果相同）、檔頭標明不是硬體、UI 分開顯示。規格見 cache_and_bus.md §3.10。
 - **理由：** byte 為單位不必處理部分寫入的合併；在 load 當下比對，錯誤能直接對到指令。直接寫「最多一個 M/E/O」會讓 `checker.py` 寫死狀態名稱，違反「protocol 邏輯只在 `rvcoh/protocols/`」；用既有介面推導，三個 protocol 下等價。影子記憶體對應硬體驗證的參考模型與 scoreboard，真實 cache 沒有，要明確區隔以免學生誤會。
 - **替代方案：** 以 word 為單位（需合併 byte / half store）；值的檢查也延到第 4 步（要先記下本 cycle 所有 load，錯誤較難對到指令）；checker 寫死各 protocol 的狀態名稱，或在 D013 介面新增 `is_writable()` / `is_dirty()`（多兩個方法，且與 `on_cpu` / `on_evict` 重複）。
+
+## D043 — 2026-12-01 — 匯流排延遲抖動：以 seed 控制交錯（取代 D014 第 2 項）
+- **提出者：** 楊凱鈞
+- **決定：** 新增 `bus.latency_jitter`（cycles，預設 0 = 關閉）與 `system.seed`（預設 0）。抖動開啟時，每筆匯流排交易額外等待 `0..latency_jitter` cycles，由 Bus 內以 seed 建立的私有 `random.Random` 依交易送出順序抽取；抖動為 0 時完全不抽亂數，時序與先前一致。目前（暫時性 Bus，D032）加在 DMEM 交易的完成 cycle 上；接 cache 後改為每次**被選中**抽一次，加在該次匯流排忙碌 cycles 上（`WriteBack` + fill 也只抽一次）。不提供命令列覆寫，照 D020 由 YAML 或 `dataclasses.replace()` 修改 seed。
+- **理由：** 相同程式、相同延遲下，各 Hart 會完全同步（lockstep），沒有鎖的 `counter++` 每次都得到同一個結果，看不出 race「每次執行結果可能不同」的特性。加入可重現的抖動後，換 seed 就能看到不同交錯，同一個 seed 仍得到完全相同的結果，「後退一步」與實驗重現不受影響（「同一組參數」從此包含 seed）。抖動加在延遲而非 Hart 執行順序上，才能打破同步，且不動 D034 的 hart 固定編號順序。
+- **替代方案：** 每 cycle 依 seed 打亂 Hart 執行順序（只影響同 cycle 平手，同步的 `lw` / `sw` 仍讀寫相同值，無法改變 race 結果；且會推翻 D034 的 CB-2）；各 Hart 隨機起始延遲（之後完全確定，交錯變化有限）；維持 D014 完全無亂數（race 結果只能靠改延遲等參數改變）。
+- **影響：** 抖動開啟時絕對 cycle 數隨 seed 改變；研究實驗（RQ1–RQ5）預設不開，若開啟需固定 seed 並記入 metadata。

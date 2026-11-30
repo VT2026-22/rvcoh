@@ -14,6 +14,7 @@
 | `system.num_cores` | 整數 | 1 | ~~1–8~~ 1–256（D021） | 預設單核；UI 最多顯示 4 核；5–256 核只用於 headless |
 | `system.protocol` | 字串 | `MESI` | `MSI` / `MESI` / `MOESI` | |
 | `system.check_invariants` | 布林 | `true` | | 實驗時可關閉以加速 |
+| `system.seed` | 整數 | 0 | ≥ 0 | 模擬器所有隨機選擇的種子；目前只用於 `bus.latency_jitter`（D043） |
 | `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text` | |
 | `dmem.size` | bytes | 64KiB | 2 的冪；放得下資料段 + 所有 stack | main memory |
 | `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回 |
@@ -23,12 +24,13 @@
 | `l1d.assoc` | 整數 | 2 | 2 的冪 | 1 = direct-mapped |
 | `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，`config.py` 待改名（D036） |
 | `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4）；`config.py` 待新增（D036） |
+| `bus.latency_jitter` | cycles | 0 | ≥ 0 | 每筆匯流排交易額外等待 `0..N` cycles，由 `system.seed` 決定；0 = 關閉（D043）。目前加在 DMEM 交易上，接 cache 後見 cache_and_bus.md §3.4 |
 
 ### 指令 cycle 設定（格式待定）
 - 依 ISA-5 / D028，每條指令有各自的基本執行 cycle 設定；目前暫定的 stub config 對每條指令都提供 1 cycle。
 - 正式欄位名稱、資料結構、序列化與驗證規則尚未定義，因此暫不加入上方 YAML 欄位表，也不提供可載入的 YAML 範例。
 - `config.py` 已提供 `STUB_INSTRUCTION_CYCLES`，涵蓋 48 條非 atomic 指令且各為 1（含 EBREAK 預留值，其執行行為待 ISA-6）；Hart 複製成自己的 `instruction_cycles`，目前只在 Python 層使用。每次開始指令時驗證其值為正整數，不增加 YAML 欄位。
-- 基本執行 cycle 與額外等待分開計算。System / Hart 已接入 stub；DMEM 交易使用既有 `dmem.latency`，IMEM / Decode 無額外延遲。Bus 暫時只轉送、不加延遲、不新增 config 欄位；cache / round-robin 尚未實作（D032）。
+- 基本執行 cycle 與額外等待分開計算。System / Hart 已接入 stub；DMEM 交易使用既有 `dmem.latency`，IMEM / Decode 無額外延遲。Bus 暫時只轉送；除 `bus.latency_jitter` 抽出的額外 cycles（D043）外不加延遲；cache / round-robin 尚未實作（D032）。
 
 ## 2. 已定案與待決定
 
@@ -50,6 +52,7 @@
   - `bus.c2c_latency`：由 `l1d.c2c_latency` 移過來，它描述的是匯流排傳輸，不是 cache 本身。
   - `bus.upgrade_latency`（預設 1）：`BusUpgr` 的延遲（cache_and_bus.md §3.4）。
   - `dmem.latency` 留在 `dmem`。`config.py` 的改名與新增另開 PR 實作（或併入 M4.1）。
+- **已定案（D043）：** `system.seed`、`bus.latency_jitter`（皆預設 0），`config.py` 已實作；`BusConfig` 目前只有這一個欄位。
 - **其餘建議待決定：**
   - `system.max_cycles`（預設例如 1,000,000）：超過即視為 deadlock 停止（platform.md PF-2）。
 - **狀態：** 部分定案：`bus` section 已採用（D036）；`system.max_cycles` 仍待決定。
