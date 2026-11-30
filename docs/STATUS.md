@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-11-30
+**最後更新：** 2026-12-01
 **目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
@@ -21,6 +21,7 @@
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
 - M0.4 README 工具鏈安裝說明（PR #7）已於 2026-11-30 合併。
+- **M3.3 `miss_classifier.py`**（分支 `feat/m3.3-miss-classifier`）：依 §3.9 分 coherence / cold / capacity / conflict；`record_access` / `record_fill` / `record_invalidate` 三個事件，影子 cache 全關聯 LRU、不跟著 invalidate。不是硬體、不影響模擬；尚未接入。全專案 1271 tests 通過。
 
 ## 進行中
 - PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
@@ -28,10 +29,11 @@
   - M1.1：補 `tests/unit/test_config.py`。
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
+- 楊凱鈞的 draft PR：#10 M4.5 延遲抖動、#11 M3.1 `cache.py`、#12 M4.2 MSI，待 review；M3.3 程式、測試、文件完成，尚未 commit / 開 PR。
 
 ## 下一步
 1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。在此之前照文件在 YAML 寫 `bus:` 會因「不認得的 section」報錯。
-2. **M3.1 `cache.py`** 可以開工：照 cache_and_bus.md §2、§3.7、§3.8、§3.9；大小一律來自 config，測試 parametrize 多組大小。
+2. **接線（M4.1，需與吳宗喬協調）**：#11 Cache、#12 MSI、M3.3 分類器到位後，Bus 改一次一筆＋round-robin，Hart 改走 `Cache.access()`，並在第一次存取 / fill / snoop invalidate 時通知 `MissClassifier`。
 3. **接 cache 時調整 `System.step()`**：把匯流排「選中」移到 hart 之後（§3.1，D034）；Bus 改為一次一筆＋round-robin（§3.5）。
 4. PF-8（ECALL write 的 buffer 要經 L1 的 debug read）在 M3 接 cache 前要定。
 5. 協作者：4 人皆已加入 repo，wdfw、chullukechul、BunanSia 皆有寫入權限。`main` 不設分支保護（D015），合併前務必有一位其他協作者 review。

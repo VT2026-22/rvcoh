@@ -32,6 +32,7 @@ main：讀取 config 與 ELF
 - **Hart 控制流程（D030）：** `_run_instruction(cycle)` 是單條指令的 generator；`tick()` 首次用 `next()`、之後用 `send(cycle)` 恢復一次。基本執行用 `while remaining_cycles > 1` 配合 `yield`，Memory 等待用 `while not pending_request.done: yield`；完成以 `return Instruction` 結束，`tick()` 取回結果，不啟動下一條指令。
 - **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **Memory 控制流程（D031）：** 每筆 request 建立自己的 `_run_request()` generator，以 `while cycle < request.ready_cycle: cycle = yield` 等待。入列時只推進到第一次 yield，不執行讀寫；每個 DMEM tick 按送出順序各 `send(cycle)` 一次，到期完成後移除。不同 request 可同時等待，不額外引入 cycle。
+- **MissClassifier（M3.3，不是硬體，尚未接入 System）：** `miss_classifier.py` 的 `MissClassifier(config.l1d)` 每核一份，依 [cache_and_bus.md](cache_and_bus.md) §3.9 把 miss 分成 coherence / cold / capacity / conflict。只接收三個事件：`record_access(address, is_miss)`（每條指令第一次存取 L1，hit / upgrade 也要報，miss 時回傳分類）、`record_fill(address)`、`record_invalidate(address)`（snoop 使 line 由非 `INVALID` 變 `INVALID` 時；evict 不算）。影子 cache 為全關聯 LRU、只存 line 位址，不跟著 invalidate。不改任何 cache 狀態或時序。M4.1 接線時由 Hart / Bus 在上述時點呼叫。
 - **反組譯：** CLI `disasm` 直接使用 ELFImage 與 `decoder.disassemble()`，不建立 System。
 
 ## 2. System 公開介面
@@ -74,4 +75,4 @@ cycles = system.run(256)
 
 - 尚無通用 Event / event queue、cache、snoop、checker 或 System reset / replay；目前維護 DMEM request 與 Bus transfer 清單。
 - Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 已於 [cache_and_bus.md](cache_and_bus.md) §3 定案（D034～D042），接入 cache 時 `System.step()` 依 §3.1 調整順序。
-- 測試：`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
+- 測試：`tests/unit/test_miss_classifier.py`、`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。

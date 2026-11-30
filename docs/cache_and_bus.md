@@ -18,6 +18,7 @@
 - 目前資料路徑為 `Hart → Bus → DMEM`；IMEM fetch 不經 Bus。
 - Bus 立即轉送 request，可同時等待多筆、不設 outstanding 上限，不仲裁、不增加延遲；同 cycle 到期依送出順序完成。
 - 等待使用 `yield`，與 DMEM 共用 request 狀態；每個 Hart 仍一次只等待一筆 memory request。
+- `rvcoh/miss_classifier.py` 已依 §3.9 實作（M3.3），尚未接入；介面見 [architecture.md](architecture.md)。
 - **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計；接入 cache 時改照 §3 的規格（D034～D042）。
 
 ## 2. 位址切分（規格）
