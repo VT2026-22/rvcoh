@@ -392,7 +392,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
-| M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
+| M3.3 | `miss_classifier.py`（影子 cache） | 進行中 | 楊凱鈞 | | 2026-12-04 | | | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-7） | 未開始 | | | | | | 骨架已建立；M3.2 前出初版，M7 前定稿 |
 | M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：暫時性 Bus（多筆重疊、依送出順序完成、不加延遲）與多核 System。待補：一次一筆＋round-robin / snoop（D032） |
