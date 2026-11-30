@@ -385,7 +385,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
-| M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 未開始 | | | | | | 骨架已建立；M3.1 前完成，M4 前全部定案 |
+| M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 進行中 | 楊凱鈞 | | 2026-12-02 | | | 2026-11-30 認領；骨架已建立；M3.1 前完成，M4 前全部定案 |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
