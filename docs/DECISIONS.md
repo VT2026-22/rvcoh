@@ -74,7 +74,7 @@
 
 ## D014 — 2026-11-24 — 計劃一致性修正：核心數、seed、golden model 適用範圍、padding
 - **提出者：** JacksonYang
-- **決定：** (1) 核心數統一為 1–8，UI 最多顯示 4 核。(2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
+- **決定：** (1) ~~核心數統一為 1–8，UI 最多顯示 4 核。~~ **此項由 D021 取代。** (2) 刪除「固定 seed」：模擬器無亂數；workload 需要亂數資料時在 C 內用固定種子的 LCG。(3) Golden model 比對只適用於最終結果與執行交錯無關的程式，其餘只靠 invariant checker。(4) RQ1/S2 的 padding 一律補到 64 bytes，同一支 ELF 適用 16/32/64 bytes 的 line size。
 - **理由：** (1)(2) 是 PLAN 前後矛盾或指涉不存在的東西；(3) 關掉 cache 後時序改變、交錯不同，有 lock 競爭的程式最終結果本來就可能不同，硬比會誤報；(4) padding 大小在編譯時決定，補到最大 line size 可避免為每種 line size 重編，代價只是小 line size 時浪費一點空間。
 - **替代方案：** (4) 每種 line size 各編一支 ELF（padding 剛好等於 line size，較精準，但 build 與實驗腳本變複雜）。
 
@@ -103,3 +103,105 @@
 - **決定：** 採 platform.md 原建議。(PF-2) 每核各自 exit，全部 exit 才結束；exit 後的 L1 仍回應 snoop；結束碼非 0 → headless 回報失敗；超過 `max_cycles` 視為 deadlock。(PF-5) hart *i* 的 stack 頂端 = DMEM 結尾 − *i* × `stack_size`，`sp` 由模擬器在 reset 時設定，stack 存取照常經 L1、計入統計。(PF-7) `rvcoh.h` 提供 `RVCOH_PAD`（64）與 `RVCOH_ALIGNED`；同一條 line 的變數包進 `struct`，要分開的各自對齊。另外：`.bss` 由 ELF loader 清零，`crt0` 不清。
 - **理由：** (PF-2) 任一核 exit 就全停，會截斷還在工作的核心，RQ4 的總 cycle 數也失真。(PF-5) `sp` 由模擬器設定，stack 大小只存在 config 一處，`crt0` 維持幾行、不必用 hartid 做乘法。(PF-7) 不依賴 linker 的擺放順序，情境現象穩定。(`.bss`) 所有 hart 同時執行 `crt0`，由 `crt0` 清零會互相覆蓋。
 - **替代方案：** (PF-2) 任一核 exit 就全停（簡單，但會截斷工作）。(PF-5) `crt0` 用 hartid 與 linker 符號自己算 `sp`（模擬器不必知道 `stack_size`，但與 reset 設 `sp` 的既定規格衝突）。(PF-7) 用自訂 section 由 `link.ld` 控制位置（較精確，但學生要多讀 linker script）。(`.bss`) 只讓 hart 0 清零、其他核等它清完（需要 barrier，`crt0` 變複雜）。
+
+## D019 — 2026-11-26 — Config 大小只接受二進位單位或 2 的冪寫法（config.md CFG-1）
+- **提出者：** wdfw
+- **決定：** YAML 的大小欄位不接受裸整數，只接受大小寫固定、無空白的 `KiB` / `MiB` 字串，或以 bytes 為結果的 `"2^x"` 字串（`x` 為非負十進位整數）。例如 `"16KiB"`、`"1MiB"`、`"2^4"`；拒絕 `"16B"`、`"16KB"`、`"16k"`、`16` 與其他算式。解析後仍套用欄位本身的範圍、2 的冪與容量驗證。
+- **理由：** `KiB` / `MiB` 明確表示 1024 進位，避免 `KB` / `MB` 的 1000 與 1024 歧義；`"2^x"` 讓 line size 等小型 2 的冪數值不必引入 `B` 單位，且能直接表達硬體容量的設計限制。
+- **替代方案：** 接受裸整數 bytes（簡短但看不出單位）；接受 `B` / `KB` / `MB`（寫法較多但容易混淆）；只接受 `KiB` / `MiB`（無法自然表達 16-byte line size）。
+
+## D020 — 2026-11-26 — Config 採 dataclass 預設值與情境逐欄覆寫（config.md CFG-2）
+- **提出者：** wdfw
+- **決定：** Config 預設值集中在 `config.py` 的 dataclass；情境 `config.yaml` 可只提供要修改的欄位，載入時依 section 逐欄覆蓋，未提供的欄位保留預設值。未知 section 或欄位一律報錯，合併後再驗證。實驗腳本使用 `dataclasses.replace()` 修改已載入的 config，不另做命令列覆寫語法。
+- **理由：** 情境檔只呈現該情境的重要差異，較適合教學，也避免多份完整 config 重複相同預設值；嚴格拒絕未知欄位可及早抓到拼字錯誤。
+- **替代方案：** 每份情境 config 寫完整欄位（內容明確但重複且容易不同步）；加入命令列覆寫（操作彈性較高，但增加解析與優先順序規則）。
+
+## D021 — 2026-11-26 — Emulator 核心數上限改為 256，取代 D014 第 1 項
+- **提出者：** wdfw
+- **否決提案：** ~~核心數限制為 1–8，UI 最多顯示 4 核。~~
+- **新提案／決定：** `system.num_cores` 允許 1–256。UI 仍最多顯示 4 核；5–256 核只支援 headless。RQ4 既有的 1/2/4/8 掃描範圍不因本決定自動擴大。
+- **理由：** Emulator 核心模型不應被目前的研究參數綁住；提高上限可支援更大規模的 headless coherence 實驗，同時不增加 UI 版面複雜度。
+- **影響：** 使用大量核心時，config 必須提供足夠的 DMEM 與 stack 空間；相關跨欄位驗證仍依 CFG-4 定案後實作。
+
+## D022 — 2026-11-26 — Hart 未對齊存取停止並報錯（isa.md ISA-1）
+- **提出者：** wdfw（確認採原建議 A）
+- **決定：** load / store 採自然對齊；位址不是存取寬度的倍數時停止並報錯，包含 Hart、PC、address，不做部分寫入或 register 寫回。檢查放在 Hart，Memory 保留原始 byte block 存取供 loader 使用。
+- **指令位址：** 目前無 C extension，依 RV32I 採 4-byte 對齊；已採用的 branch / jump 在更新 PC 與 link register 前檢查目標，未成立的 branch 不檢查目標。
+- **理由：** 維持直接、可預期的 memory 存取流程，不增加跨位址或跨 cache line 的拆分交易。
+- **未採用：** 支援未對齊存取並在跨 line 時拆分交易。
+
+## D023 — 2026-11-26 — Hart 分離 memory access 與 register write-back
+- **提出者：** wdfw（要求接續完成記憶體存取與寫回）
+- **決定：** `step()` 依序呼叫 `fetch()`、`decode()`、`execute()`、`memory_access()`、`write_back()`。execute 只計算結果與有效位址；memory access 處理 load / store；write-back 才更新 rd 與 PC。
+- **傳值方式：** 使用單條指令的 `ExecutionResult` 保存中間結果，store 的位址與資料在 execute 階段取得，避免 memory access 重新讀取 register。memory access 報錯就不進入 write-back。
+- **範圍：** 只分離功能，不引入 pipeline、cycle、cache 或 event queue。`write_back()` 是 register 寫回，不是 cache dirty line 的 write-back。
+- **理由：** 各階段的責任與狀態更新時機明確，方便逐階段測試與後續接入 System。
+
+## D024 — 2026-11-26 — ELF 解析、載入與 CLI 啟動分離
+- **提出者：** wdfw（要求 ELF loader 解析資訊與 binary，並串接 main）；以下為本次實作方式。
+- **決定：** `ELFLoader` 只解析靜態 ELF32，回傳含 entry point、PT_LOAD segments / binary 與 symbols 的 `ELFImage`；`load_into()` 驗證目的區域後載入並清零 BSS。main 建立 memory、載入一次，再 reset 各 Hart。
+- **位址：** 使用 segment 的 `p_vaddr` 作為絕對位址；code（PF_X）進 IMEM，其餘資料進 DMEM，不另加 base、不輸出中間 `.bin`，也不做 relocation。
+- **暫時 CLI：** `--config` 明確指定設定，未指定就用預設；`--steps N` 是每個 Hart 的指令步數，不是 cycle，預設 0 僅載入。ECALL 未實作前不提供假 exit，步數用完只回報暫停。
+- **理由：** 分離檔案格式、memory 初始化與指令執行，後續 System 可以重用 loader，不必依賴 CLI。
+- **未決：** CFG-4 的 stack 重疊檢查與 platform §4 狀態不一致，已提出確認，未在本次自行定案；CFG-3 / CFG-5 與 cycle / headless 行為維持待辦。
+
+## D025 — 2026-11-26 — ELF 載入前拒絕資料與 stack 重疊
+- **提出者：** wdfw（確認「載入時發現重疊就報錯」）。
+- **決定：** 採用 CFG-4 的 stack / ELF 空間檢查，解決 D024 記錄的未決事項；其餘 CFG-4 規則仍待決定。
+- **規則：** `stack_bytes = num_cores × stack_size` 不得超過 DMEM 容量；每個非空 DMEM segment 的結尾 `p_vaddr + p_memsz` 必須 ≤ `dmem.end_address − stack_bytes`，相等允許。使用完整記憶體範圍，計入 BSS、唯讀資料與位址空洞。
+- **時機與錯誤：** `load_into()` 在任何 memory 寫入前檢查，失敗報 `ValueError`；重疊錯誤包含資料結尾與 stack 邊界。main 傳入全部 Hart 的 stack 總量，通過後才載入並建立 Hart。
+- **範圍：** 僅檢查載入配置，不增加執行時 stack overflow 偵測，不改 line size 或 latency 規則。
+
+## D026 — 2026-11-26 — ECALL exit 接入 Hart 與 CLI
+- **提出者：** wdfw（要求接續實作 ECALL）；依既有 PF-1 / PF-2（D017 / D018）先支援 exit。
+- **決定：** decode 接受精確的 `0x00000073`；execute 檢查 a7=93，擷取 a0 完整 32-bit 值至 `ExecutionResult.exit_code`。memory access 不做事，write-back 才設定 `exited` 與 `exit_code`。PC 保留在 ECALL，之後不再 fetch；reset 可重新啟動。
+- **錯誤：** 其他 a7（含未實作的 write=64）報含 Hart / PC / a7 的 `ValueError`，不改狀態。不加入 CSR 或 trap handler；write 的輸出方式仍依 PF-6 決定。
+- **CLI：** 保留 D024 的顯式步數上限與預設 0 步；所有 Hart exit 即提前結束，否則上限到達只回報暫停。任一已退出 Hart 的 code 非 0，CLI 回傳 1；全部為 0 正常完成。這不是 cycle / deadlock 判定。
+- **影響：** D024 中 ECALL 未實作的暫時限制已解除；正常 exit 與步數暫停會分別顯示，原始結束碼不截成 host 的 8-bit process code。
+
+## D027 — 2026-11-26 — System 接管元件整合與執行
+- **提出者：** wdfw（要求 main 載入 config / ELF 後交給 System run，不再整合元件）。
+- **決定：** main 只負責 CLI、檔案讀取與結果顯示；`System(config, image)` 持有 memory 與 Harts，負責 ELF 載入、stack 檢查的呼叫與 Hart reset。System 不讀檔、不輸出文字。
+- **執行：** `System.step()` 依 ID 執行各 active Hart 的一條指令；`run(steps)` 有限輪執行、全部 exit 即停止，回傳本次完成輪數；重複呼叫接續現有狀態。`finished` / `failed` 提供結束與非零 exit code 判斷，取代 main 內的整合邏輯。
+- **範圍：** 延續現有功能模型，尚未加入 cycle / events / cache / bus；不把一輪當成一個 cycle，不變更待決時序規則。
+- **影響：** D024 中 main 建立 memory / Hart 的分工移交 System；ELFLoader 與 Hart 的內部責任不變。當前介面見 architecture.md。
+
+## D028 — 2026-11-27 — 每條指令獨立設定執行 cycles，暫用 1-cycle stub config
+- **提出者：** wdfw
+- **否決的原提案：** ~~所有指令（含 MUL / DIV）固定都是 1 cycle（ISA-5 原建議）。~~
+- **決定：** 每條指令各自有基本執行 cycle 設定；正式 config 格式尚未定義，目前暫以 stub config 將每條指令設為 1 cycle。不以 opcode 類別或 R / I / S / B / U / J 格式取代逐指令設定。
+- **理由：** 保留不同指令耗時的設定空間，同時以一致的暫定值推進後續時序設計，避免現在先定死 config 格式。
+- **範圍：** memory / bus 額外 stall 另計；不加入 pipeline，不改動 CB-1～CB-4 的待決規則。本次只更新文件，未實作 stub config 或 cycle 模型。
+
+## D029 — 2026-11-27 — 實作 System / Hart / 直接 DMEM 時序，暫不加入 cache / bus
+- **提出者：** wdfw（要求先不管 cache / bus，製作剩餘時間模型）；直接 DMEM 的完成與重疊語意為本次簡化實作假設。
+- **決定：** System 維護唯一全域 cycle，每次 step 加 1，先完成到期 DMEM request，再依 Hart ID 呼叫 `tick(cycle)`。`run(N)` 與 CLI `--steps N` 改以 cycles 計，取代 D027 的功能輪數；0 不執行、全部 exit 提前停止、可續跑。
+- **Hart：** 接入 D028 的逐指令 stub config，目前 38 條支援指令各為 1 cycle，正式 YAML 格式未定。每核同時一條指令，保存結果與剩餘 cycles，完成才寫回；IMEM fetch / decode 不額外計時。保留 `Hart.step()` 無時序功能測試路徑，禁止在 timed instruction 中途混用。
+- **Memory：** 基本指令耗時結束後送出 Load / Store，於送出 cycle + `dmem.latency` 完成並在同 cycle 寫回，下一 cycle 才啟動下一條指令。Read 在完成時取值，Store 在完成時生效；驗證在入列前進行，Hart reset 取消自己的未完成 request。
+- **暫用模型：** 多筆直接 DMEM 交易可重疊等待，同時到期按送出順序完成；不建模 port / bandwidth / 仲裁。DMEM 延遲由 Memory 單獨管理，不重複計時；不據此推論真實記憶體效能。
+- **範圍：** 不加入 cache、bus、通用 Event、checker 或 System reset / replay；CB-1～CB-4 仍待決定，日後 cache / bus 接入時另行調整交易語意。最小 ELF 預設由 18 條指令加上 4 × 20 DMEM cycles，共 98 cycles 正常 exit。
+
+## D030 — 2026-11-27 — Hart 用 generator 等待，保留外部可觀察狀態
+- **提出者：** wdfw（要求以 `yield` 簡化 Hart 控制流程，等待以 `while ...: yield` 表達，並保留狀態變數供外部查看）。
+- **決定：** 每條 timed instruction 使用一個 `_run_instruction(cycle)` generator；`tick()` 每次只恢復一次，以 while / yield 等待基本執行 cycles 與 DMEM 完成，最後寫回並回傳指令。等待基本 cycles 時以 `send(cycle)` 取得最新全域時間，不新增 Hart 時鐘。
+- **可觀察性：** 保留並同步更新 `pending_result`、`pending_request`、`remaining_cycles`、`stalled`；外部不依賴 generator frame。Reset 取消未完成交易、關閉並丟棄 generator；錯誤照常向外拋出並清除已失效的 generator。
+- **影響：** 改變 D029 的 Hart 內部控制方式，不改變 cycle 邊界、request 順序、完成回傳值或無時序 `step()`；1-cycle 指令當次完成，最小 ELF 仍為 98 cycles。不加入 cache / bus 或通用 scheduler。
+
+## D031 — 2026-11-27 — DMEM 時序等待也統一使用 yield
+- **提出者：** wdfw（要求時序等待都改用 yield）。
+- **決定：** 在 D030 的 Hart generator 之外，每筆直接 DMEM request 也建立 generator，以 `while cycle < ready_cycle: cycle = yield` 等待。Request 入列時停在第一次 yield，System 每 cycle 先推進 Memory 中每筆 request，再推進 Hart，無額外啟動／結束 cycle。
+- **狀態與取消：** 保留 request 的完成時間、資料、done / cancelled 供外部觀察；完成後清除 generator，取消後於下一個 Memory tick 關閉並移除，不執行讀寫。
+- **影響：** 所有目前已建模的時序等待都由 generator 暫停／恢復；IMEM / Decode 仍無額外延遲，不加入不必要的 yield。D029 的延遲、完成順序、資料可見性與 98-cycle 最小 ELF 結果不變；仍無 cache / bus。
+
+## D032 — 2026-11-27 — 加入暫時性 Bus，保留一次一筆＋round-robin 目標
+- **提出者：** wdfw（要求 Hart 經 Bus 存取 DMEM，先採可同時等待多筆的模型，原一次一筆＋round-robin 文件保留）。
+- **決定：** 目前資料路徑為 Hart → 共享 Bus → DMEM。Bus 立即轉送、不設 outstanding 上限、不仲裁、不增加延遲；同 cycle 到期依送出順序完成。IMEM fetch 仍不經 Bus。
+- **時序：** System 每 cycle 依序更新 DMEM、Bus、Harts。Bus 用 while / yield 等待共用的 MemoryRequest；公開來源 Hart 與 request 狀態，取消跟隨同一 request，不重複計算 DMEM 延遲。每個 Hart 仍一次只執行一條指令。
+- **範圍：** 這是 cache 接入前的暫時性方法；原「一次一筆＋round-robin」保留為後續目標，尚未實作，不推翻 D002，也不替 CB 待決規則定案。無 cache / snoop，最小 ELF 仍為 98 cycles。
+
+## D033 — 2026-11-27 — 實作 ECALL write，PF-6 採逐 Hart 逐行輸出
+- **提出者：** wdfw（要求完成輸出，並確認採文件建議，加 Hart 標籤、各核獨立緩衝至換行）。
+- **決定：** 支援 a7=64、fd=1，a1 / a2 為 DMEM buffer / byte 數；execute 驗證並保存 bytes 快照，write-back 發布資料、將長度寫回 a0、PC 前進 4。長度 0 不存取指標；非法 fd / 未知 syscall / 越界均報錯且不產生部分輸出。
+- **時序：** 目前無 cache，buffer 使用同步 debug read，不送 Bus 交易、不增加 memory stall，只計 ECALL 基本 cycles；普通 load / store 與 runtime 的 stack 存取仍照既有時序。PF-8 的 cache-aware 路徑仍待決定。
+- **輸出：** 共享 Console 保存 raw bytes，按 Hart 緩衝至換行並保留行完成順序；exit 發布尾段，暫停保留半行、reset 丟棄本核半行。CLI 在 run 返回／錯誤後 drain 完成行，以 UTF-8（無效編碼替換）加 `[hart N]` 顯示；核心不做 host I/O。UI 可使用同介面，UI 實作仍待 M2。
+- **範圍：** 不加入 OS / trap / CSR / 標準 printf，不擴充 M 指令或 print_int；新增 hello_harts ELF 驗證 print_str / putchar / sys_write、回傳值與雙核輸出。

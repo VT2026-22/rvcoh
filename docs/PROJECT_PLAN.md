@@ -12,7 +12,7 @@
 | 謝旻晏 | BunanSia | （待填） | （待填） | 2026-11-24 |
 | 楊凱鈞 | jackson8994 | JacksonYang | （待填） | 2026-11-24 |
 | 張毓倫 | chullukechul | （待填） | （待填） | 2026-11-24 |
-| 吳宗喬 | wdfw | （待填） | （待填） | 2026-11-24 |
+| 吳宗喬 | wdfw | wdfw | RISC-V Emulator | 2026-11-24 |
 
 新成員加入時在此加一列。DECISIONS 的「提出者」與追蹤表可能出現 git 名稱，以本表對照。各工作項目的負責人與協作者記在 §6.1 進度追蹤表。
 
@@ -30,7 +30,7 @@
 
 | | CHIP-8 | rvcoh |
 |---|---|---|
-| 核心數 | 1 | 1–8（可設定；UI 最多顯示 4 核，5–8 核只用於 headless 實驗） |
+| 核心數 | 1 | ~~1–8~~ 1–256（可設定；UI 最多顯示 4 核，5–256 核只用於 headless 實驗；D021） |
 | 指令 | 35 條自訂指令 | RV32IMA（59 條真實 RISC-V 指令，清單見 `isa.md`） |
 | 記憶體 | 一塊 4 KiB | IMEM + DMEM（大小可設定）+ 每核 L1 D-cache（大小可設定） |
 | 程式來源 | ROM 檔 | C 程式 → GCC → ELF |
@@ -96,7 +96,7 @@
                  └──────┬─────────────┬─────────────┬───┘
                   fetch │       fetch │       fetch │      （不經 cache、不上 bus）
                  ┌──────┴───┐  ┌──────┴───┐   ┌─────┴────┐
-                 │  Hart 0  │  │  Hart 1  │ … │  Hart N  │   in-order，一 cycle 一條指令
+                 │  Hart 0  │  │  Hart 1  │ … │  Hart N  │   in-order，每指令各自設定 cycles
                  └────┬─────┘  └────┬─────┘   └────┬─────┘
            load/store │             │              │
                  ┌────┴─────┐  ┌────┴─────┐   ┌────┴─────┐
@@ -112,6 +112,10 @@
 ```
 
 ### 2.1 一個 cycle 發生什麼（`System.step()`）
+> 以下是含 cache / bus 的目標時序；目前 System 已實作 Hart → Bus → DMEM cycle 模型，Bus 暫時直接轉送、允許多筆重疊等待，尚無 cache / Event。「一次一筆＋round-robin」保留為後續目標，實作介面見 [architecture.md](architecture.md)（D032）。
+
+指令基本執行時間依 ISA-5 / D028 各自設定；正式 config 格式待定，暫以 stub config 將每條指令設為 1 cycle。Hart 已支援基本耗時倒數與完成寫回，以下 cache / bus 流程先描述 1-cycle stub 情況；與未來交易的整合仍依 CB 待決規則處理。
+
 1. 匯流排若有進行中的交易，倒數延遲；完成時把資料交給請求的 cache，核心解除 stall。
 2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
    - hit：當場完成（必要時改狀態，例如 MESI 的 E→M 不上 bus）。
@@ -158,18 +162,18 @@ def on_evict(self, state):            # my line is chosen as the LRU victim
 ### 2.4 Config（YAML）
 ```yaml
 system:
-  num_cores: 2            # 1–8；UI 最多顯示 4 核，5–8 核只用於 headless 實驗
+  num_cores: 2            # 1–256；UI 最多顯示 4 核，5–256 核只用於 headless 實驗
   protocol: MESI          # MSI | MESI | MOESI
   check_invariants: true
 imem:
-  size: 16KiB
+  size: "16KiB"
 dmem:                     # = main memory
-  size: 64KiB
+  size: "64KiB"
   latency: 20             # cycles for a memory read/write-back
-  stack_size: 1KiB        # per core
+  stack_size: "1KiB"      # per core
 l1d:
-  size: 1KiB              # per core
-  line_size: 16           # bytes
+  size: "1KiB"            # per core
+  line_size: "2^4"        # 16 bytes
   assoc: 2                # 1 = direct-mapped
   c2c_latency: 5          # cache-to-cache transfer
 ```
@@ -186,7 +190,7 @@ l1d:
   - `rvcoh.h`：`hart_exit()`、`putchar()`（ecall）、`spin_lock()`/`spin_unlock()`、`barrier()`（用 `__atomic` builtin，編成 LR/SC/AMO）
   - `mini_lib.c`：`memset`、`memcpy`、`memmove`、`memcmp`（GCC 可能自動呼叫）、`print_str`、`print_int`
 - 所有核心跑同一個 ELF，`main(int hartid, int num_cores)` 依 hartid 分工。共享變數宣告為 `volatile`，避免被最佳化掉。
-- **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就用 `python tools/build_programs.py` 重編。
+- **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就依該測資的 `GUIDE.md` 重編。
 - 支援的指令清單與規格中「由實作決定」的部分（未對齊存取、LR/SC reservation、AMO）見 [isa.md](isa.md)。
 
 ### 2.6 統計與 miss 分類
@@ -252,6 +256,8 @@ FP/
 │   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
 │   ├── bus.py                   # 請求佇列、round-robin、廣播 snoop
+│   ├── console.py               # ECALL write 的逐 Hart 緩衝與完成行
+│   ├── alu.py                   # RV32 整數與 M 乘除法純運算
 │   ├── protocols/
 │   │   ├── msi.py
 │   │   ├── mesi.py
@@ -288,9 +294,6 @@ FP/
 │       └── plot.py              # CSV → results/rq1/*.png
 │
 ├── results/                     # 實驗產出（gitignore）：rqN/*.csv、rqN/*.png
-│
-├── tools/
-│   └── build_programs.py        # 呼叫 riscv-none-elf-gcc 編譯所有程式
 │
 └── tests/
     ├── unit/                    # test_decoder.py, test_cache.py, test_msi.py …
@@ -342,7 +345,7 @@ FP/
 
 | 里程碑 | 內容 | 完成條件 | 狀態 | 預計完成 | 實際完成 |
 |---|---|---|---|---|---|
-| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、`build_programs.py`；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 未開始 | — | — |
+| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、測資編譯指令；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 未開始 | — | — |
 | **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 未開始 | — | — |
 | **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 未開始 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 未開始 | — | — |
@@ -367,18 +370,18 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 |---|---|---|---|---|---|---|---|---|
 | M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 完成 | 楊凱鈞 | | 2026-11-24 | 2026-11-24 | #2 | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015）；Python ≥ 3.10（D016）；`test_layering.py` 自動檢查 `rvcoh/` 不 import UI/繪圖套件 |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
-| M0.3 | `tools/build_programs.py` + 最小 C 程式、objdump 確認位址 | 未開始 | | | | | | |
+| M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 審查中 | 吳宗喬 | — | | | #5 | 2026-11-27 送審，合併日待填；two_harts / hello_harts / rv32im 的 C → .s → ELF 與 GUIDE 已完成，原 simple_memory 已移除 |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
-| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 未開始 | | | | | | 平行開發前必須先完成；只寫骨架，細節留給下列文件 |
+| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄；Event 欄位與後續 cache / 仲裁架構待補 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
-| M1.1 | `config.py`：YAML → dataclass + 驗證 | 未開始 | | | | | | |
-| M1.2 | `elf_loader.py` | 未開始 | | | | | | |
-| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 未開始 | | | | | | |
-| M1.4 | `decoder.py`（含 `disassemble()`） | 未開始 | | | | | | |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 未開始 | | | | | | |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 未開始 | | | | | | |
+| M1.1 | `config.py`：YAML → dataclass + 驗證 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；實作已完成，依任務要求不新增 config 單元測試 |
+| M1.2 | `elf_loader.py` | 審查中 | 吳宗喬 | — | | | #5 | 2026-11-27 送審，合併日待填；ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試已完成 |
+| M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；共用讀寫、DMEM request 的 yield 等待／公開狀態／取消（D031）已完成，延遲與資料可見性測試通過 |
+| M1.4 | `decoder.py`（含 `disassemble()`） | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：48 條非 atomic 指令解碼與反組譯已完成（含 M / FENCE / EBREAK）；A 解碼不在本次範圍 |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：47 條執行、ALU、ECALL exit / write 與 print_int ELF 測試已完成；EBREAK 執行待 ISA-6，A 不在本次範圍 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：System cycle、CLI --steps、isa_tests/rv32im 已完成；正式 headless 與其餘逐指令 ELF 待補 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
@@ -388,7 +391,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-7） | 未開始 | | | | | | 骨架已建立；M3.2 前出初版，M7 前定稿 |
-| M4.1 | `bus.py` + `system.py` 多核 | 未開始 | | | | | | |
+| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：暫時性 Bus 允許多筆重疊、依送出順序完成、不加延遲；一次一筆＋round-robin / snoop 留待後續（D032） |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 未開始 | | | | | | |
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |

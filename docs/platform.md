@@ -26,10 +26,13 @@
 - 未列出的 `a7` → 模擬器停止並報錯（hart、PC、`a7`）。
 - 量 lock 延遲用的標記呼叫（`mark_begin` / `mark_end`）的編號見 §7 PF-1b。
 - C 程式不直接寫 `ecall`，改用 `rvcoh.h` 的 `sys_write()`、`putchar()`、`hart_exit()`。
+- **目前實作：** ECALL 支援 `exit`（93）與 `write`（64），不加入 CSR / trap handler。Write 僅接受 fd 1，依 a1 / a2 讀取完整 buffer（允許未對齊與內含 NUL），write-back 才發布 bytes、將長度寫回 a0，PC 前進 4；不會 exit。長度 0 不讀取指標並回傳 0。錯誤 fd 或未知 syscall 報 `ValueError`，越界報 `IndexError`，均含 Hart / PC；錯誤不輸出、不寫回。
+- **Write 時序（D033）：** execute 取得 DMEM bytes 快照，不送 Bus request、不加 memory stall；僅等待 ECALL 基本 cycles，完成才發布。Reset 取消尚未提交的輸出。這是目前無 cache 的 debug read 路徑；未來 cache-aware 讀取仍依 PF-8 定案。
 
 ## 3. 程式結束——PF-2 定案（D018）
 - 每核各自 `exit`；**全部 hart 都 exit 後模擬才結束**。
 - 已 exit 的 hart 不再 fetch/執行，但它的 L1 仍照常回應 snoop。
+- 目前功能模型在 execute 擷取 a0 的完整 32-bit 值，於 write-back 更新 `exited` / `exit_code`；PC 留在 ECALL 方便觀察，不執行其後指令。reset 清除 exit 狀態（D026）。
 - `main` 的回傳值由 `crt0` 當作結束碼呼叫 `exit`；程式中途也可呼叫 `hart_exit(code)`。
 - 任一核結束碼非 0 → headless 模式回報失敗（測試與實驗腳本用來判斷 workload 自我檢查是否通過）。
 - 「總 cycle 數」= 最後一核 exit 時的 cycle（metrics.md `cycles`）。
@@ -39,7 +42,7 @@
 - hart 0 的 stack 在 DMEM 最頂端；hart *i* 的 stack 頂端 = `0x8000_0000 + dmem.size − i × dmem.stack_size`，向下長 `stack_size` bytes。
 - `sp` 由模擬器在 reset 時設定；`crt0` 與 `link.ld` 都不處理 stack，因此 stack 大小只出現在 config 裡。
 - stack 存取照常經過 L1、照常計入統計（與真實硬體相同）。stack 是私有且對齊 line 的（`stack_size` 為 line size 倍數），不會產生 coherence 流量，但會造成 cold / capacity miss，影響 RQ5——在 RQ5 README 註明。是否另外統計 stack 區的存取見 metrics.md MET-7。
-- 模擬器不偵測 stack overflow；載入時檢查 `num_cores × stack_size` + 資料段 ≤ `dmem.size`（config.md）。
+- 模擬器不偵測執行中的 stack overflow；載入前確認所有 stack 放得進 DMEM，且各資料 segment 的結尾（含 BSS 與位址空洞）不超過最低 stack 位址，相等允許。空間不足或重疊報 `ValueError`，不寫入任何 segment（config.md CFG-4、D025）。
 
 ## 5. 資料擺放——PF-7 定案（D018）
 `rvcoh.h` 提供：
@@ -68,7 +71,38 @@ volatile int y RVCOH_ALIGNED;
 | `mini_lib.c` | `memset` `memcpy` `memmove` `memcmp`（GCC 可能自行呼叫，freestanding 也必須提供）、`strlen`、`print_str`、`print_int`。一律逐 byte 迴圈，反組譯好讀。 |
 
 - **`.bss` 由 ELF loader 清零**：program header 中 `p_memsz > p_filesz` 的部分填 0。`crt0` 不清 `.bss`，因為所有 hart 同時執行 `crt0`，各核一起清會互相覆蓋已開始使用的變數。
-- 編譯時要一起連結 `crt0.S`、`mini_lib.c` 與程式本身（`tools/build_programs.py`，M0.3）。
+- 編譯時要一起連結 `crt0.S`、`mini_lib.c` 與程式本身；指令見各測資的 `GUIDE.md`（M0.3）。
+
+### 6.1 ELF loader 與目前 CLI
+
+`rvcoh/elf_loader.py` 以 Python `struct` 解析靜態 ELF32 little-endian RISC-V executable（`ET_EXEC`、ILP32、`e_flags = 0`）。
+格式依據：[ELF header](https://gabi.xinuos.com/elf/02-eheader.html)、[program header / PT_LOAD](https://gabi.xinuos.com/elf/07-pheader.html)、[symbol table](https://gabi.xinuos.com/elf/05-symtab.html) 與 [RISC-V psABI](https://riscv-non-isa.github.io/riscv-elf-psabi-doc/)。
+
+- `ELFLoader.from_file(path).parse()` 回傳 `ELFImage`：`entry_point`、`segments`、`symbols`。也可用 `ELFLoader(data)` 直接解析 bytes。
+- `ELFSegment` 保存 `address`（`p_vaddr`）、`memory_size`（`p_memsz`）、`flags`、`data`（`p_filesz` 個原始 binary bytes）。不另外輸出 `.bin`，也不把 ELF header 當成指令載入。
+- `image.load_into(imem, dmem, stack_bytes=...)` 先確認所有 segment 的容量、目的區域與 stack 空間，再寫入。`stack_bytes` 是所有 Hart 預留的總容量，必須明確傳入；無 stack 的純載入測試可傳 0。帶 `PF_X` 的 code 載入 IMEM；其餘資料（含唯讀 `.rodata`）載入 DMEM。使用 ELF 給定的絕對 `p_vaddr`，不加 memory base；`p_paddr` 不參與載入。
+- 每個 segment 尾端 `p_memsz - p_filesz` bytes 清零，包括純 `.bss` segment；不清除 segment 以外的 memory。
+- 支援可省略的靜態 symbol table，提供已定義名稱到位址的對照（例如 `_start`、`main`、`result`）。沒有 section / symbol table 的 stripped ELF 仍可載入；載入不依賴 section 名稱。
+- 截斷檔案、錯誤格式、重疊 segment、不合法大小／alignment、entry 不在可執行資料或未 4-byte 對齊、容量不足等以 `ValueError` 報錯。尚不支援 ELF64、big-endian、relocatable / dynamic ELF、TLS、RVC / 浮點 ABI、extended section numbering、可寫入的 code。
+- Loader 不預先 decode 整份 binary；是否支援指令由 Hart 執行時檢查。符號僅供觀察，不做 relocation。
+- main 讀取 Config 與 ELFImage，再交給 `System(config, image)` 建立共享 IMEM / DMEM；System 傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025、D027）。
+- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 依序更新 DMEM、Bus，再依 ID 推進各 Hart，全部 exit 時提前停止（D029、D032）。指令使用逐條 1-cycle stub，DMEM 使用 `dmem.latency`；Bus 為不加延遲、不仲裁的暫時性實作，尚無 cache。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
+- cycle 上限用完但仍有 Hart 未 exit，只回報暫停，不宣稱程式結束；輸出包含目前 `Cycle`。全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。任一已結束 Hart 的 code 非 0，或執行錯誤，CLI 回傳 1；尚未實作 CFG-3 的 deadlock 判定。
+
+```powershell
+python -m rvcoh run programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml --steps 4096
+```
+
+目前 two_harts 產物於預設延遲下在 742 cycles 正常 exit，兩核 PC = `0x0000000c`、exit_code = 0；分別印出自己的 Hart ID，整合測試確認 `results = [12, 16]`。Cycle 上限不足時可暫停並續跑。
+測試見 `tests/unit/test_elf_loader.py`、`tests/unit/test_cli.py`、`tests/integration/test_elf_program.py`。
+
+僅查看組合語言，不載入 memory 或執行 Hart：
+
+```powershell
+python -m rvcoh disasm programs/scenarios/two_harts/main.elf
+```
+
+CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine word 與組合語言；不需要 config。格式與不支援編碼的顯示方式見 [isa.md §1.1](isa.md#11-decoder-目前實作範圍)。
 
 ## 7. 待決定
 
@@ -95,9 +129,12 @@ volatile int y RVCOH_ALIGNED;
 - **建議：** sense-reversing centralized barrier：一個計數器（`amoadd.w`）+ 一個全域 sense 旗標，各核在本地 sense 上自旋。計數器與旗標各自放在獨立的 64-byte 區塊，避免 barrier 本身造成 false sharing。
 - **狀態：** 待決定
 
-### PF-6 輸出位置
-- **建議：** headless 模式印到 stdout，每行加 `[hart N]` 前綴（各 hart 各自緩衝到換行才印，避免多核輸出交錯成一團）；UI 在畫面底部留一條輸出列。需在 M2 前決定，影響 UI 版面。
-- **狀態：** 待決定
+### PF-6 輸出位置（已定案，D033）
+- **決定：** 採逐 Hart 緩衝至換行，CLI stdout 每行加 `[hart N]` 前綴；各行依完成順序顯示，exit 時發布尚未換行的尾段。
+- **介面：** System 持有共享 `Console`，Hart 在 write-back 發布資料；Console 不做 host I/O，`drain_lines()` 取出 `(hart_id, bytes)` 並清除已完成行，供 CLI / 未來 UI 使用。CLI 於本次 run 結束、暫停或錯誤後顯示已完成行。
+- **續跑／reset：** 暫停不 flush 半行，續跑接續內容；Hart reset 丟棄本核未換行尾段，不刪除已完成行或其他 Hart 資料。已提交輸出不因後續執行錯誤回滾。
+- **文字顯示：** 核心保留原始 bytes，CLI 以 UTF-8 解碼，無效編碼以替代字元顯示。跨 write 的 UTF-8 bytes 在組成完整行後才解碼。
+- **範例：** `programs/scenarios/hello_harts/` 驗證 print_str / putchar / sys_write 與雙核輸出；`programs/isa_tests/rv32im/` 已驗證 M 與 print_int（含 INT_MIN / INT_MAX / 0 / 負數）。標準 printf 尚未提供；UI 底部輸出列留待 M2。
 
 ### PF-8 `write` 的 buffer 怎麼讀
 - **問題：** `write` 的 buffer 在 DMEM，最新的值很可能還在某個 L1 的 dirty line 裡（例如 `putchar` 的字元就放在 stack 上）。模擬器若直接讀 DMEM，會印出舊值。
