@@ -1,0 +1,100 @@
+# rvcoh：RISC-V 多核心 L1 Cache Coherence 教學模擬器
+
+多顆 RV32IMA 核心跑 C 程式（GCC → ELF），每核一個 private L1 D-cache，透過 snooping bus 維持 coherence（MSI / MESI / MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。同一個模擬器也以無畫面模式做研究實驗（RQ1–RQ5）。
+
+- 整體規劃：[docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
+- 目前進度：[docs/STATUS.md](docs/STATUS.md)
+- 協作規則（分支、PR、追蹤表）：[CLAUDE.md](CLAUDE.md)「Git 與協作規則」
+
+---
+
+## 1. 需要安裝什麼
+
+| 工具 | 版本 | 用途 |
+|---|---|---|
+| Python | ≥ 3.10（D016） | 模擬器、測試、實驗 |
+| Git | 任一近期版本 | 版本控制 |
+| xPack GNU RISC-V Embedded GCC（`riscv-none-elf-gcc`） | 專案以 15.2.0-1 驗證過 | 把 `programs/` 的 C 程式編成 ELF（D007） |
+
+只跑模擬器與測試的話**不需要** GCC：編好的 `.elf` 已經 commit 在 repo 裡。要修改或新增 `programs/` 的 C 程式時才需要。
+
+以下指令以 Windows PowerShell 為準，在專案根目錄執行。
+
+## 2. Python 環境
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+```
+
+- 做研究實驗（`experiments/`）要畫圖時，改裝 `python -m pip install -e ".[dev,exp]"`（多裝 matplotlib）。
+- `Activate.ps1` 被擋（「因為這個系統上已停用指令碼執行」）時，先執行一次
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`，再重新啟用。
+- 之後每開一個新終端機，都要先 `.venv\Scripts\Activate.ps1`。
+
+**確認：**
+```powershell
+python -m pytest -q
+ruff check . ; ruff format --check .
+```
+測試全部通過、ruff 沒有錯誤即可。
+
+## 3. 安裝 xPack RISC-V GCC
+
+1. 到 [xpack-dev-tools/riscv-none-elf-gcc-xpack 的 Releases](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases) 下載 `xpack-riscv-none-elf-gcc-<版本>-win32-x64.zip`。專案以 **15.2.0-1** 驗證過，建議用同一版。
+2. 解壓縮到不含空白與中文的路徑，例如：
+   ```
+   C:\xpack\xpack-riscv-none-elf-gcc-15.2.0-1\
+   ```
+3. 把裡面的 `bin` 加進使用者的 PATH：
+   ```powershell
+   $bin = "C:\xpack\xpack-riscv-none-elf-gcc-15.2.0-1\bin"
+   [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$bin", "User")
+   ```
+   也可以從「設定 → 系統 → 系統資訊 → 進階系統設定 → 環境變數」手動加入。
+4. **關掉所有終端機（含 VS Code）再重開**，PATH 才會生效。
+5. 確認：
+   ```powershell
+   riscv-none-elf-gcc --version
+   ```
+   第一行應包含 `xPack GNU RISC-V Embedded GCC` 與版本號 `15.2.0`。
+
+macOS / Linux：同一個 Releases 頁面有 `darwin-*` / `linux-*` 的壓縮檔，解壓後把 `bin` 加進 PATH 即可。
+
+> 注意：其他發行版的 RISC-V GCC（例如 WSL 的 `riscv64-unknown-elf-gcc`）指令名稱與預設 multilib 都不同，產出的 ELF 也可能不一樣。專案統一用 xPack 的 `riscv-none-elf-gcc`。
+
+### 試編一支程式
+編譯參數見 PLAN §2.5。下面把 `two_harts` 編到**暫存路徑**，不要蓋掉 repo 裡的 `.elf`——整合測試檢查了這些 ELF 的 cycle 數，換編譯器重編可能讓測試失敗：
+
+```powershell
+riscv-none-elf-gcc -march=rv32ima -mabi=ilp32 -O1 -ffreestanding -nostdlib `
+  -msmall-data-limit=0 -mno-relax -I programs/runtime -T programs/runtime/link.ld `
+  programs/runtime/crt0.S programs/runtime/mini_lib.c programs/scenarios/two_harts/main.c `
+  -o $env:TEMP/two_harts.elf
+python -m rvcoh run $env:TEMP/two_harts.elf --config programs/scenarios/two_harts/config.yaml --steps 4096
+```
+最後一行應印出 `[hart 0] My Hart ID: 0`、`[hart 1] My Hart ID: 1` 與 `Program exited: all Harts finished.`。
+
+之後會由 `tools/build_programs.py`（M0.3）統一編譯所有程式；完成前先用上面的指令。
+
+### 裝好之後
+在 [PROJECT_PLAN.md](docs/PROJECT_PLAN.md) §6.1 追蹤表 M0.4 的「備註」登記你的名字與 `riscv-none-elf-gcc --version` 的版本，讓大家知道誰的環境可以重編 ELF。
+
+## 4. 執行模擬器
+
+```powershell
+python -m rvcoh run <檔案.elf> --config <config.yaml> --steps <cycle 上限>
+python -m rvcoh disasm <檔案.elf>
+```
+
+範例程式與說明在 `programs/scenarios/<情境>/` 與 `programs/isa_tests/`，每個資料夾的 `GUIDE.md` 有執行指令與預期輸出。pygame 畫面尚未完成（M2）。
+
+## 5. 常見問題
+
+| 狀況 | 解法 |
+|---|---|
+| `riscv-none-elf-gcc` 找不到 | PATH 沒加對，或加完沒有重開終端機；用 `$env:Path -split ";"` 檢查 |
+| `Activate.ps1` 無法執行 | 見 §2 的 `Set-ExecutionPolicy` |
+| `python -m rvcoh` 說找不到模組 | 沒有啟用 `.venv`，或沒有在專案根目錄執行 `pip install -e` |
+| 換了 GCC 版本後測試的 cycle 數對不上 | 不同 GCC 產出的指令不同；不要 commit 自己重編的 `.elf`，除非該 PR 本來就要更新 ELF 與期望值 |
