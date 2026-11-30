@@ -230,3 +230,9 @@
 - **決定：** 佇列每個 hart 一格，只記 `(hart, address, op)`；被選中時才用 line 當下的狀態呼叫 `on_cpu` 決定交易種類並挑 victim。被選中時若 `on_cpu` 回傳 hit 即報錯（不設取消路徑）。仲裁從上次被選中的 hart + 1 開始依編號找，初始為 hart 0。統計分兩層：cache 層依第一次存取判定，匯流排層依實際送出的交易。規格見 cache_and_bus.md §3.5。
 - **理由：** 從結構上消除「過期請求」：`BusUpgr` 在等待中被 invalidate 時自然變成 `BusRdX`，兩核同時 miss 同一條 line 也不需特別處理。排隊中的 line 只會被 snoop 降級、不會升級，「已有權限」不可能發生，改成報錯可抓出 protocol bug。§3.1 的順序保證先被選中者先完成存取，不會 livelock。明確的 round-robin 起點讓不同人的實作結果一致（確定性）。
 - **替代方案：** 請求在被 invalidate 時移出佇列、hart 下一 cycle 重新執行（多一條重試路徑，且需在 snoop 時檢查佇列）；排隊時就決定交易種類（會送出過期的 `BusUpgr`）；被升級的請求在 cache 層改記為 miss（違反 §3.3「只在第一次存取時判定」）。
+
+## D038 — 2026-11-30 — 只有 dirty 的 M、O 供應資料；匯流排當場檢查 snoop 回應（CB-6）
+- **提出者：** 楊凱鈞
+- **決定：** 只有 M、O 可以在 `on_snoop` 回傳 `supply_data = true`；E、S 不供應，資料來自 DMEM。fill 的資料取自供應者 line 當下的內容；`write_back = true` 時同 cycle 寫回 DMEM。匯流排在被選中時檢查 snoop 回應，「超過一個供應者」、「對 `BusUpgr` 供應」、「`write_back` 但未供應」立即報錯。規格見 cache_and_bus.md §3.6。取代 cache_and_bus.md 原建議的「M / O / E 供應」。
+- **理由：** RQ2 要把 MSI → MESI → MOESI 的差異各自歸因到一個狀態：E 的效果只剩「不上匯流排就變 M」，O 的效果是「供應資料、免寫回」；E 也供應會讓 MESI 的優勢混入供應政策。只有 dirty line 供應也是課本最常見的講法。匯流排收齊回應時就能判斷，當場報錯比等第 4 步 checker 直接，也能指出是哪一筆交易。
+- **替代方案：** M / O / E 供應（Illinois 式，c2c 較多，但混淆 RQ2 的歸因；可作為 M8 選做變體）；交給 checker 在第 4 步檢查（較晚發現，錯誤訊息較難對到交易）。

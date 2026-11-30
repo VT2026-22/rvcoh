@@ -90,7 +90,7 @@ c31 hart 0 開始下一條指令
 |---|---|---|
 | L1 hit | 0 | 含在該指令的基本執行 cycles 內（ISA-5） |
 | `BusRd` / `BusRdX`，沒有 cache 供應資料 | `dmem.latency` | |
-| `BusRd` / `BusRdX`，有 cache 供應資料 | `bus.c2c_latency` | 誰供應由 `on_snoop` 的 `supply_data` 決定（CB-6）。供應時若同時寫回 DMEM（例：MSI / MESI 的 M 收到 `BusRd`），不額外計時 |
+| `BusRd` / `BusRdX`，有 cache 供應資料 | `bus.c2c_latency` | 誰供應由 `on_snoop` 的 `supply_data` 決定（§3.6，只有 M、O 會供應）。供應時若同時寫回 DMEM（例：MSI / MESI 的 M 收到 `BusRd`），不額外計時 |
 | `BusUpgr`（只廣播位址，不帶資料） | `bus.upgrade_latency` | 預設 1 |
 | `WriteBack`（evict） | `dmem.latency` | 與同一次 miss 的 fill **在同一次選中內**依序進行（見下） |
 | snoop 時 flush | 0 | 算在供應資料的 `bus.c2c_latency` 裡 |
@@ -135,12 +135,19 @@ c30 ① hart 0 的交易完成
 
 **UI：** 佇列顯示請求的 op 與位址（例：`write 0x8000_0010`），交易種類在被選中時才出現（M4.4）。
 
-## 4. 待決定
+### 3.6 誰供應資料（CB-6，D038）
+**通則：只有 dirty 的 M、O 供應資料；E、S 不供應。** 沒有 cache 供應時，資料來自 DMEM。各 protocol 每個狀態對每種交易的 `on_snoop` 回傳值寫在 `protocols/<p>.md`，但都必須遵守這條通則。
 
-### CB-6 誰供應資料
-- **問題：** 多個 cache 都有該 line 時（例：MOESI 的 O + 數個 S），誰回答？
-- **建議：** 由各 protocol 的 `on_snoop` 回傳 `supply_data` 決定：只有 M / O / E 會回 true，S 不供應（資料來自 DMEM）。依 invariant 最多一個 cache 回 true；若出現兩個 → checker 報錯。各 protocol 的具體規則寫在 `protocols/<p>.md`。
-- **狀態：** 待決定
+- **為什麼 E 不供應：** 讓 RQ2 每多一個狀態只帶來一個效果——MSI → MESI 是「E 不上匯流排就能變 M，省下 `BusUpgr`」（S4）；MESI → MOESI 是「O 供應資料、免寫回 DMEM」（S5）。若 E 也供應，MESI 比 MSI 快的原因會混入「供應政策」這個實作選擇。c2c 因此只發生在「DMEM 是舊的、非得由 cache 供應」的情況。讓 E（或 S）供應的 Illinois 式變體屬額外優化，不在主線。
+- **資料內容：** 有人供應時，fill 的資料取自**供應者 line 當下的內容**（DMEM 此時可能是舊的），延遲用 `bus.c2c_latency`（§3.4），計一次 `c2c_transfers`。
+- **`write_back`：** 供應者回傳 `write_back = true` 時（例：MSI / MESI 的 M 收到 `BusRd`），在被選中的同一個 cycle 把該 line 寫回 DMEM，不額外計時（§3.4）。
+
+**匯流排當場檢查 snoop 回應：** 第 3 步收齊所有 `on_snoop` 回應後，下列情況**立即報錯**（protocol 的 bug），錯誤訊息指出交易種類、位址、請求方與各 cache 的回應：
+1. 超過一個 cache 回傳 `supply_data = true`。
+2. 對 `BusUpgr` 回傳 `supply_data = true`（`BusUpgr` 不帶資料，請求方本來就有資料）。
+3. `write_back = true` 但 `supply_data = false`（只有 dirty line 需要寫回，而 dirty line 被 snoop 時一定要供應）。
+
+## 4. 待決定
 
 ### CB-7 Miss 處理完整流程（write-allocate）
 建議規格（被選中時執行）：
