@@ -175,7 +175,9 @@ l1d:
   size: "1KiB"            # per core
   line_size: "2^4"        # 16 bytes
   assoc: 2                # 1 = direct-mapped
+bus:
   c2c_latency: 5          # cache-to-cache transfer
+  upgrade_latency: 1      # BusUpgr (address only, no data)
 ```
 載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。完整欄位表、單位、預設值、合併規則見 [config.md](config.md)。
 
@@ -375,7 +377,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | — | | | #5 | 2026-11-27 部分送審：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄；Event 欄位與後續 cache / 仲裁架構待補 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
-| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
+| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 的 `bus` section 已隨 CB-4 定案（D036） |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；實作已完成，依任務要求不新增 config 單元測試 |
 | M1.2 | `elf_loader.py` | 審查中 | 吳宗喬 | — | | | #5 | 2026-11-27 送審，合併日待填；ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試已完成 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 審查中 | 吳宗喬 | — | 2026-11-26 | | #5 | 2026-11-27 送審，合併日待填；共用讀寫、DMEM request 的 yield 等待／公開狀態／取消（D031）已完成，延遲與資料可見性測試通過 |

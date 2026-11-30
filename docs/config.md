@@ -21,7 +21,8 @@
 | `l1d.size` | bytes | 1KiB | 2 的冪；≥ `line_size × assoc` | 每核 |
 | `l1d.line_size` | bytes | 16 | 2 的冪；見 CFG-4 | |
 | `l1d.assoc` | 整數 | 2 | 2 的冪 | 1 = direct-mapped |
-| `l1d.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸 |
+| `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，`config.py` 待改名（D036） |
+| `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4）；`config.py` 待新增（D036） |
 
 ### 指令 cycle 設定（格式待定）
 - 依 ISA-5 / D028，每條指令有各自的基本執行 cycle 設定；目前暫定的 stub config 對每條指令都提供 1 cycle。
@@ -45,11 +46,13 @@
 - **狀態：** 定案（D020）
 
 ### CFG-3 需要新增的欄位
-- **建議新增：**
+- **已定案（D036）：** 新增 `bus` section，放匯流排傳輸的延遲：
+  - `bus.c2c_latency`：由 `l1d.c2c_latency` 移過來，它描述的是匯流排傳輸，不是 cache 本身。
+  - `bus.upgrade_latency`（預設 1）：`BusUpgr` 的延遲（cache_and_bus.md §3.4）。
+  - `dmem.latency` 留在 `dmem`。`config.py` 的改名與新增另開 PR 實作（或併入 M4.1）。
+- **其餘建議待決定：**
   - `system.max_cycles`（預設例如 1,000,000）：超過即視為 deadlock 停止（platform.md PF-2）。
-  - `bus.upgrade_latency`（預設 1）：`BusUpgr` 的延遲（cache_and_bus.md CB-4）。
-  - 把 `l1d.c2c_latency` 移到 `bus.c2c_latency`：它描述的是匯流排傳輸，不是 cache 本身。
-- **狀態：** 待決定（依 CB-4 的結論）
+- **狀態：** 部分定案：`bus` section 已採用（D036）；`system.max_cycles` 仍待決定。
 
 ### CFG-4 驗證規則補完
 - **已定案（D025）：** 載入 ELF 前檢查所有 Hart 預留的 stack，與 ELF 資料段不得重疊；不符合就報 `ValueError`，不寫入任何 segment。
@@ -59,7 +62,7 @@
 - **其餘建議待決定：**
   - `line_size` ≥ 4（至少一個 word；LR/SC 與對齊檢查需要）。
   - `line_size` > 64 時發出**警告**：D014 的 padding 是 64 bytes，超過後 S2 / RQ1 的 padding 失效。
-  - `c2c_latency` > `dmem.latency` 時發出警告（不合理但不禁止，留給敏感度測試）。
+  - `bus.c2c_latency` > `dmem.latency` 時發出警告（不合理但不禁止，留給敏感度測試）。
 - **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）；line size 與 latency 警告規則仍待決定。
 
 ### CFG-5 config 與實驗結果的綁定

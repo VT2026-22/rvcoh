@@ -212,3 +212,21 @@
 - **理由：** 真實 snooping bus 在請求廣播時就 snoop / invalidate，資料才晚到；對 L1 coherence 而言被選中時生效較擬真，畫面上交易與 invalidate 同時出現，因果清楚。atomic bus 下 DMEM 在延遲期間不會被寫，讀取時點不影響結果，因此不推翻 D029～D032 的 DMEM 時序實作。固定 hart 順序確定性、好講解；公平性由 round-robin 負責。
 - **替代方案：** CB-1 延遲結束才生效（其他核多 hit L 個 cycle，coherence miss 與 cycle 數偏離真實行為，畫面因果延後）；CB-2 每 cycle 輪替起始 hart（較公平但難講解，且 hit 不競爭資源，效益小）。
 - **影響：** 匯流排「選中」要從目前 `DMEM → Bus → Hart` 的順序移到 hart 之後，接 cache（M3.1 / M4.1）時調整 `System.step()`；單核下一次 miss 仍為 C + L cycles，與 D029 一致。
+
+## D035 — 2026-11-30 — Miss 完成時只重新存取 L1，重新存取不計入統計（CB-3）
+- **提出者：** 楊凱鈞
+- **決定：** 交易完成的同一個 cycle，hart 用 `pending_result` 的位址與值重新存取一次 L1（必定 hit）後寫回；不重新 fetch / decode / execute，基本 cycles 不重算。hit / miss 只在第一次存取時計數，重新存取不計入統計。規格見 cache_and_bus.md §3.3。
+- **理由：** 現有 Hart generator（D030）本來就只做一次 execute、之後只處理記憶體存取，接 cache 時結構不變；所有資料搬移只走 hit 一條路徑，Bus 不碰暫存器。atomic bus 下交易完成前沒有其他交易能動到該 line，保證 hit、不會 livelock。不計入統計才不會讓每次 miss 多算一次 hit。
+- **替代方案：** 整條指令重跑（需特別處理才不會重算基本 cycles，與 generator 結構不合）；匯流排完成時直接寫暫存器（Bus 要碰 hart 狀態，store 需另一條寫入 cache 的路徑）。
+
+## D036 — 2026-11-30 — 交易延遲規則與 `bus` config section（CB-4、CFG-3 部分）
+- **提出者：** 楊凱鈞
+- **決定：** 依 cache_and_bus.md §3.4 計時：資料來自 DMEM 用 `dmem.latency`、來自其他 cache 用 `bus.c2c_latency`、`BusUpgr` 用新欄位 `bus.upgrade_latency`（預設 1），三者皆 ≥ 1。需要 evict dirty victim 的 miss，`WriteBack` 與 fill 在同一次選中內依序進行，匯流排連續佔用兩段延遲；`WriteBack` 仍單獨計為一筆交易。新增 `bus` config section，`l1d.c2c_latency` 移為 `bus.c2c_latency`；`config.py` 另開 PR 實作。
+- **理由：** `BusUpgr` 不帶資料，應比 DMEM 便宜；設成可調整，RQ2 比較 MESI 省下的 `BusUpgr` 時才能做延遲敏感度測試。延遲 ≥ 1 才符合 §3.1 的 cycle 順序，也才量得出匯流排忙碌比例。一次選中完成寫回與 fill，不會出現被其他請求插入的中間狀態，與 CB-1 一致。c2c 與 upgrade 描述的是匯流排傳輸，放在 `bus` 比放在 `l1d` 直觀；目前沒有任何情境 YAML 或測試用到 `l1d.c2c_latency`，改名成本低。
+- **替代方案：** `BusUpgr` 寫死 1 cycle（較簡單但無法做敏感度測試）；`WriteBack` 與 fill 各自被選中（中間可能被插入，需處理 victim 已寫回但 fill 未開始的狀態）；`c2c_latency` 留在 `l1d`（不必改程式，但語意不對）。
+
+## D037 — 2026-11-30 — 請求被選中時才決定交易種類；round-robin 細節與兩層統計（CB-5）
+- **提出者：** 楊凱鈞
+- **決定：** 佇列每個 hart 一格，只記 `(hart, address, op)`；被選中時才用 line 當下的狀態呼叫 `on_cpu` 決定交易種類並挑 victim。被選中時若 `on_cpu` 回傳 hit 即報錯（不設取消路徑）。仲裁從上次被選中的 hart + 1 開始依編號找，初始為 hart 0。統計分兩層：cache 層依第一次存取判定，匯流排層依實際送出的交易。規格見 cache_and_bus.md §3.5。
+- **理由：** 從結構上消除「過期請求」：`BusUpgr` 在等待中被 invalidate 時自然變成 `BusRdX`，兩核同時 miss 同一條 line 也不需特別處理。排隊中的 line 只會被 snoop 降級、不會升級，「已有權限」不可能發生，改成報錯可抓出 protocol bug。§3.1 的順序保證先被選中者先完成存取，不會 livelock。明確的 round-robin 起點讓不同人的實作結果一致（確定性）。
+- **替代方案：** 請求在被 invalidate 時移出佇列、hart 下一 cycle 重新執行（多一條重試路徑，且需在 snoop 時檢查佇列）；排隊時就決定交易種類（會送出過期的 `BusUpgr`）；被升級的請求在 cache 層改記為 miss（違反 §3.3「只在第一次存取時判定」）。

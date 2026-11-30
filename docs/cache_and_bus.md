@@ -9,7 +9,7 @@
 
 ## 1. 已定案（摘要）
 - 每核一個 private L1 D-cache：set-associative、LRU、write-back + write-allocate；`size`、`line_size`、`assoc` 來自 config。
-- Snooping bus：一次只處理一筆交易（atomic bus，沒有 transient state），請求以 round-robin 仲裁。
+- Snooping bus：一次只處理一筆交易（atomic bus，沒有 transient state），請求以 round-robin 仲裁（細節見 §3.5）。
 - Protocol 介面（D013）：`INVALID`、`on_cpu`、`on_fill`、`on_snoop`、`on_evict`。
 - 匯流排交易：`BusRd`、`BusRdX`、`BusUpgr`（會被 snoop）；`WriteBack`（evict 寫回 DMEM，不被 snoop）。
 - `shared` 訊號：snoop 前，任何**其他** cache 的該 line 狀態不是 `INVALID` 即為 true。
@@ -55,7 +55,7 @@ index_bits  = log2(num_sets)
 
 ### 3.2 交易在被選中時生效（CB-1，D034）
 - 交易被選中的那個 cycle **一次完成**：snoop、其他 cache 的狀態改變與 flush、需要時的 `WriteBack`（CB-7）、請求方 line 的資料與新狀態（`on_fill`）。
-- 之後請求方 stall 該交易的延遲（CB-4）。延遲期間匯流排**保持忙碌**，不選中新交易（atomic bus，D002）；延遲不再改變任何 cache 狀態，只代表「請求方在等、匯流排被佔用」。
+- 之後請求方 stall 該交易的延遲（§3.4）。延遲期間匯流排**保持忙碌**，不選中新交易（atomic bus，D002）；延遲不再改變任何 cache 狀態，只代表「請求方在等、匯流排被佔用」。
 - 第 t cycle 被選中、延遲 L 的交易，在第 t + L cycle 的第 1 步完成。
 - DMEM 的延遲怎麼計時（例如沿用 D031 的 request generator）由實作決定：atomic bus 下只有匯流排會寫 DMEM，延遲期間 DMEM 不會改變，讀取時點不影響任何結果。
 - 關閉 cache 的路徑（golden model，PLAN §7）維持 [architecture.md](architecture.md) 的直接 DMEM 時序（D029～D032）。
@@ -67,35 +67,75 @@ index_bits  = log2(num_sets)
 c10 ② hart 0 執行 lw → miss，排隊、stall
     ③ 匯流排空閒 → 選中 BusRd：snoop（hart 1 S→I）、fill hart 0 的 line、改狀態；匯流排忙到 c30
 c30 ① 交易完成，hart 0 解除 stall
-    ② hart 0 重新執行 lw → hit，寫回暫存器（CB-3）
+    ② hart 0 重新存取 L1 → hit，寫回暫存器（§3.3）
     ③ 匯流排已空閒，可在同一個 cycle 選中下一筆
 c31 hart 0 開始下一條指令
 ```
 一次 miss 共 C + L = 21 cycles，與 D029 的直接 DMEM 時序一致。
 
-## 4. 待決定
+### 3.3 Stall 結束後完成那條指令（CB-3，D035）
+- 指令開始時 fetch / decode / execute 只做一次，位址與 store 的值存在 `pending_result`；基本執行 cycles 結束的那個 cycle 才存取 L1。
+- miss 時 hart 排隊、stall。交易完成的**同一個 cycle**（第 1 步完成 → 第 2 步），hart 用 `pending_result` 的位址與值**只重新存取一次 L1**，此時必定 hit，接著寫回、PC 前進；下一個 cycle 才開始下一條指令。
+- **不重新 fetch / decode / execute，基本 cycles 不重算**：一次 miss 共 C + L cycles（§3.2 範例）。需要先 `WriteBack` 的 miss 依 §3.4 計時，完成方式相同。
+- **為什麼必定 hit：** line 在被選中時就已填好（§3.2）；到交易完成為止，匯流排被這筆交易佔住，沒有其他交易能 snoop 這條 line，請求方自己在 stall 也不會 evict 它。因此不需要重試機制，也不會 livelock。
+- **為什麼重新存取 L1，而不是由匯流排直接寫暫存器：** load 取值與 sign extension、store 寫進 line、LRU、checker 的最後寫入值（CB-10），都只有 hit 這一條路徑；Bus 也不必碰 hart 的暫存器。M5 的 AMO 同樣在 hit 路徑上一次完成讀－改－寫。
 
-### CB-3 Stall 結束後怎麼完成那條指令
-- **選項：** A. 交易完成的**同一個 cycle**（第 1 步完成 → 第 2 步）重新執行該指令，此時必定 hit。B. 匯流排完成時直接把 load 結果寫進暫存器、PC 前進。
-- **建議：** A。hart 不需要「等待中的 load」這種特殊路徑；同 cycle 重新執行，中間不會有其他交易插進來，所以保證 hit，不會 livelock。
-- **狀態：** 待決定
+**統計規則：**
+- 一條指令的 hit / miss 只在**第一次**存取 L1 時判定與計數；miss classifier 的影子 cache 也只在這時更新。
+- 重新存取那一次**不計入任何統計**（不算 hit）。LRU 照 hit 規則更新——fill 時該 line 已是 MRU，結果不變。
+- `metrics.md` 的 hits / misses 定義須與此一致（M3.5）。
 
-### CB-4 各種交易的延遲
-| 情況 | 建議延遲 | 說明 |
+### 3.4 各種交易的延遲（CB-4，D036）
+| 情況 | 延遲 | 說明 |
 |---|---|---|
-| L1 hit | 0（含在該指令的基本執行 cycles 內） | ISA-5：每指令獨立設定，stub config 暫皆為 1 cycle |
-| `BusRd` / `BusRdX`，資料來自 DMEM | `dmem.latency` | |
-| `BusRd` / `BusRdX`，資料來自其他 cache | `c2c_latency` | 同時更新 DMEM 不額外計時 |
-| `BusUpgr`（不帶資料） | **新欄位** `bus.upgrade_latency`，建議 1 | 待決定是否新增欄位（見 config.md CFG-3） |
-| `WriteBack`（evict） | `dmem.latency` | 與後續的 fill **依序**進行，總共 2 次延遲；不做 write-back buffer |
-| snoop 時 flush（例：MSI 的 M 收到 BusRd） | 不額外計時 | 算在供應資料的 `c2c_latency` 裡 |
-- **狀態：** 待決定
+| L1 hit | 0 | 含在該指令的基本執行 cycles 內（ISA-5） |
+| `BusRd` / `BusRdX`，沒有 cache 供應資料 | `dmem.latency` | |
+| `BusRd` / `BusRdX`，有 cache 供應資料 | `bus.c2c_latency` | 誰供應由 `on_snoop` 的 `supply_data` 決定（CB-6）。供應時若同時寫回 DMEM（例：MSI / MESI 的 M 收到 `BusRd`），不額外計時 |
+| `BusUpgr`（只廣播位址，不帶資料） | `bus.upgrade_latency` | 預設 1 |
+| `WriteBack`（evict） | `dmem.latency` | 與同一次 miss 的 fill **在同一次選中內**依序進行（見下） |
+| snoop 時 flush | 0 | 算在供應資料的 `bus.c2c_latency` 裡 |
 
-### CB-5 排隊中的請求過期、兩核同時 miss 同一條 line
-- **問題：** hart 1 對 S 狀態的 line 寫入，排隊等 `BusUpgr`；還沒輪到它，hart 0 的 `BusRdX` 先被選中，把 hart 1 的 line invalidate 了。此時 `BusUpgr` 已經不對（hart 1 沒有資料了）。
-- **選項：** A. 佇列只記 `(hart, address, op)`，**被選中時**才用該 line 當下的狀態重新呼叫 `on_cpu` 決定交易種類（`BusUpgr` 自然變成 `BusRdX`；若已有權限則取消）。B. 請求被 invalidate 時從佇列移除，hart 下一 cycle 重新執行。
-- **建議：** A。從結構上消除「過期請求」，兩核同時 miss 同一條 line 也自然處理（後者被選中時重新判斷）。victim 的選擇與 `WriteBack` 也在被選中時才做。
-- **狀態：** 待決定
+- **每筆交易至少佔 1 cycle**：依 §3.1，第 t cycle 被選中的交易在第 t + L cycle 才完成，L = 0 不成立；匯流排忙碌比例（RQ4）也靠這點才量得出來。三個延遲欄位都驗證 ≥ 1（config.md）。
+- **WriteBack + fill 是一次選中**：需要 evict dirty victim 的 miss，被選中時一次完成 victim 寫回 DMEM 與 fill（§3.2），匯流排連續佔用兩段延遲，中間不會被其他請求插入。統計上 `WriteBack` 仍算一筆獨立的交易（RQ2 要數寫回次數）。
+- **匯流排忙碌 cycles = （需要 `WriteBack` ? `dmem.latency` : 0）+ 該交易的延遲**（上表）。請求方 stall 的時間 = 排隊等待 + 匯流排忙碌 cycles。
+- 不做 write-back buffer：寫回與 fill 依序計時，比真實硬體多一次 DMEM 延遲；與 D002 不做 store buffer 的取捨一致。
+
+### 3.5 請求佇列與仲裁（CB-5，D037）
+**佇列：** 每個 hart 一次最多一筆請求（blocking cache），所以佇列就是每個 hart 一格，只記 `(hart, address, op)`，op 為 `read` / `write`。排隊時**不**決定交易種類，也不挑 victim。
+
+**仲裁：** 第 1 步完成交易後、或匯流排原本就空閒時，第 3 步從「上次被選中的 hart + 1」開始依編號往後找（繞一圈），選第一個有請求的 hart；模擬開始時從 hart 0 找起。
+
+**被選中時才決定一切：**
+1. 用該 line **當下**的狀態呼叫 `on_cpu(state, op)` 決定交易種類。
+2. 需要 fill 時才挑 victim（CB-7），因此等待期間被 invalidate 的 way 會優先被選中。
+3. 依 §3.2 一次生效。
+
+**排隊中被 snoop 降級：** 排隊的 hart 在 stall，它的 line 只會被別人的 snoop 降級（三個 protocol 都沒有 snoop 會讓狀態升級），所以被選中時仍需要匯流排，只是交易可能變強：
+
+| 排隊時 | 等待中被 snoop | 被選中時 |
+|---|---|---|
+| 寫 S → `BusUpgr` | 別人 `BusRdX` / `BusUpgr`：S→I | `BusRdX` |
+| 寫 O（MOESI）→ `BusUpgr` | 別人 `BusRdX` / `BusUpgr`：O→I | `BusRdX` |
+| 讀或寫 I | 不變 | 不變 |
+
+- 被選中時若 `on_cpu` 回傳 hit（不需要匯流排）→ **模擬器報錯**：這代表 protocol 的 snoop 轉移讓狀態升級了，是 protocol 的 bug。沒有「取消請求」這條路徑。
+
+**兩核同時 miss 同一條 line：** 不需要特別處理。依 §3.1，交易完成的 cycle 中第 2 步（請求方重新存取 L1）一定在第 3 步（選中下一筆）之前，所以先被選中的一方一定能完成自己的存取，下一筆才會 snoop 到這條 line，不會 livelock。
+```
+c10 ③ 選中 hart 0 的 BusRdX → hart 0 變 M；匯流排忙到 c30
+c30 ① hart 0 的交易完成
+    ② hart 0 重新存取 L1 → hit，寫入
+    ③ 選中 hart 1：重新判斷仍是 BusRdX → snoop 到 hart 0 的 M（含剛寫入的值），flush，hart 0 變 I
+```
+
+**統計分兩層：**
+- **cache 層**（hits / misses / upgrades）：依第一次存取 L1 時判定（§3.3）。上表「寫 S 排隊、被選中時變成 `BusRdX`」記為一次 upgrade。
+- **匯流排層**（各類交易數）：依被選中時實際送出的交易。上例記為一次 `BusRdX`。
+- 兩層在這種競爭下數字對不上是正常的；`metrics.md` 的定義須與此一致（M3.5）。
+
+**UI：** 佇列顯示請求的 op 與位址（例：`write 0x8000_0010`），交易種類在被選中時才出現（M4.4）。
+
+## 4. 待決定
 
 ### CB-6 誰供應資料
 - **問題：** 多個 cache 都有該 line 時（例：MOESI 的 O + 數個 S），誰回答？
@@ -108,7 +148,7 @@ c31 hart 0 開始下一條指令
 2. 否則挑 victim：先挑狀態為 `INVALID` 的 way，沒有就挑 LRU。
 3. `on_evict(victim.state)` 為 true → 先做 `WriteBack`。
 4. 送 `BusRd`（讀）或 `BusRdX`（寫）→ snoop → `on_fill(bus_tx, shared)` 決定新狀態。
-5. 交易完成的同 cycle，hart 重新執行該指令（CB-3），此時 hit。
+5. 交易完成的同 cycle，hart 重新存取 L1（§3.3），此時 hit。
 - **狀態：** 待決定
 
 ### CB-8 LRU 更新規則
