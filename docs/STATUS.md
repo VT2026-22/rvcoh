@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-11-27
+**最後更新：** 2026-11-30
 **目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
@@ -35,13 +35,12 @@
 - 測資：two_harts 742 cycles、results = [12, 16]；hello_harts 880 cycles；新增 isa_tests/rv32im ELF，M / FENCE / print_int 正常 exit（1096 cycles）。全專案 1239 tests 通過，含 M 邊界、FENCE 欄位／排序、atomic 拒絕與既有 ELF / CLI 測試。
 
 ## 進行中
-- M0.2（楊凱鈞）：PR #4 待 review；合併前確認追蹤表的「實際完成」日期。
-- M1.1（吳宗喬）：config 已完成，PR #5 審查中；依任務要求不新增 config 單元測試，合併日待填。
-- M1.2 / M1.6（吳宗喬）：PR #5 已送；ELF loader 為審查中，System / CLI / isa_tests 部分送審，正式 headless 與其餘逐指令 ELF 待補。
-- M1.3（吳宗喬）：IMEM / DMEM 與測試已完成，PR #5 審查中，合併日待填。
-- M0.5 / M1.4 / M1.5（吳宗喬）：PR #5 部分送審；架構 Event、EBREAK 執行、atomic 仍待後續。48 條 Decode／反組譯、47 條執行，見 [isa.md §4](isa.md#4-逐條指令實作狀態)。
-- M0.3（吳宗喬）：two_harts / hello_harts / rv32im 的 C / 組合語言 / ELF、GUIDE 與測試已完成，PR #5 審查中。
-- M4.1（吳宗喬）：暫時性 Bus 與多核整合已測試，PR #5 部分送審；一次一筆＋round-robin / snoop 後續實作。尚無已確認的其他人員協作／review，追蹤表以「—」表示。
+- PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
+  - M0.3：GUIDE 改用 xPack `riscv-none-elf-gcc`；xPack 15.2.0-1 重編後有 3 個整合測試因寫死 cycle 數失敗，需處理。
+  - M1.1：補 `tests/unit/test_config.py`。
+  - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
+  - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
+- M0.4（楊凱鈞）：README 草稿，PR #7（draft）。
 
 ## 下一步（M0）
 1. 協作者：吳宗喬（wdfw）、張毓倫（chullukechul）已加入 repo；謝旻晏（BunanSia）的邀請待接受。PR #1–#3 已合併；M0.2 的 PR 需一位協作者 review。
