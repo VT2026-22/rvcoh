@@ -375,7 +375,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 完成 | 楊凱鈞 | | 2026-11-24 | 2026-11-24 | #2 | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015）；Python ≥ 3.10（D016）；`test_layering.py` 自動檢查 `rvcoh/` 不 import UI/繪圖套件 |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
 | M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：two_harts / hello_harts / rv32im 的 C → .s → ELF 與 GUIDE 已完成。待補：GUIDE 改用 xPack `riscv-none-elf-gcc`（目前寫 WSL `riscv64-unknown-elf-gcc` 10.2.0）；以 xPack 15.2.0-1 重編後 3 個整合測試因寫死 cycle 數失敗（742→744、880→879），需改測試或重編 ELF 並更新數字 |
-| M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
+| M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 完成 | 楊凱鈞 | 吳宗喬（合併） | | 2026-11-30 | #7 | 每位協作者裝好後在備註登記 |
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄。待補：Event 欄位與 cache / 仲裁架構 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
