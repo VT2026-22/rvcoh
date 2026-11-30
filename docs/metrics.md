@@ -17,9 +17,9 @@
 | `loads` / `stores` | hart | 一般 load / store 指令數 | |
 | `atomics` | hart | LR、SC、AMO 指令數 | 與 loads/stores 分開計 |
 | `sc_failures` | hart | SC 失敗次數 | RQ3 |
-| `hits` / `misses` | hart | L1 存取命中 / 未命中次數 | 升級不算 miss（MET-1） |
-| `upgrades` | hart | 有資料但權限不足、需上匯流排的寫入次數 | |
-| `miss_cold` / `miss_capacity` / `miss_conflict` / `miss_coherence` | hart | 依 PLAN §2.6 分類，四項總和 = `misses` | 邊界情況見 cache_and_bus.md CB-9 |
+| `hits` / `misses` | hart | 第一次存取 L1 時 hit / miss 的次數（重新存取不計） | 與 `upgrades` 三者互斥，總和 = L1 存取總數（cache_and_bus.md §3.9） |
+| `upgrades` | hart | 第一次存取時 line 在（非 `INVALID`）但需要上匯流排的次數 | 不算 miss（MET-1） |
+| `miss_cold` / `miss_capacity` / `miss_conflict` / `miss_coherence` | hart | 依 PLAN §2.6 分類，四項總和 = `misses` | 判斷順序與邊界情況見 cache_and_bus.md §3.9 |
 | `invalidations_received` | hart | 本核的 line 因 snoop 變成 `INVALID` 的次數 | MET-2 |
 | `writebacks_evict` | hart | evict 時寫回 DMEM 的次數 | MET-3 |
 | `writebacks_snoop` | hart | snoop 時寫回 / flush 的次數 | MET-3 |
@@ -35,8 +35,8 @@
 ## 2. 待決定
 
 ### MET-1 「升級」算不算 miss
-- **建議：** 不算。寫到 S 只需升級權限，資料已在 cache；另計 `upgrades`。與 cache_and_bus.md CB-9(a) 一致。
-- **狀態：** 待決定
+- **規格：** 不算。第一次存取時 line 在（非 `INVALID`）但需要上匯流排，記為 `upgrades`；hit / miss / upgrade 三者互斥（cache_and_bus.md §3.9）。
+- **狀態：** 定案（D041）
 
 ### MET-2 Invalidation 的計數方向
 - **建議：** 兩個方向都記，名稱寫明：`invalidations_received`（hart 層級，誰被打掉）與 `invalidations_caused`（bus 層級，總數），兩者總和必須相等，可當作自我檢查。

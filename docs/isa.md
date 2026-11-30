@@ -104,7 +104,7 @@
   - 範圍 = 一條 cache line（與真實實作一致，也能展示 coherence 與 LR/SC 的關係）。
   - 失效條件：本 hart 執行任何 SC；該 line 被其他核的 `BusRdX` / `BusUpgr` invalidate；該 line 被 evict；本 hart 對其他位址再做 LR（只保留一個 reservation）。
   - SC 執行時 reservation 已失效 → 立即失敗（`rd = 1`），**不上匯流排**。
-  - SC 需要上匯流排（例如 line 在 S）→ stall；重新執行時（cache_and_bus.md CB-3）再檢查一次 reservation，失效就失敗。
+  - SC 需要上匯流排（例如 line 在 S）→ stall；重新存取 L1 時（cache_and_bus.md §3.3）再檢查一次 reservation，失效就失敗。
 - **狀態：** 待決定
 
 ### ISA-3 LR 用什麼權限取 line
@@ -120,7 +120,7 @@
 - **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
 - **新規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時；目前暫以 stub config 將每條指令（含未來的 `MUL` / `DIV`）設為 1 cycle。
 - **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。
-- load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md CB-4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
+- load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md §3.4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
 - **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
 
 ### ISA-6 EBREAK 的行為

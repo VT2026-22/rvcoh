@@ -73,5 +73,5 @@ cycles = system.run(256)
 ## 4. 後續範圍
 
 - 尚無通用 Event / event queue、cache、snoop、checker 或 System reset / replay；目前維護 DMEM request 與 Bus transfer 清單。
-- Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 的待決規則不由本次實作定案。
+- Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 已於 [cache_and_bus.md](cache_and_bus.md) §3 定案（D034～D042），接入 cache 時 `System.step()` 依 §3.1 調整順序。
 - 測試：`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。

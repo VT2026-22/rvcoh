@@ -69,13 +69,14 @@
 **研究的限制（報告中要寫明）：**
 - 時序模型是簡化的（固定延遲、atomic bus、in-order、無 store buffer），**絕對 cycle 數不代表真實硬體**；結論以**相對比較**與**趨勢**為主（例如「MESI 比 MSI 少 X% 匯流排交易」）。
 - Workload 是小型 C 程式，不代表大型應用；RQ 結果應理解為「在這些存取模式下」的行為。
+- 替換策略採**真正的 LRU**；真實硬體在高關聯度時多用 PLRU。RQ5 的 4-way 結果可能因此不同，1 / 2-way 不受影響。capacity / conflict miss 的分類（§2.6）也以 LRU 為準：主 cache 與影子 cache 都用 LRU，比較的才只有「關聯度」一個變數（D040）。
 
 ### 1.5 範圍
 **做：**
 - RV32IMA（完整 RV32I 使用者層指令 + M 乘除法 + A 原子指令），不支援壓縮指令（C extension）
 - C 程式用 GCC 編成 ELF，自寫的精簡 ELF loader 載入
 - 哈佛式記憶體：IMEM、DMEM 實體分開，放在同一位址空間的不重疊範圍（§2.3）
-- 每核 private L1 D-cache：容量、line size、associativity 皆可設定；LRU；write-back + write-allocate
+- 每核 private L1 D-cache：容量、line size、associativity 皆可設定；真正的 LRU（非 PLRU，D040）；write-back + write-allocate
 - Snooping bus + **MSI / MESI / MOESI**
 - Coherence invariant checker、統計計數
 - pygame 視覺化：逐 cycle 前進 / 後退、連續執行、重設
@@ -116,12 +117,12 @@
 
 指令基本執行時間依 ISA-5 / D028 各自設定；正式 config 格式待定，暫以 stub config 將每條指令設為 1 cycle。Hart 已支援基本耗時倒數與完成寫回，以下 cache / bus 流程先描述 1-cycle stub 情況；與未來交易的整合仍依 CB 待決規則處理。
 
-1. 匯流排若有進行中的交易，倒數延遲；完成時把資料交給請求的 cache，核心解除 stall。
+1. 匯流排若有進行中的交易，倒數延遲；完成時核心解除 stall（狀態與資料在第 3 步被選中時就已生效，cache_and_bus.md §3.2）。
 2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
    - hit：當場完成（必要時改狀態，例如 MESI 的 E→M 不上 bus）。
    - miss 或需要升級權限：向匯流排排隊，核心 stall。
 3. 匯流排空閒時，round-robin 挑下一個請求：廣播給其他 cache snoop → 各自依 protocol 改狀態 / 提供資料 / 寫回。
-4. Invariant checker 檢查一次（可在 config 關閉）。
+4. Invariant checker 檢查一次狀態（可在 config 關閉）；讀到的值則在每次 load 當下比對（cache_and_bus.md §3.10）。
 5. 本 cycle 所有事件（`Event` 物件清單）交給 UI 顯示、計入統計。
 
 **後退一步**的實作：重設後重跑到 `cycle - 1`（模擬是確定性的）。程式很短，比存快照好懂。
@@ -145,6 +146,7 @@ def on_evict(self, state):            # my line is chosen as the LRU victim
 - 會被 snoop 的交易：`BusRd`、`BusRdX`、`BusUpgr`。另有 `WriteBack`（evict 時寫回 DMEM），佔用匯流排但不被 snoop。
 - `on_fill` 的 `shared` 由匯流排算出：snoop 前有任何其他 cache 的該 line 狀態不是 `INVALID`。MESI 用它決定讀 miss 後變 E 還是 S；MSI 忽略它。
 - `cache.py` 只透過 `INVALID` 與這四個方法得知狀態的意義，不寫死任何狀態名稱。
+- 四個方法都是沒有副作用的純函式，只依參數回傳結果（checker 依此推導 invariant，cache_and_bus.md §3.10）。
 
 內容是**對著課本狀態圖逐條寫的 `if/elif`**，並和 `docs/protocols/<p>.md` 的表格一一對應（表格分 CPU 事件、fill、snoop、evict 四段）。MESI 不繼承 MSI、MOESI 不繼承 MESI：寧可重複，讓每個檔案單獨讀得懂。
 
@@ -175,7 +177,9 @@ l1d:
   size: "1KiB"            # per core
   line_size: "2^4"        # 16 bytes
   assoc: 2                # 1 = direct-mapped
+bus:
   c2c_latency: 5          # cache-to-cache transfer
+  upgrade_latency: 1      # BusUpgr (address only, no data)
 ```
 載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。完整欄位表、單位、預設值、合併規則見 [config.md](config.md)。
 
@@ -207,7 +211,7 @@ l1d:
 
 影子 cache 只記 tag、不存資料，約 30 行，好讀。
 
-每個計數器的精確定義、CSV 欄位格式見 [metrics.md](metrics.md)；miss 分類的邊界情況（寫到 S 算不算 miss 等）見 [cache_and_bus.md](cache_and_bus.md)。
+每個計數器的精確定義、CSV 欄位格式見 [metrics.md](metrics.md)；miss 分類的判斷順序與邊界情況（寫到 S 算不算 miss 等）見 [cache_and_bus.md](cache_and_bus.md) §3.9。
 
 ### 2.7 無畫面執行與實驗
 - `rvcoh.system.run_headless(config, elf_path, max_cycles) -> Stats`：不碰 pygame，給 pytest 與實驗共用。
@@ -353,7 +357,7 @@ FP/
 | **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 未開始 | — | — |
 | **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
 | **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README | 未開始 | — | — |
-| **M8 選做** | 雙畫面對照模式、true/false sharing 細分 | — | 未開始 | — | — |
+| **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項 | — | 未開始 | — | — |
 
 M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 
@@ -385,7 +389,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
-| M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 未開始 | | | | | | 骨架已建立；M3.1 前完成，M4 前全部定案 |
+| M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
@@ -411,10 +415,11 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
 | M7.3 | RQ3 Lock 寫法 | 未開始 | | | | | | |
 | M7.4 | RQ4 核心數擴展 | 未開始 | | | | | | |
-| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | |
+| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
 | M7.6 | `docs/report/` 研究報告 | 未開始 | | | | | | |
 | M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
 | M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
+| M8.3 | `l1d.replacement` 替換策略選項（LRU / PLRU） | 未開始 | | | | | | 選做；主線採真正的 LRU（D040），PLRU 用於 RQ5 的 4-way 敏感度比較 |
 
 ---
 
@@ -423,8 +428,8 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 1. **ISA 測試**：`programs/isa_tests/` 每類指令一支小程式，跑完檢查暫存器 / 記憶體期望值。
 2. **Cache 單元測試**：set/tag 計算、LRU、write-back；用 `pytest.mark.parametrize` 跑多組 `l1d.size`、`line_size`、`assoc`、`dmem.size`。
 3. **Protocol 轉移表測試**：逐列對照 `docs/protocols/<p>.md`。
-4. **Invariant checker**（每 cycle）：同一條 line 最多一個 M/E（MOESI 另含最多一個 O）；有 M/E 時其他核必為 I；讀到的值等於最後寫入值。
-5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致。**只適用於最終結果與執行交錯無關的程式**：各核只寫自己的區域，或共享資料只做可交換的更新（例如用 lock / AMO 保護的計數器累加）。結果取決於誰先搶到 lock 的程式（例如依取得順序寫入陣列）不做 golden 比對，只靠第 4 點的 checker。每支測試程式在註解標明是否適用。
+4. **Invariant checker**：每 cycle 檢查同一條 line 最多一個 M/E（MOESI 另含最多一個 O）、有 M/E 時其他核必為 I；每次 load 檢查讀到的值等於最後寫入值。checker 不寫死狀態名稱，以 protocol 介面推導「可寫」與「dirty」（cache_and_bus.md §3.10）。
+5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致（有 cache 的一方用「cache 優先」的 debug read 讀出，dirty 資料可能還在 cache 裡）。**只適用於最終結果與執行交錯無關的程式**：各核只寫自己的區域，或共享資料只做可交換的更新（例如用 lock / AMO 保護的計數器累加）。結果取決於誰先搶到 lock 的程式（例如依取得順序寫入陣列）不做 golden 比對，只靠第 4 點的 checker。每支測試程式在註解標明是否適用。
 6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。
 8. **實驗合理性檢查**：每個 RQ 先寫下預期趨勢（例：padding 後 coherence miss 應接近 0），結果違反預期時先懷疑模擬器 bug，查清楚才寫結論。
