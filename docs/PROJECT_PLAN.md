@@ -69,13 +69,14 @@
 **研究的限制（報告中要寫明）：**
 - 時序模型是簡化的（固定延遲、atomic bus、in-order、無 store buffer），**絕對 cycle 數不代表真實硬體**；結論以**相對比較**與**趨勢**為主（例如「MESI 比 MSI 少 X% 匯流排交易」）。
 - Workload 是小型 C 程式，不代表大型應用；RQ 結果應理解為「在這些存取模式下」的行為。
+- 替換策略採**真正的 LRU**；真實硬體在高關聯度時多用 PLRU。RQ5 的 4-way 結果可能因此不同，1 / 2-way 不受影響。capacity / conflict miss 的分類（§2.6）也以 LRU 為準：主 cache 與影子 cache 都用 LRU，比較的才只有「關聯度」一個變數（D040）。
 
 ### 1.5 範圍
 **做：**
 - RV32IMA（完整 RV32I 使用者層指令 + M 乘除法 + A 原子指令），不支援壓縮指令（C extension）
 - C 程式用 GCC 編成 ELF，自寫的精簡 ELF loader 載入
 - 哈佛式記憶體：IMEM、DMEM 實體分開，放在同一位址空間的不重疊範圍（§2.3）
-- 每核 private L1 D-cache：容量、line size、associativity 皆可設定；LRU；write-back + write-allocate
+- 每核 private L1 D-cache：容量、line size、associativity 皆可設定；真正的 LRU（非 PLRU，D040）；write-back + write-allocate
 - Snooping bus + **MSI / MESI / MOESI**
 - Coherence invariant checker、統計計數
 - pygame 視覺化：逐 cycle 前進 / 後退、連續執行、重設
@@ -355,7 +356,7 @@ FP/
 | **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 未開始 | — | — |
 | **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
 | **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README | 未開始 | — | — |
-| **M8 選做** | 雙畫面對照模式、true/false sharing 細分 | — | 未開始 | — | — |
+| **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項 | — | 未開始 | — | — |
 
 M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 
@@ -413,10 +414,11 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
 | M7.3 | RQ3 Lock 寫法 | 未開始 | | | | | | |
 | M7.4 | RQ4 核心數擴展 | 未開始 | | | | | | |
-| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | |
+| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040） |
 | M7.6 | `docs/report/` 研究報告 | 未開始 | | | | | | |
 | M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
 | M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
+| M8.3 | `l1d.replacement` 替換策略選項（LRU / PLRU） | 未開始 | | | | | | 選做；主線採真正的 LRU（D040），PLRU 用於 RQ5 的 4-way 敏感度比較 |
 
 ---
 

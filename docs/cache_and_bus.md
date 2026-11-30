@@ -8,7 +8,7 @@
 ---
 
 ## 1. 已定案（摘要）
-- 每核一個 private L1 D-cache：set-associative、LRU、write-back + write-allocate；`size`、`line_size`、`assoc` 來自 config。
+- 每核一個 private L1 D-cache：set-associative、真正的 LRU（非 PLRU，見 §3.8）、write-back + write-allocate；`size`、`line_size`、`assoc` 來自 config。
 - Snooping bus：一次只處理一筆交易（atomic bus，沒有 transient state），請求以 round-robin 仲裁（細節見 §3.5）。
 - Protocol 介面（D013）：`INVALID`、`on_cpu`、`on_fill`、`on_snoop`、`on_evict`。
 - 匯流排交易：`BusRd`、`BusRdX`、`BusUpgr`（會被 snoop）；`WriteBack`（evict 寫回 DMEM，不被 snoop）。
@@ -54,7 +54,7 @@ index_bits  = log2(num_sets)
 - 公平性由匯流排 round-robin 負責。hit 之間不競爭任何資源，固定編號順序不會造成不公平。
 
 ### 3.2 交易在被選中時生效（CB-1，D034）
-- 交易被選中的那個 cycle **一次完成**：snoop、其他 cache 的狀態改變與 flush、需要時的 `WriteBack`（CB-7）、請求方 line 的資料與新狀態（`on_fill`）。
+- 交易被選中的那個 cycle **一次完成**：snoop、其他 cache 的狀態改變與 flush、需要時的 `WriteBack`、請求方 line 的資料與新狀態（`on_fill`）；內部順序見 §3.7。
 - 之後請求方 stall 該交易的延遲（§3.4）。延遲期間匯流排**保持忙碌**，不選中新交易（atomic bus，D002）；延遲不再改變任何 cache 狀態，只代表「請求方在等、匯流排被佔用」。
 - 第 t cycle 被選中、延遲 L 的交易，在第 t + L cycle 的第 1 步完成。
 - DMEM 的延遲怎麼計時（例如沿用 D031 的 request generator）由實作決定：atomic bus 下只有匯流排會寫 DMEM，延遲期間 DMEM 不會改變，讀取時點不影響任何結果。
@@ -107,7 +107,7 @@ c31 hart 0 開始下一條指令
 
 **被選中時才決定一切：**
 1. 用該 line **當下**的狀態呼叫 `on_cpu(state, op)` 決定交易種類。
-2. 需要 fill 時才挑 victim（CB-7），因此等待期間被 invalidate 的 way 會優先被選中。
+2. line 不在時才挑 victim（§3.7），因此等待期間被 invalidate 的 way 會優先被選中。
 3. 依 §3.2 一次生效。
 
 **排隊中被 snoop 降級：** 排隊的 hart 在 stall，它的 line 只會被別人的 snoop 降級（三個 protocol 都沒有 snoop 會讓狀態升級），所以被選中時仍需要匯流排，只是交易可能變強：
@@ -147,20 +147,49 @@ c30 ① hart 0 的交易完成
 2. 對 `BusUpgr` 回傳 `supply_data = true`（`BusUpgr` 不帶資料，請求方本來就有資料）。
 3. `write_back = true` 但 `supply_data = false`（只有 dirty line 需要寫回，而 dirty line 被 snoop 時一定要供應）。
 
+### 3.7 Miss 處理流程（CB-7，D039）
+**兩個獨立的判斷**（`cache.py` 不假設 protocol 會回傳哪一種交易）：
+- **line 在不在：** tag 相同且狀態不是 `INVALID` 才算「在」。在 → 沿用同一個 way，不挑 victim；不在 → 挑 victim。
+- **交易帶不帶資料：** `BusRd`、`BusRdX` 把資料填進 line；`BusUpgr` 不帶資料。
+- 因此 line 在、protocol 卻回傳 `BusRdX`（例：沒有 `BusUpgr` 的 MSI 寫法）時，資料填回同一個 way，結果不變（S 的資料本來就是乾淨的）。
+
+**Victim：**
+- 有 `INVALID` 的 way → 挑**編號最小**的；沒有 → 挑 LRU（§3.8）。
+- `on_evict(state)` 為 true → `WriteBack`，與 fill 在同一次選中內完成（§3.4）。
+- `on_evict(state)` 為 false（乾淨的 line）→ **直接丟掉**：不上匯流排、不 snoop，其他 cache 不受影響；仍產生一個 evict Event 給 UI（M4.4），讓學生看得到 line 被擠掉。
+- victim 的 way 在 fill 之前先設為 `INVALID`。
+
+**一次選中內的順序**（§3.2 的「一次完成」依此順序執行）：
+1. 用該 line 當下的狀態呼叫 `on_cpu(state, op)`，決定交易種類（§3.5）。
+2. line 不在 → 挑 victim，`WriteBack` 或直接丟掉。
+3. 算出 `shared`：snoop **之前**，有沒有其他 cache 的該 line 不是 `INVALID`。
+4. 依 hart 編號，對每個其他 cache 呼叫 `on_snoop(state, bus_tx)`，更新它們的狀態。
+5. 檢查 snoop 回應（§3.6）；供應者 `write_back` → 寫回 DMEM。
+6. 帶資料的交易：把資料填進請求方的 line，資料來自供應者，沒有供應者就來自 DMEM。
+7. 請求方 line 的新狀態 = `on_fill(bus_tx, shared)`。`BusUpgr` 也走這一步（例：S→M）。
+8. 匯流排開始忙碌（§3.4）；交易完成時請求方重新存取 L1（§3.3），此時 hit。
+
+victim 與請求的 line 位址不同，第 2 步與第 4 步的先後不影響結果；`WriteBack` 放在前面，是為了與 §3.4 的計時順序一致。
+
+### 3.8 LRU（CB-8，D040）
+**採真正的 LRU：** 每個 set 存一份 way 編號清單，由 LRU 排到 MRU；「設為 MRU」= 把該 way 移到清單尾端，victim 取清單開頭（§3.7 先挑 `INVALID` way，沒有才用 LRU）。
+
+| 事件 | 設為 MRU？ |
+|---|---|
+| 本核第一次存取 L1，hit | 是 |
+| 本核的交易被選中（`BusRd` / `BusRdX` 的 fill，或 `BusUpgr`） | 是 |
+| 本核在交易完成後重新存取 L1（§3.3） | 是（被選中時已是 MRU，結果不變） |
+| 別人的交易造成的 snoop（含 invalidate） | **否**：別核的活動不影響本核的替換順序；被 invalidate 的 line 由 §3.7 優先挑為 victim |
+| debug read | **否**（見下） |
+
+- `BusUpgr` 在**被選中時**就更新，與 §3.2「被選中時一次生效」一致，stall 期間 UI 顯示的 LRU 順序不會落後。
+- **初始順序不影響結果**：只有 set 內沒有 `INVALID` way 時才用到 LRU，此時每個 way 都被 fill 過、每次 fill 都設為 MRU，順序完全由存取歷史決定。實作取 `[0, 1, …, assoc−1]` 即可。
+- assoc = 1（direct-mapped）時 LRU 自然沒有作用。
+- **為什麼不用 PLRU：** 真正的 LRU 在硬體上成本隨 associativity 快速增加（8-way 每個 set 至少 16 bits），真實 CPU 因此多用 tree PLRU；但在模擬器中它只是一個 list，比 PLRU 的 bit tree 好讀。RQ5 掃 1 / 2 / 4-way，1-way 無替換、2-way 時 PLRU 與 LRU 完全相同，只有 4-way 在部分存取序列下會選到不同 victim。報告的限制段落要寫明此簡化。PLRU 選項列為 M8.3 選做。
+
+**debug read 沒有副作用：** UI 檢視 cache / 記憶體、ECALL write 讀 buffer 等 debug read，**不改** LRU、coherence 狀態、統計，也不上匯流排；否則「打開畫面看一眼」會改變模擬結果，也會破壞「後退一步」靠確定性重跑的做法。debug read 的資料從哪裡讀（例如 dirty line 在別核時）仍依 platform.md PF-8 決定。
+
 ## 4. 待決定
-
-### CB-7 Miss 處理完整流程（write-allocate）
-建議規格（被選中時執行）：
-1. 該 line 已在 cache 且狀態非 `INVALID`（只是權限不足）→ 直接送 `on_cpu` 給的交易（通常 `BusUpgr`）。
-2. 否則挑 victim：先挑狀態為 `INVALID` 的 way，沒有就挑 LRU。
-3. `on_evict(victim.state)` 為 true → 先做 `WriteBack`。
-4. 送 `BusRd`（讀）或 `BusRdX`（寫）→ snoop → `on_fill(bus_tx, shared)` 決定新狀態。
-5. 交易完成的同 cycle，hart 重新存取 L1（§3.3），此時 hit。
-- **狀態：** 待決定
-
-### CB-8 LRU 更新規則
-- **建議：** 本核的 hit 與 fill 更新 LRU；snoop **不**更新 LRU；被 invalidate 的 line 優先當 victim（見 CB-7 第 2 步）。
-- **狀態：** 待決定
 
 ### CB-9 Miss 分類的邊界情況
 - **問題：** (a) 寫到 S（只需升級權限）算 miss 嗎？(b) 影子 cache（全關聯 LRU）要不要跟著被 invalidate？(c) 一條 line 被 invalidate 後又因容量被擠掉，再存取算 coherence 還是 capacity？

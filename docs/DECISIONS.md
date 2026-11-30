@@ -236,3 +236,15 @@
 - **決定：** 只有 M、O 可以在 `on_snoop` 回傳 `supply_data = true`；E、S 不供應，資料來自 DMEM。fill 的資料取自供應者 line 當下的內容；`write_back = true` 時同 cycle 寫回 DMEM。匯流排在被選中時檢查 snoop 回應，「超過一個供應者」、「對 `BusUpgr` 供應」、「`write_back` 但未供應」立即報錯。規格見 cache_and_bus.md §3.6。取代 cache_and_bus.md 原建議的「M / O / E 供應」。
 - **理由：** RQ2 要把 MSI → MESI → MOESI 的差異各自歸因到一個狀態：E 的效果只剩「不上匯流排就變 M」，O 的效果是「供應資料、免寫回」；E 也供應會讓 MESI 的優勢混入供應政策。只有 dirty line 供應也是課本最常見的講法。匯流排收齊回應時就能判斷，當場報錯比等第 4 步 checker 直接，也能指出是哪一筆交易。
 - **替代方案：** M / O / E 供應（Illinois 式，c2c 較多，但混淆 RQ2 的歸因；可作為 M8 選做變體）；交給 checker 在第 4 步檢查（較晚發現，錯誤訊息較難對到交易）。
+
+## D039 — 2026-11-30 — Miss 處理流程：line 在否與交易帶資料分開判斷、victim 規則、選中內的順序（CB-7）
+- **提出者：** 楊凱鈞
+- **決定：** 是否挑 victim 只看 line 在不在（tag 相同且非 `INVALID`），是否填資料只看交易種類（`BusRd` / `BusRdX` 帶資料，`BusUpgr` 不帶）。victim 先挑編號最小的 `INVALID` way，否則 LRU；`on_evict` 為 false 的乾淨 line 直接丟掉、不上匯流排，但產生 evict Event。一次選中內固定為：`on_cpu` → victim → `shared` → 依 hart 編號 `on_snoop` → 檢查回應與寫回 → 填資料 → `on_fill` → 匯流排忙碌。規格見 cache_and_bus.md §3.7。
+- **理由：** `cache.py` 不寫死任何 coherence 狀態名稱（CLAUDE.md），也就不應假設 protocol 寫到 S 時回傳 `BusUpgr` 還是 `BusRdX`；兩個判斷分開後兩種寫法都能正確處理。固定的 victim 與內部順序讓模擬確定、程式能逐行對照文件。乾淨 victim 的 evict 不影響其他 cache，但教學上要看得到。
+- **替代方案：** 「line 在 → 一定是 `BusUpgr`」（cache 需要知道 protocol 細節）；`INVALID` way 任選或優先挑原本同 tag 的 way（後者對 UI 較直觀，但多一條規則）；乾淨 victim 不產生 Event（UI 看不到 line 為何消失）。
+
+## D040 — 2026-11-30 — 採真正的 LRU；debug read 沒有副作用；PLRU 列為選做（CB-8）
+- **提出者：** 楊凱鈞
+- **決定：** 每個 set 存一份 LRU → MRU 的 way 清單。本核 hit、本核交易被選中（含 `BusUpgr`）、交易完成後的重新存取都把該 line 設為 MRU；snoop 與 debug read 不更新。debug read 不改 LRU、狀態、統計，也不上匯流排。PLRU 列為 M8.3 選做（`l1d.replacement`）。規格見 cache_and_bus.md §3.8。
+- **理由：** 真正的 LRU 在硬體上昂貴，但在模擬器中只是一個 list，比 PLRU 的 bit tree 好讀，也是課本講 cache 時的預設假設；替換策略不是本專案的教學重點。RQ5 的 1 / 2-way 下兩者結果相同，只有 4-way 可能不同，於報告限制中註明（PLAN §1.4）。miss 分類的影子 cache 是全關聯 LRU（PLAN §2.6），主 cache 也用 LRU，conflict miss 才只反映關聯度、不混入替換策略的差異。debug read 若有副作用，檢視畫面就會改變模擬結果並破壞確定性重跑。
+- **替代方案：** tree PLRU（4-way 以上較擬真，但要另外解釋 bit tree）；主線提供 `l1d.replacement` 選項（多一組要測試與畫在 UI 的東西）。
