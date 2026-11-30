@@ -1,6 +1,6 @@
 # Cache 與匯流排設計
 
-> **狀態：骨架**——「待決定」項目討論中。定案後把該項改寫成規格（刪掉選項，只留結論與理由）；有取捨的另記 DECISIONS。
+> **狀態：定案**——CB-1～CB-10 已改寫成規格（§3，D034～D042）。之後要修改，照 CLAUDE.md 在同一個 PR 更新本文件並追加 DECISIONS。
 > **讀者：** 寫 `cache.py`、`bus.py`、`protocols/`、`checker.py`、`miss_classifier.py` 的人。
 > **上層文件：** PLAN §1.5、§2.1、§2.2、§2.6；D002（atomic bus）、D013（protocol 介面）。
 > 改了這裡描述的行為，要在同一個 PR 更新本文件。
@@ -18,7 +18,7 @@
 - 目前資料路徑為 `Hart → Bus → DMEM`；IMEM fetch 不經 Bus。
 - Bus 立即轉送 request，可同時等待多筆、不設 outstanding 上限，不仲裁、不增加延遲；同 cycle 到期依送出順序完成。
 - 等待使用 `yield`，與 DMEM 共用 request 狀態；每個 Hart 仍一次只等待一筆 memory request。
-- **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計，也不替 CB 待決規則定案。
+- **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計；接入 cache 時改照 §3 的規格（D034～D042）。
 
 ## 2. 位址切分（規格）
 32-bit 位址直接切成三段，tag 用完整位址的高位（不先減掉 DMEM 起始位址，學生對照反組譯比較直觀）：
@@ -78,7 +78,7 @@ c31 hart 0 開始下一條指令
 - miss 時 hart 排隊、stall。交易完成的**同一個 cycle**（第 1 步完成 → 第 2 步），hart 用 `pending_result` 的位址與值**只重新存取一次 L1**，此時必定 hit，接著寫回、PC 前進；下一個 cycle 才開始下一條指令。
 - **不重新 fetch / decode / execute，基本 cycles 不重算**：一次 miss 共 C + L cycles（§3.2 範例）。需要先 `WriteBack` 的 miss 依 §3.4 計時，完成方式相同。
 - **為什麼必定 hit：** line 在被選中時就已填好（§3.2）；到交易完成為止，匯流排被這筆交易佔住，沒有其他交易能 snoop 這條 line，請求方自己在 stall 也不會 evict 它。因此不需要重試機制，也不會 livelock。
-- **為什麼重新存取 L1，而不是由匯流排直接寫暫存器：** load 取值與 sign extension、store 寫進 line、LRU、checker 的最後寫入值（CB-10），都只有 hit 這一條路徑；Bus 也不必碰 hart 的暫存器。M5 的 AMO 同樣在 hit 路徑上一次完成讀－改－寫。
+- **為什麼重新存取 L1，而不是由匯流排直接寫暫存器：** load 取值與 sign extension、store 寫進 line、LRU、checker 的最後寫入值（§3.10），都只有 hit 這一條路徑；Bus 也不必碰 hart 的暫存器。M5 的 AMO 同樣在 hit 路徑上一次完成讀－改－寫。
 
 **統計規則：**
 - 一條指令的 hit / miss 只在**第一次**存取 L1 時判定與計數；miss classifier 的影子 cache 也只在這時更新。
@@ -189,14 +189,61 @@ victim 與請求的 line 位址不同，第 2 步與第 4 步的先後不影響�
 
 **debug read 沒有副作用：** UI 檢視 cache / 記憶體、ECALL write 讀 buffer 等 debug read，**不改** LRU、coherence 狀態、統計，也不上匯流排；否則「打開畫面看一眼」會改變模擬結果，也會破壞「後退一步」靠確定性重跑的做法。debug read 的資料從哪裡讀（例如 dirty line 在別核時）仍依 platform.md PF-8 決定。
 
-## 4. 待決定
+### 3.9 Hit / miss / upgrade 與 miss 分類（CB-9，D041）
+**每次第一次存取 L1 恰好落在一種**（§3.3：重新存取不計）：
+| 結果 | 判斷 |
+|---|---|
+| hit | line 在（tag 相同且非 `INVALID`），`on_cpu` 不需要匯流排 |
+| upgrade | line 在，但 `on_cpu` 要求上匯流排（例：寫到 S、MOESI 寫到 O；不論 protocol 回傳 `BusUpgr` 或 `BusRdX`） |
+| miss | line 不在 |
 
-### CB-9 Miss 分類的邊界情況
-- **問題：** (a) 寫到 S（只需升級權限）算 miss 嗎？(b) 影子 cache（全關聯 LRU）要不要跟著被 invalidate？(c) 一條 line 被 invalidate 後又因容量被擠掉，再存取算 coherence 還是 capacity？
-- **建議：** (a) 不算 miss，另計 `upgrades`（見 metrics.md）。(b) 不跟著 invalidate：影子 cache 只反映「容量夠不夠」，每次本核存取（hit 或 miss）都更新。(c) 依 PLAN §2.6 的判斷順序，coherence 優先：本 cache 記一份「被 invalidate 過、還沒重新取回」的 line 集合，命中即為 coherence miss。
-- **狀態：** 待決定
+- `hits + misses + upgrades` = L1 存取總數，`stats.py` 可用來自我檢查。
+- upgrade 不是 miss，不做 miss 分類；四種 miss 分類的總和 = `misses`。
+- §3.5 的競爭（寫 S 排隊、被選中時變成 `BusRdX`）在 cache 層仍記一次 upgrade。
 
-### CB-10 Checker 的「最後寫入值」
-- **問題：** data-value invariant「讀到的值等於最後寫入值」中的「最後」依什麼順序？
-- **建議：** 模擬器本身是循序執行的，「最後」= 模擬器實際執行寫入的順序。checker 維護一份影子記憶體 `last_written[address]`，每次寫入（hit 完成時）更新、每次 load 比對。
-- **狀態：** 待決定
+**Miss 分類**（`miss_classifier.py`，每核一份）依序判斷，取第一個成立的：
+1. **coherence：** line 在本核的「被 invalidate 集合」中。
+2. **cold：** line 不在本核的「曾經 fill 過集合」中。
+3. **capacity：** 影子 cache 也 miss。
+4. **conflict：** 其餘（影子 cache 會 hit，是 set 衝突造成的）。
+
+**被 invalidate 集合：**
+- **加入：** 本 cache 的 line 因 **snoop** 變成 `INVALID`（evict 不算）。
+- **移除：** 只在該 line **重新 fill 回本 cache** 時移除；invalidate 後該 way 被別的 line 佔走，也不移除。
+- 因此「被 invalidate 後又會被容量擠掉」的 line，再存取時記為 coherence（coherence 優先）。
+
+**曾經 fill 過集合：** 本 cache 每次 fill 時加入，不移除。
+
+**影子 cache：**
+- 全關聯、真正的 LRU（§3.8），容量 = `l1d.size / line_size` 條 line；只記 tag、不存資料。
+- 本核每次**第一次**存取 L1（hit、miss、upgrade 都算）時更新。snoop、重新存取、debug read 都不更新。
+- **不跟著 invalidate**：3C 分類原本是為單核定義的，影子 cache 只回答「容量夠不夠」，跟著 invalidate 會讓 capacity 混入 coherence 的效果。
+
+**限制（RQ5 的 README 要寫明）：** 另一種定義是「被 invalidate 過、而且影子 cache 會 hit，才算 coherence；影子 cache 也 miss 就算 capacity」，只計入「少了 invalidate 就真的會 hit」的 miss。主線採 coherence 優先，好懂且與 PLAN §2.6 的表一致；代價是小容量時 coherence miss 會比另一種定義多。
+
+### 3.10 Invariant checker（CB-10，D042）
+**checker 不是硬體。** 真實 cache 沒有影子記憶體；這對應晶片驗證時的參考模型（reference model）與 scoreboard，只存在於驗證環境，不會做進晶片。§3.9 miss classifier 的影子 cache 同理。因此：
+- **不影響模擬：** checker 與 miss classifier 不改任何 cache 狀態、不影響時序、不上匯流排。`system.check_invariants` 開或關，模擬結果（cycle 數、狀態、統計、最終記憶體）必須完全相同——要有測試驗證。
+- **程式碼標明身分：** `checker.py`、`miss_classifier.py` 是「一個 class 對應一個硬體元件」的例外，檔頭 docstring 寫明「這不是硬體，是驗證 / 量測用的工具」，並以硬體驗證的參考模型為例。
+- **UI 分開顯示：** 影子記憶體、影子 cache 不畫在 cache 面板裡；要顯示就放在獨立的「驗證 / 統計」區塊，避免學生誤以為 cache 有這些東西。
+
+**值的檢查（data-value invariant）：**
+- **影子記憶體：** 以 byte 為單位、與 DMEM 同大小的 `bytearray`；初始值 = ELF 載入後的 DMEM 內容（`.data` 已載入、`.bss` 已清零、stack 為 0），在 `System` 建立時複製。
+- **在 hit 路徑上做**（包含 §3.3 的重新存取，資料真正被讀寫的那一刻）：
+  - store：寫進 line 的同時，把相同 bytes 寫進影子記憶體。
+  - load：從 line 讀出值的同時，與影子記憶體的 bytes 比對；不一致**當場報錯**，列出 hart、PC、位址、期望值、實際值。
+- **「最後寫入」= 模擬器實際執行寫入的順序。** 本模擬器是 blocking、in-order 加 atomic bus，每個 load 都應剛好讀到影子記憶體的值，這等於檢查 sequential consistency。
+- debug read 不比對、不更新（§3.8）。M5：AMO 先比對讀到的值、再更新；SC 失敗不更新。
+
+**狀態的檢查（第 4 步，每個 cycle）：** 掃一次所有 cache 的所有 line。不寫死任何狀態名稱，用 D013 介面推導：
+- **可寫的狀態** = `on_cpu(state, "write")` 直接 hit、不需要匯流排（例：M，以及 MESI / MOESI 的 E）。
+- **dirty 的狀態** = `on_evict(state)` 回傳 true（例：M，以及 MOESI 的 O）。
+
+檢查兩條 invariant：
+1. **Single-Writer：** 任何 cache 的某條 line 是可寫的 → 其他 cache 的該 line 都必須是 `INVALID`。
+2. **只有一個 owner：** 同一條 line 最多一個 cache 是 dirty 的。
+
+套用到三個 protocol，與 PLAN §7 第 4 點「最多一個 M / E（MOESI 另含最多一個 O）；有 M / E 時其他核必為 I」等價。**前提：** protocol 的四個方法都是沒有副作用的純函式，只依參數回傳結果（protocol 單元測試要檢查）。
+
+- 值的檢查與狀態的檢查都由 `system.check_invariants` 控制；核心數多的 headless 實驗可以關掉。
+- **Golden model 的提醒（PLAN §7 第 5 點）：** 執行結束時 dirty 資料可能還在 cache 裡，比對最終記憶體要用「cache 優先」的 debug read 讀出，不能直接讀 DMEM。

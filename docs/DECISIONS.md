@@ -248,3 +248,15 @@
 - **決定：** 每個 set 存一份 LRU → MRU 的 way 清單。本核 hit、本核交易被選中（含 `BusUpgr`）、交易完成後的重新存取都把該 line 設為 MRU；snoop 與 debug read 不更新。debug read 不改 LRU、狀態、統計，也不上匯流排。PLRU 列為 M8.3 選做（`l1d.replacement`）。規格見 cache_and_bus.md §3.8。
 - **理由：** 真正的 LRU 在硬體上昂貴，但在模擬器中只是一個 list，比 PLRU 的 bit tree 好讀，也是課本講 cache 時的預設假設；替換策略不是本專案的教學重點。RQ5 的 1 / 2-way 下兩者結果相同，只有 4-way 可能不同，於報告限制中註明（PLAN §1.4）。miss 分類的影子 cache 是全關聯 LRU（PLAN §2.6），主 cache 也用 LRU，conflict miss 才只反映關聯度、不混入替換策略的差異。debug read 若有副作用，檢視畫面就會改變模擬結果並破壞確定性重跑。
 - **替代方案：** tree PLRU（4-way 以上較擬真，但要另外解釋 bit tree）；主線提供 `l1d.replacement` 選項（多一組要測試與畫在 UI 的東西）。
+
+## D041 — 2026-11-30 — Upgrade 的通則定義、影子 cache 不跟著 invalidate、coherence 優先（CB-9、MET-1）
+- **提出者：** 楊凱鈞
+- **決定：** 第一次存取 L1 恰好是 hit / miss / upgrade 其中一種；upgrade = line 在但 `on_cpu` 要求上匯流排，不算 miss。miss 依 coherence → cold → capacity → conflict 判斷；「被 invalidate 集合」在 snoop 使 line 變 `INVALID` 時加入、重新 fill 時才移除。影子 cache（全關聯、LRU）只在本核第一次存取時更新，不跟著 invalidate。規格見 cache_and_bus.md §3.9；MET-1 同時定案。
+- **理由：** 用「line 在不在」定義 upgrade，cache 層不必知道 protocol 回傳哪種交易（與 §3.7 一致），三者互斥也提供自我檢查。影子 cache 只回答「容量夠不夠」，跟著 invalidate 會讓 capacity 混入 coherence。coherence 優先好懂，與 PLAN §2.6 的表一致。
+- **替代方案：** 只有「被 invalidate 且影子 cache 會 hit」才算 coherence（較精確，排除反正會被擠掉的情況，但兩種分類綁在一起、較難講解；小容量時兩者差距較大，寫入 RQ5 限制）；upgrade 算成 coherence miss（部分課本的算法，但資料其實還在 cache）。
+
+## D042 — 2026-11-30 — Checker：byte 影子記憶體在 hit 路徑上比對；狀態 invariant 由 protocol 介面推導；checker 不是硬體（CB-10）
+- **提出者：** 楊凱鈞
+- **決定：** 值的檢查用與 DMEM 同大小的 byte 影子記憶體（初始值 = ELF 載入後的 DMEM），在 hit 路徑上 store 時更新、load 時比對，不一致當場報錯。狀態的檢查在第 4 步每 cycle 全掃：可寫 = `on_cpu(state, "write")` 直接 hit，dirty = `on_evict(state)` 為 true；檢查 Single-Writer 與「只有一個 owner」。protocol 方法須為純函式。checker 與 miss classifier 不影響模擬（開關 `check_invariants` 結果相同）、檔頭標明不是硬體、UI 分開顯示。規格見 cache_and_bus.md §3.10。
+- **理由：** byte 為單位不必處理部分寫入的合併；在 load 當下比對，錯誤能直接對到指令。直接寫「最多一個 M/E/O」會讓 `checker.py` 寫死狀態名稱，違反「protocol 邏輯只在 `rvcoh/protocols/`」；用既有介面推導，三個 protocol 下等價。影子記憶體對應硬體驗證的參考模型與 scoreboard，真實 cache 沒有，要明確區隔以免學生誤會。
+- **替代方案：** 以 word 為單位（需合併 byte / half store）；值的檢查也延到第 4 步（要先記下本 cycle 所有 load，錯誤較難對到指令）；checker 寫死各 protocol 的狀態名稱，或在 D013 介面新增 `is_writable()` / `is_dirty()`（多兩個方法，且與 `on_cpu` / `on_evict` 重複）。
