@@ -4,7 +4,7 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
 **最後更新：** 2026-11-30
-**目前里程碑：** M1 模擬器基礎元件進行中；M3 的規格（cache_and_bus.md）已定案
+**目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
 - 已定案的總體設計見 DECISIONS D005–D042；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。
@@ -22,9 +22,12 @@
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
 
 ## 進行中
-- M3.0（楊凱鈞）：PR #6 待 review；追蹤表「實際完成」填 2026-11-30，若合併日不同，合併前更新。
-- 吳宗喬：M0.5 / M1.4 / M1.5 / M1.6 / M4.1 部分完成（Event 欄位、EBREAK 執行、atomic、正式 headless、一次一筆＋round-robin 待後續）。
-  - 追蹤表中 M0.3、M1.1、M1.2、M1.3 仍標「審查中」，但 PR #5 已合併——請吳宗喬改為「完成」並填實際完成日。
+- PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
+  - M0.3：GUIDE 改用 xPack `riscv-none-elf-gcc`；xPack 15.2.0-1 重編後有 3 個整合測試因寫死 cycle 數失敗，需處理。
+  - M1.1：補 `tests/unit/test_config.py`。
+  - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
+  - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
+- M0.4（楊凱鈞）：README 草稿，PR #7（draft）。
 
 ## 下一步
 1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。在此之前照文件在 YAML 寫 `bus:` 會因「不認得的 section」報錯。
