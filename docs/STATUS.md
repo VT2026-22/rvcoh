@@ -21,7 +21,7 @@
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
 - **M4.5 匯流排延遲抖動**（D043，取代 D014 第 2 項）：`system.seed` + `bus.latency_jitter`（預設 0 = 關閉，既有 cycle 數不變）。Bus 以私有 `random.Random(seed)` 每筆 request 抽 `0..N` 額外 cycles；同 seed 結果完全相同，換 seed 改變交錯。`tests/integration/test_race_jitter.py`：雙核無鎖 `counter++` ×20，jitter 0 時同步、counter = 20；jitter 10 時依 seed 得到 20–22。全專案 1268 tests 通過。
-- **M3.1 `cache.py`**（分支 `feat/m3.1-cache`）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。尚未接入 Hart / Bus。全專案 1290 tests 通過。
+- **M3.1 `cache.py`**（PR #11）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。依 review 修正：`line_size` ≥ 4、存取參數在改動狀態 / LRU 前先驗證（D044）。尚未接入 Hart / Bus。全專案 1329 tests 通過。
 
 ## 進行中
 - PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
@@ -29,7 +29,7 @@
   - M1.1：補 `tests/unit/test_config.py`。
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
-- M3.1（楊凱鈞）：PR #11（draft），待 review。
+- M3.1（楊凱鈞）：PR #11（draft），已依張毓倫的 review（P2 / P3）修正並 rebase 到 `main`，待再次 review。
 
 ## 下一步
 1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。`BusConfig` 已隨 M4.5 建立（目前只有 `latency_jitter`），在此之前 YAML 寫 `bus.c2c_latency` 會因「不認得的欄位」報錯。

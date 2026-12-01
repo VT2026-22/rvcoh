@@ -11,7 +11,7 @@ import random
 import pytest
 
 from rvcoh.cache import HIT, MISS, UPGRADE, Cache
-from rvcoh.config import CacheConfig
+from rvcoh.config import CacheConfig, Config
 from rvcoh.memory import DMEM_BASE
 
 GEOMETRIES = [  # (size, line_size, assoc)
@@ -95,6 +95,22 @@ def test_size_that_is_not_whole_sets_is_rejected():
         make_cache(size=96, line_size=16, assoc=2)
 
 
+@pytest.mark.parametrize("exponent", [0, 1])
+def test_line_smaller_than_a_word_is_rejected(exponent):
+    with pytest.raises(ValueError, match="line_size must be at least 4"):
+        Config.from_mapping({"l1d": {"line_size": f"2^{exponent}"}})
+    with pytest.raises(ValueError, match="line_size must be at least 4"):
+        make_cache(line_size=2**exponent)
+
+
+def test_minimum_line_size_supports_word_accesses():
+    config = Config.from_mapping({"l1d": {"line_size": "2^2"}})
+    cache = Cache(config.l1d, ToyProtocol())
+    bring_in(cache, DMEM_BASE, "write")
+    assert cache.access(DMEM_BASE, "write", 4, 0x12345678).kind == HIT
+    assert cache.access(DMEM_BASE, "read", 4).value == 0x12345678
+
+
 # ---- Hart side ----------------------------------------------------------
 
 
@@ -147,6 +163,41 @@ def test_access_crossing_a_line_is_rejected():
     cache = make_cache(size=128, line_size=4, assoc=2)
     with pytest.raises(ValueError, match="crosses"):
         cache.access(DMEM_BASE + 2, "read", 4)
+
+
+@pytest.mark.parametrize(
+    ("op", "size", "value", "error"),
+    [
+        ("write", 4, None, TypeError),
+        ("write", 4, "1", TypeError),
+        ("read", 0, None, ValueError),
+        ("read", -1, None, ValueError),
+        ("invalid", 4, 1, ValueError),
+    ],
+)
+def test_rejected_access_preserves_line_and_lru_victim(op, size, value, error):
+    cache = make_cache()
+    first, second, incoming = same_set_addresses(cache, 3)
+    data = bytes(range(cache.line_size))
+    bring_in(cache, first, "write", data)
+    bring_in(cache, second, "read")
+    state = cache.state_of(first)
+
+    with pytest.raises(error):
+        cache.access(first, op, size, value)
+
+    assert cache.state_of(first) == state
+    assert cache.line_data(first) == data
+    _, eviction = cache.allocate(incoming)
+    assert eviction.address == first
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_debug_read_rejects_nonpositive_size(size):
+    cache = make_cache()
+    bring_in(cache, DMEM_BASE, "read")
+    with pytest.raises(ValueError, match="size must be positive"):
+        cache.debug_read(DMEM_BASE, size)
 
 
 def test_protocol_claiming_hit_on_absent_line_is_an_error():

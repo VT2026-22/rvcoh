@@ -65,9 +65,8 @@ class Cache:
     """A set-associative, write-back, write-allocate L1 data cache."""
 
     def __init__(self, config: CacheConfig, protocol):
+        config.validate()
         num_sets = config.size // (config.line_size * config.assoc)
-        if num_sets * config.line_size * config.assoc != config.size or num_sets & (num_sets - 1):
-            raise ValueError("l1d.size / (line_size * assoc) must be a power of two")
         self.protocol = protocol  # MSI / MESI / MOESI object that owns state meanings
         self.line_size = config.line_size
         self.assoc = config.assoc
@@ -120,6 +119,10 @@ class Cache:
         changes nothing and returns the bus transaction the Hart must queue.
         """
         self._check_inside_line(address, size)
+        if op not in ("read", "write"):
+            raise ValueError('cache operation must be "read" or "write"')
+        if op == "write" and type(value) is not int:
+            raise TypeError("cache write value must be an integer")
         way = self.find_way(address)
         state = self.protocol.INVALID if way is None else self._line(address, way).state
         new_state, bus_tx = self.protocol.on_cpu(state, op)
@@ -213,6 +216,10 @@ class Cache:
         return self.sets[index][way]
 
     def _check_inside_line(self, address: int, size: int) -> None:
+        if type(size) is not int:
+            raise TypeError("cache access size must be an integer")
+        if size <= 0:
+            raise ValueError("cache access size must be positive")
         _, _, offset = self.split(address)
         if offset + size > self.line_size:
             raise ValueError(
