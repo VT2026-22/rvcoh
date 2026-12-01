@@ -377,7 +377,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 完成 | 楊凱鈞 | | 2026-11-24 | 2026-11-24 | #2 | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015）；Python ≥ 3.10（D016）；`test_layering.py` 自動檢查 `rvcoh/` 不 import UI/繪圖套件 |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
 | M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：two_harts / hello_harts / rv32im 的 C → .s → ELF 與 GUIDE 已完成。待補：GUIDE 改用 xPack `riscv-none-elf-gcc`（目前寫 WSL `riscv64-unknown-elf-gcc` 10.2.0）；以 xPack 15.2.0-1 重編後 3 個整合測試因寫死 cycle 數失敗（742→744、880→879），需改測試或重編 ELF 並更新數字 |
-| M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 未開始 | | | | | | 每位協作者裝好後在備註登記 |
+| M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 完成 | 楊凱鈞 | 吳宗喬（合併） | | 2026-11-30 | #7 | 每位協作者裝好後在備註登記 |
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄。待補：Event 欄位與 cache / 仲裁架構 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
@@ -394,11 +394,11 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 進行中 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch） | 2026-12-04 | | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
-| M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
+| M3.3 | `miss_classifier.py`（影子 cache） | 進行中 | 楊凱鈞 | | 2026-12-04 | | | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-10） | 完成 | 楊凱鈞 | | 2026-12-04 | 2026-12-04 | #14 | MET-2～MET-10 照提案建議定案（D045～D053，含新增 MET-8 量測範圍、MET-9 結束時間、MET-10 抖動重複執行），CFG-5 一併定案（D049）；MET-8 的 ROI 於 M7.0 前再議；M7 前定稿 |
 | M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：暫時性 Bus（多筆重疊、依送出順序完成、不加延遲）與多核 System。待補：一次一筆＋round-robin / snoop（D032） |
-| M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 未開始 | | | | | | |
+| M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 進行中 | 楊凱鈞 | | 2026-12-04 | | | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 進行中 | 楊凱鈞 | | 2026-12-03 | | | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |

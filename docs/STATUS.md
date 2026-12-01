@@ -20,6 +20,9 @@
   - §3.6 只有 dirty 的 M、O 供應資料；§3.7 miss 流程與 victim 規則；§3.8 真正的 LRU
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
+- M0.4 README 工具鏈安裝說明（PR #7）已於 2026-11-30 合併。
+- **M3.3 `miss_classifier.py`**（分支 `feat/m3.3-miss-classifier`）：依 §3.9 分 coherence / cold / capacity / conflict；`record_access` / `record_fill` / `record_invalidate` 三個事件，影子 cache 全關聯 LRU、不跟著 invalidate。不是硬體、不影響模擬；尚未接入。全專案 1271 tests 通過。
+- **M4.2 MSI**（分支 `feat/m4.2-msi`）：`docs/protocols/msi.md`（狀態、CPU / fill / snoop / evict 四張表、S1 範例）與 `rvcoh/protocols/msi.py`。`tests/unit/test_msi.py` 讀文件表格逐列比對、檢查 §3.6 供應規則與純函式。慣例見 D054（不可能組合報錯、`on_evict(I)` 為 false），MESI / MOESI 照做。全專案 1284 tests 通過。
 - **M4.5 匯流排延遲抖動**（D043，取代 D014 第 2 項）：`system.seed` + `bus.latency_jitter`（預設 0 = 關閉，既有 cycle 數不變）。Bus 以私有 `random.Random(seed)` 每筆 request 抽 `0..N` 額外 cycles；同 seed 結果完全相同，換 seed 改變交錯。`tests/integration/test_race_jitter.py`：雙核無鎖 `counter++` ×20，jitter 0 時同步、counter = 20；jitter 10 時依 seed 得到 20–22。全專案 1268 tests 通過。
 - **M3.1 `cache.py`**（PR #11，已合併）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。依 review 修正：`line_size` ≥ 4、存取參數在改動狀態 / LRU 前先驗證（D044）。尚未接入 Hart / Bus。全專案 1329 tests 通過。
 
