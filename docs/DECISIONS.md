@@ -274,3 +274,9 @@
 - **理由：** 單次存取不得跨越 line，line 小於一個 word 時連對齊的 `LW` / `SW` 都會失敗，這種設定沒有教學或實驗價值。先驗證再改動，才能確保被拒絕的存取不改變 LRU 順序，維持確定性。
 - **替代方案：** 允許 1、2 bytes 的 line，並把一次存取拆成多條 line（違反「單次存取不跨 line」，hit / miss 判定變複雜）；只在 Hart 端檢查參數（`Cache` 單獨使用或測試時仍可能留下半套狀態）。
 - **影響：** CFG-4 的 line size 下限改為已定案；`line_size` > 64 的警告與 latency 警告仍待決定。
+
+## D054 — 2026-12-01 — Protocol 實作慣例：不可能的組合報錯、`on_evict(INVALID)` 回傳 false、測試直接讀文件表格
+- **提出者：** 楊凱鈞
+- **決定：** (1) `docs/protocols/<p>.md` 的每張表都要涵蓋所有「狀態 × op / 交易」組合；依 invariant 不可能發生的組合（例：MSI 的 `M` 收到 `BusUpgr`）在表中標「報錯」，程式拋 `ValueError`。未知的狀態、op、交易名稱也拋 `ValueError`。(2) `on_evict(INVALID)` 回傳 false、不報錯，因為 checker 每 cycle 對所有 line（含 `INVALID`）呼叫 `on_evict`（cache_and_bus.md §3.10）。(3) `tests/unit/test_<p>.py` 讀取 `<p>.md` 的 Markdown 表格逐列比對程式，並檢查表格涵蓋所有組合，讓「改一邊就改另一邊」由測試保證。MSI 的 `S` 寫入送 `BusUpgr`，依 PLAN S4 與 D038 的既有說法。
+- **理由：** 不可能的組合若默默回傳某個值，protocol 或匯流排的 bug 會變成錯誤的狀態一路傳下去，到 checker 才發現；當場報錯最容易定位。表格完整列出所有組合，學生不必猜「沒寫的情況會怎樣」。測試讀文件可避免文件與程式各自修改後不一致（CLAUDE.md 要求一一對應）。
+- **替代方案：** 不可能的組合回傳不變的狀態（較寬鬆，但隱藏 bug）；測試手寫一份期望值（與文件會各自漂移）。

@@ -398,7 +398,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-7） | 未開始 | | | | | | 骨架已建立；M3.2 前出初版，M7 前定稿 |
 | M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：暫時性 Bus（多筆重疊、依送出順序完成、不加延遲）與多核 System。待補：一次一筆＋round-robin / snoop（D032） |
-| M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 未開始 | | | | | | |
+| M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 進行中 | 楊凱鈞 | | 2026-12-04 | | | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 進行中 | 楊凱鈞 | | 2026-12-03 | | | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |

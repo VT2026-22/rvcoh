@@ -7,7 +7,7 @@
 **目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
-- 已定案的總體設計見 DECISIONS D005–D043；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。
+- 已定案的總體設計見 DECISIONS D005–D044；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。
 - M0.1 repo 設定（#2）、M0.2 runtime（#4）完成。runtime 的 ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）。
 - PR #5（吳宗喬，2026-11-30 合併）：config、ELF loader、IMEM / DMEM、decoder（48 條）、hart（47 條，RV32IM + FENCE + ECALL exit / write）、暫時性 Bus、System cycle 模型、CLI，以及 two_harts / hello_harts / isa_tests/rv32im 範例。全專案 1239 tests 通過。
   - 目前 `System.step()` 順序：DMEM → Bus → Hart（依 ID）；Bus 允許多筆重疊、不仲裁、不加延遲（D029～D032）。尚無 cache / snoop / checker / Event。
@@ -20,6 +20,7 @@
   - §3.6 只有 dirty 的 M、O 供應資料；§3.7 miss 流程與 victim 規則；§3.8 真正的 LRU
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
+- **M4.2 MSI**（分支 `feat/m4.2-msi`）：`docs/protocols/msi.md`（狀態、CPU / fill / snoop / evict 四張表、S1 範例）與 `rvcoh/protocols/msi.py`。`tests/unit/test_msi.py` 讀文件表格逐列比對、檢查 §3.6 供應規則與純函式。慣例見 D054（不可能組合報錯、`on_evict(I)` 為 false），MESI / MOESI 照做。全專案 1284 tests 通過。
 - **M4.5 匯流排延遲抖動**（D043，取代 D014 第 2 項）：`system.seed` + `bus.latency_jitter`（預設 0 = 關閉，既有 cycle 數不變）。Bus 以私有 `random.Random(seed)` 每筆 request 抽 `0..N` 額外 cycles；同 seed 結果完全相同，換 seed 改變交錯。`tests/integration/test_race_jitter.py`：雙核無鎖 `counter++` ×20，jitter 0 時同步、counter = 20；jitter 10 時依 seed 得到 20–22。全專案 1268 tests 通過。
 - **M3.1 `cache.py`**（PR #11）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。依 review 修正：`line_size` ≥ 4、存取參數在改動狀態 / LRU 前先驗證（D044）。尚未接入 Hart / Bus。全專案 1329 tests 通過。
 
