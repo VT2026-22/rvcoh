@@ -1,4 +1,4 @@
-"""One private L1 data cache: sets of ways, true LRU and write-back storage.
+"""One private L1 data cache with pluggable replacement and write-back storage.
 
 Each Hart owns one Cache. An address is cut into tag | index | offset
 (docs/cache_and_bus.md §2); the index picks a set, and the tag is compared
@@ -19,6 +19,7 @@ to and from the bus.
 from dataclasses import dataclass
 
 from rvcoh.config import CacheConfig
+from rvcoh.replacement import LRU, ReplacementPolicy
 
 HIT = "hit"  # line present and the protocol allows the access without the bus
 UPGRADE = "upgrade"  # line present, but the protocol needs a bus transaction
@@ -64,7 +65,9 @@ class SnoopReply:
 class Cache:
     """A set-associative, write-back, write-allocate L1 data cache."""
 
-    def __init__(self, config: CacheConfig, protocol):
+    def __init__(
+        self, config: CacheConfig, protocol, *, replacement_policy: ReplacementPolicy | None = None
+    ):
         config.validate()
         num_sets = config.size // (config.line_size * config.assoc)
         self.protocol = protocol  # MSI / MESI / MOESI object that owns state meanings
@@ -77,8 +80,16 @@ class Cache:
             [CacheLine(0, protocol.INVALID, bytearray(self.line_size)) for _ in range(self.assoc)]
             for _ in range(self.num_sets)
         ]
-        # Per set: way numbers ordered from least to most recently used.
-        self.lru = [list(range(self.assoc)) for _ in range(self.num_sets)]
+        self.replacement_policy = (
+            LRU(self.num_sets, self.assoc) if replacement_policy is None else replacement_policy
+        )
+
+    @property
+    def lru(self) -> list[list[int]]:
+        """Expose the way order when this cache uses LRU."""
+        if not isinstance(self.replacement_policy, LRU):
+            raise AttributeError("this cache does not use LRU")
+        return self.replacement_policy.order
 
     # ---- Address fields -------------------------------------------------
 
@@ -111,12 +122,23 @@ class Cache:
 
     # ---- Hart side ------------------------------------------------------
 
-    def access(self, address: int, op: str, size: int, value: int | None = None) -> AccessResult:
+    def access(
+        self,
+        address: int,
+        op: str,
+        size: int,
+        value: int | None = None,
+        *,
+        cycle: int | None = None,
+        after_fill: bool = False,
+    ) -> AccessResult:
         """Load (op="read") or store (op="write") through the cache.
 
         A hit completes now: the state changes as the protocol says, the data
-        is read or written, and the line becomes MRU. An upgrade or a miss
-        changes nothing and returns the bus transaction the Hart must queue.
+        is read or written, and the policy records the access. Set after_fill
+        on the retry of a request whose line was newly inserted for it.
+        That retry uses the insertion as its replacement event. An upgrade
+        or miss changes nothing and returns the bus transaction to queue.
         """
         self._check_inside_line(address, size)
         if op not in ("read", "write"):
@@ -134,16 +156,19 @@ class Cache:
         line = self._line(address, way)
         line.state = new_state
         _, index, offset = self.split(address)
-        self._make_mru(index, way)
         if op == "read":
             loaded = int.from_bytes(line.data[offset : offset + size], "little")
-            return AccessResult(HIT, value=loaded)
-        mask = (1 << (size * 8)) - 1
-        line.data[offset : offset + size] = (value & mask).to_bytes(size, "little")
-        return AccessResult(HIT)
+            result = AccessResult(HIT, value=loaded)
+        else:
+            mask = (1 << (size * 8)) - 1
+            line.data[offset : offset + size] = (value & mask).to_bytes(size, "little")
+            result = AccessResult(HIT)
+        if not after_fill:
+            self.replacement_policy.on_access(index, way, cycle)
+        return result
 
     def debug_read(self, address: int, size: int) -> int | None:
-        """Read a present line for the UI without changing LRU, state or data.
+        """Read a present line for the UI without changing metadata, state or data.
 
         Returns None when the line is not present; the caller then decides
         where else to look (platform.md PF-8).
@@ -157,28 +182,32 @@ class Cache:
 
     # ---- Bus side: the requesting cache ---------------------------------
 
-    def allocate(self, address: int) -> tuple[int, Eviction | None]:
+    def allocate(self, address: int, *, cycle: int | None = None) -> tuple[int, Eviction | None]:
         """Pick the way that will hold this line (§3.7).
 
         A present line keeps its way. Otherwise the victim is the lowest
-        INVALID way, or else the LRU way; a valid victim is evicted and
+        INVALID way, or else the policy's choice; a valid victim is evicted and
         returned so the bus can write it back when needed.
         """
         way = self.find_way(address)
         if way is not None:
             return way, None
         _, index, _ = self.split(address)
-        way = self._choose_victim(index)
-        return way, self._evict(index, way)
+        way = self._choose_victim(index, cycle)
+        return way, self._evict(index, way, cycle)
 
-    def fill(self, address: int, way: int, state: str, data: bytes | None) -> None:
-        """Install the line in a way chosen by allocate() and make it MRU.
+    def fill(
+        self, address: int, way: int, state: str, data: bytes | None, *, cycle: int | None = None
+    ) -> None:
+        """Install the line in a way chosen by allocate() and notify the policy.
 
         data is None for a transaction that carries no data (BusUpgr): the
         line keeps its bytes and only its state changes.
         """
         tag, index, _ = self.split(address)
         line = self.sets[index][way]
+        was_valid = line.state != self.protocol.INVALID
+        same_line = was_valid and line.tag == tag
         if data is not None:
             if len(data) != self.line_size:
                 raise ValueError(f"fill data must be {self.line_size} bytes")
@@ -187,7 +216,11 @@ class Cache:
             raise ValueError("a fill without data needs the line to be present already")
         line.tag = tag
         line.state = state
-        self._make_mru(index, way)
+        is_valid = state != self.protocol.INVALID
+        if was_valid and (not same_line or not is_valid):
+            self.replacement_policy.on_remove(index, way, cycle)
+        if is_valid and not same_line:
+            self.replacement_policy.on_insert(index, way, cycle)
 
     def line_data(self, address: int) -> bytes:
         """Return a copy of a present line's bytes."""
@@ -198,8 +231,8 @@ class Cache:
 
     # ---- Bus side: the other caches -------------------------------------
 
-    def snoop(self, address: int, bus_tx: str) -> SnoopReply:
-        """React to another cache's transaction; LRU is not updated (§3.8)."""
+    def snoop(self, address: int, bus_tx: str, *, cycle: int | None = None) -> SnoopReply:
+        """React to another cache's transaction and report invalidations to the policy."""
         way = self.find_way(address)
         if way is None:
             return SnoopReply(False, False, None)
@@ -207,6 +240,9 @@ class Cache:
         new_state, supply_data, write_back = self.protocol.on_snoop(line.state, bus_tx)
         data = bytes(line.data) if supply_data else None
         line.state = new_state
+        if new_state == self.protocol.INVALID:
+            _, index, _ = self.split(address)
+            self.replacement_policy.on_remove(index, way, cycle)
         return SnoopReply(supply_data, write_back, data)
 
     # ---- Internal helpers -----------------------------------------------
@@ -226,13 +262,16 @@ class Cache:
                 f"{size}-byte access at 0x{address:08x} crosses a {self.line_size}-byte line"
             )
 
-    def _choose_victim(self, index: int) -> int:
+    def _choose_victim(self, index: int, cycle: int | None) -> int:
         for way, line in enumerate(self.sets[index]):
             if line.state == self.protocol.INVALID:
                 return way
-        return self.lru[index][0]
+        way = self.replacement_policy.choose_victim(index, cycle)
+        if type(way) is not int or not 0 <= way < self.assoc:
+            raise ValueError(f"replacement policy returned an invalid way: {way!r}")
+        return way
 
-    def _evict(self, index: int, way: int) -> Eviction | None:
+    def _evict(self, index: int, way: int, cycle: int | None) -> Eviction | None:
         line = self.sets[index][way]
         if line.state == self.protocol.INVALID:
             return None
@@ -242,9 +281,5 @@ class Cache:
             self.protocol.on_evict(line.state),
         )
         line.state = self.protocol.INVALID
+        self.replacement_policy.on_remove(index, way, cycle)
         return eviction
-
-    def _make_mru(self, index: int, way: int) -> None:
-        order = self.lru[index]
-        order.remove(way)
-        order.append(way)

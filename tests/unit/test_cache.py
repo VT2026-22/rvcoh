@@ -51,8 +51,9 @@ class ToyProtocol:
         return state == "dirty"
 
 
-def make_cache(size=1024, line_size=16, assoc=2):
-    return Cache(CacheConfig(size=size, line_size=line_size, assoc=assoc), ToyProtocol())
+def make_cache(size=1024, line_size=16, assoc=2, *, replacement_policy=None):
+    config = CacheConfig(size=size, line_size=line_size, assoc=assoc)
+    return Cache(config, ToyProtocol(), replacement_policy=replacement_policy)
 
 
 def bring_in(cache, address, op, data=None):
@@ -69,6 +70,96 @@ def same_set_addresses(cache, count, index=0):
     """Addresses of `count` different lines that all map to the same set."""
     stride = cache.num_sets * cache.line_size
     return [DMEM_BASE + index * cache.line_size + n * stride for n in range(count)]
+
+
+class FIFO:
+    """A student-style policy that records insertion order and hook timing."""
+
+    def __init__(self):
+        self.order = {}
+        self.events = []
+
+    def choose_victim(self, index, cycle):
+        self.events.append(("choose", index, cycle))
+        return self.order[index][0]
+
+    def on_insert(self, index, way, cycle):
+        self.events.append(("insert", index, way, cycle))
+        self.order.setdefault(index, []).append(way)
+
+    def on_access(self, index, way, cycle):
+        self.events.append(("access", index, way, cycle))
+
+    def on_remove(self, index, way, cycle):
+        self.events.append(("remove", index, way, cycle))
+        self.order[index].remove(way)
+
+
+def test_fifo_hooks_follow_allocation_and_access_cycles():
+    policy = FIFO()
+    cache = make_cache(size=64, replacement_policy=policy)
+    first, second, third = same_set_addresses(cache, 3, index=1)
+
+    assert cache.access(first, "write", 4, 99, cycle=10).kind == MISS
+    assert policy.events == []
+    assert cache.allocate(first, cycle=12) == (0, None)
+    cache.fill(first, 0, "dirty", bytes(16), cycle=12)
+    assert cache.access(first, "write", 4, 99, after_fill=True, cycle=32).kind == HIT
+    assert cache.allocate(second, cycle=36) == (1, None)
+    cache.fill(second, 1, "clean", bytes(16), cycle=36)
+    assert cache.access(first, "read", 4, cycle=40).value == 99
+    assert cache.debug_read(first, 4) == 99
+
+    way, eviction = cache.allocate(third, cycle=43)
+    assert way == 0  # FIFO still evicts first even after its recent hit.
+    assert eviction.address == first and eviction.write_back
+    assert eviction.data[:4] == b"\x63\x00\x00\x00"
+    cache.fill(third, way, "clean", bytes(16), cycle=43)
+    assert policy.events == [
+        ("insert", 1, 0, 12),
+        ("insert", 1, 1, 36),
+        ("access", 1, 0, 40),
+        ("choose", 1, 43),
+        ("remove", 1, 0, 43),
+        ("insert", 1, 0, 43),
+    ]
+
+
+def test_upgrade_and_snoop_policy_events():
+    policy = FIFO()
+    cache = make_cache(size=32, replacement_policy=policy)
+    first, second, third = same_set_addresses(cache, 3)
+    bring_in(cache, first, "read")
+    bring_in(cache, second, "read")
+    assert cache.access(first, "write", 4, 7, cycle=4).kind == UPGRADE
+    assert cache.allocate(first, cycle=6) == (0, None)
+    cache.fill(first, 0, "dirty", None, cycle=6)
+    assert cache.access(first, "write", 4, 7, cycle=8).kind == HIT
+    cache.snoop(first, "BusRd", cycle=9)
+    cache.snoop(first, "BusRdX", cycle=10)
+    cache.snoop(first, "BusRdX", cycle=11)
+    assert cache.allocate(third, cycle=12) == (0, None)
+    cache.fill(third, 0, "clean", bytes(16), cycle=12)
+    assert policy.events == [
+        ("insert", 0, 0, None),
+        ("insert", 0, 1, None),
+        ("access", 0, 0, 8),
+        ("remove", 0, 0, 10),
+        ("insert", 0, 0, 12),
+    ]
+
+
+def test_invalid_policy_victim_leaves_resident_lines_in_place():
+    policy = FIFO()
+    cache = make_cache(size=32, replacement_policy=policy)
+    first, second, third = same_set_addresses(cache, 3)
+    bring_in(cache, first, "read")
+    bring_in(cache, second, "read")
+    policy.order[0][0] = -1
+    with pytest.raises(ValueError, match="invalid way"):
+        cache.allocate(third)
+    assert cache.find_way(first) == 0
+    assert cache.find_way(second) == 1
 
 
 # ---- Address fields -----------------------------------------------------
