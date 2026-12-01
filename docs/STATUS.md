@@ -30,7 +30,7 @@
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
 - 楊凱鈞的 draft PR：#12 M4.2 MSI、#13 M3.3 miss classifier，待 review。
-- M3.5（楊凱鈞）：`metrics.md` 初版（分支 `docs/m3.5-metrics`）：MET-2～MET-10 照提案建議定案（D045～D053），CFG-5 一併定案（D049）；§3 列出 10 條交叉檢查給 `stats.py` 測試用。尚未開 PR。
+- M3.5（楊凱鈞）：`metrics.md` 初版（分支 `docs/m3.5-metrics`）：MET-2～MET-10 照提案建議定案（D045～D053），CFG-5 一併定案（D049）；§3 列出 10 條交叉檢查給 `stats.py` 測試用。PR #14（draft），預計 2026-12-04 合併。
 
 ## 下一步
 1. **M3.2 `stats.py`** 可以開工：指標與計數時點照 metrics.md §1、§2，測試照 §3 交叉檢查；CSV 輸出（MET-6）在 M7 的 `experiments/rqN_*/run.py` 做，`stats.py` 只負責計數。
