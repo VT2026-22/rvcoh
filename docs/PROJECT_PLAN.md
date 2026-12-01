@@ -61,7 +61,7 @@
 
 **研究方法：**
 - 每個 RQ 一個資料夾 `experiments/rqN_*/`：`run.py` 跑參數掃描（headless）、寫 CSV，`plot.py` 從 CSV 畫圖，`README.md` 記錄假設、設定、結果與結論。
-- 模擬器沒有任何亂數來源，同一組參數必定得到相同結果。workload 若需要亂數資料，在 C 程式內用固定種子的簡單 LCG 產生（種子寫在程式裡，不是模擬器參數）。
+- 模擬器唯一的亂數來源是匯流排延遲抖動（`bus.latency_jitter`，預設 0 = 關閉），由 `system.seed` 控制（D043）；同一組參數（含 seed）必定得到相同結果。實驗預設不開抖動，若開啟須固定 seed 並記入 metadata。workload 若需要亂數資料，在 C 程式內用固定種子的簡單 LCG 產生（種子寫在程式裡，不是模擬器參數）。
 - `run.py` 跑完把 git commit 編號與完整 config 一起記錄成 metadata（格式見 `metrics.md`）。
 - 所有 RQ 使用同一套指標定義（`metrics.md`），不同人做的 RQ 結果才能互相比較。
 - **RQ1 / S2 的 padding 一律補到 64 bytes**（掃描的最大 line size）：同一支 ELF 適用所有 line size，不必為每種 line size 重編（D014）。
@@ -125,7 +125,7 @@
 4. Invariant checker 檢查一次狀態（可在 config 關閉）；讀到的值則在每次 load 當下比對（cache_and_bus.md §3.10）。
 5. 本 cycle 所有事件（`Event` 物件清單）交給 UI 顯示、計入統計。
 
-**後退一步**的實作：重設後重跑到 `cycle - 1`（模擬是確定性的）。程式很短，比存快照好懂。
+**後退一步**的實作：重設後重跑到 `cycle - 1`（模擬是確定性的；開啟延遲抖動時，同一個 seed 也重現相同的抖動，D043）。程式很短，比存快照好懂。
 
 交易在哪個 cycle 生效、各種交易的延遲、同 cycle 內各核的順序、排隊中請求過期等細節，見 [cache_and_bus.md](cache_and_bus.md)。
 
@@ -167,6 +167,7 @@ system:
   num_cores: 2            # 1–256；UI 最多顯示 4 核，5–256 核只用於 headless 實驗
   protocol: MESI          # MSI | MESI | MOESI
   check_invariants: true
+  seed: 0                 # only used when bus.latency_jitter > 0 (D043)
 imem:
   size: "16KiB"
 dmem:                     # = main memory
@@ -180,6 +181,7 @@ l1d:
 bus:
   c2c_latency: 5          # cache-to-cache transfer
   upgrade_latency: 1      # BusUpgr (address only, no data)
+  latency_jitter: 0       # 0..N random extra cycles per transfer; 0 = off (D043)
 ```
 載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。完整欄位表、單位、預設值、合併規則見 [config.md](config.md)。
 
@@ -390,7 +392,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
-| M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 未開始 | | | | | | |
+| M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 進行中 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch） | 2026-12-04 | | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 未開始 | | | | | | |
 | M3.3 | `miss_classifier.py`（影子 cache） | 未開始 | | | | | | |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
@@ -399,6 +401,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 進行中 | 楊凱鈞 | | 2026-12-04 | | | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D044）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
+| M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 進行中 | 楊凱鈞 | | 2026-12-03 | | | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |

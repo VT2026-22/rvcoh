@@ -1,5 +1,13 @@
-"""A shared, unlimited-outstanding data bus with no added transfer latency."""
+"""A shared, unlimited-outstanding data bus with optional latency jitter.
 
+With latency_jitter = 0 the bus adds no delay of its own. With a positive
+jitter, every transfer waits 0..latency_jitter extra cycles, drawn from a
+random generator seeded by system.seed: the same seed always gives the same
+delays, so runs stay reproducible while different seeds change how Harts
+interleave.
+"""
+
+import random
 from collections.abc import Generator
 from dataclasses import dataclass, field
 
@@ -18,9 +26,13 @@ class BusTransfer:
 class Bus:
     """Forward every request immediately; retain issue order without arbitration."""
 
-    def __init__(self, memory: DataMemory):
+    def __init__(self, memory: DataMemory, latency_jitter: int = 0, seed: int = 0):
+        if latency_jitter < 0:
+            raise ValueError("latency_jitter must not be negative")
         self.memory = memory
         self.pending: list[BusTransfer] = []  # 可同時等待多筆，不設 outstanding 上限
+        self.latency_jitter = latency_jitter  # max extra cycles added to one transfer
+        self.jitter_source = random.Random(seed)  # private generator, never the global one
 
     def read(self, address: int, size: int) -> int:
         """Forward a functional read without modeled latency."""
@@ -34,9 +46,15 @@ class Bus:
         self, hart_id: int, address: int, size: int, cycle: int, value: int | None = None
     ) -> MemoryRequest:
         """Forward once in the issuing cycle, even with other transfers in flight."""
-        request = self.memory.request(address, size, cycle, value)
+        request = self.memory.request(address, size, cycle, value, self._draw_jitter())
         self.pending.append(BusTransfer(hart_id, request, self._wait(request)))
         return request
+
+    def _draw_jitter(self) -> int:
+        """Pick this transfer's extra delay; draw nothing when jitter is off."""
+        if self.latency_jitter == 0:
+            return 0
+        return self.jitter_source.randint(0, self.latency_jitter)
 
     def _wait(self, request: MemoryRequest) -> Generator[None, None, None]:
         """Yield while DMEM owns the delay; the bus adds no second countdown."""

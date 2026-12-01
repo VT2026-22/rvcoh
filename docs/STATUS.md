@@ -21,6 +21,8 @@
   - §3.9 hit / miss / upgrade 互斥、coherence 優先的 miss 分類；§3.10 checker（不是硬體，不影響模擬）
   - 同時定案：config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）。
 - **M4.2 MSI**（分支 `feat/m4.2-msi`）：`docs/protocols/msi.md`（狀態、CPU / fill / snoop / evict 四張表、S1 範例）與 `rvcoh/protocols/msi.py`。`tests/unit/test_msi.py` 讀文件表格逐列比對、檢查 §3.6 供應規則與純函式。慣例見 D044（不可能組合報錯、`on_evict(I)` 為 false），MESI / MOESI 照做。全專案 1284 tests 通過。
+- **M4.5 匯流排延遲抖動**（D043，取代 D014 第 2 項）：`system.seed` + `bus.latency_jitter`（預設 0 = 關閉，既有 cycle 數不變）。Bus 以私有 `random.Random(seed)` 每筆 request 抽 `0..N` 額外 cycles；同 seed 結果完全相同，換 seed 改變交錯。`tests/integration/test_race_jitter.py`：雙核無鎖 `counter++` ×20，jitter 0 時同步、counter = 20；jitter 10 時依 seed 得到 20–22。全專案 1268 tests 通過。
+- **M3.1 `cache.py`**（PR #11）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。依 review 修正：`line_size` ≥ 4、存取參數在改動狀態 / LRU 前先驗證（D044）。尚未接入 Hart / Bus。全專案 1329 tests 通過。
 
 ## 進行中
 - PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
@@ -28,13 +30,12 @@
   - M1.1：補 `tests/unit/test_config.py`。
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
-- 楊凱鈞的 draft PR：#10 M4.5 延遲抖動、#11 M3.1 `cache.py`，待 review。
-- M4.2（楊凱鈞）：`feat/m4.2-msi`，程式、測試、文件完成，尚未 commit / 開 PR。
+- M3.1（楊凱鈞）：PR #11（draft），已依張毓倫的 review（P2 / P3）修正並 rebase 到 `main`，待再次 review。
 
 ## 下一步
-1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。在此之前照文件在 YAML 寫 `bus:` 會因「不認得的 section」報錯。
-2. **接線（M4.1，需與吳宗喬協調）**：#11 的 Cache + M4.2 的 MSI 都到位後，Bus 改一次一筆＋round-robin，Hart 改走 `Cache.access()`。M3.3 `miss_classifier.py`、M5.3 MESI 可平行開工。
-3. **接 cache 時調整 `System.step()`**：把匯流排「選中」移到 hart 之後（§3.1，D034）；Bus 改為一次一筆＋round-robin（§3.5）。
+1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。`BusConfig` 已隨 M4.5 建立（目前只有 `latency_jitter`），在此之前 YAML 寫 `bus.c2c_latency` 會因「不認得的欄位」報錯。
+2. **把 Cache 接進 Hart / Bus**（M4.1，需與吳宗喬協調）：Hart 的 load / store 改走 `Cache.access()`，Bus 依 §3.5 / §3.7 用 `allocate` / `snoop` / `fill` 執行交易。需要先有一個 protocol（M4.2 MSI）。M3.2 `stats.py`、M3.3 `miss_classifier.py` 可平行開工。
+3. **接 cache 時調整 `System.step()`**：把匯流排「選中」移到 hart 之後（§3.1，D034）；Bus 改為一次一筆＋round-robin（§3.5）；延遲抖動改為每次選中抽一次（§3.4，D043）。
 4. M0.4 README 工具鏈安裝說明；PF-8（ECALL write 的 buffer 要經 L1 的 debug read）在 M3 接 cache 前要定。
 5. 協作者：謝旻晏（BunanSia）的邀請待接受。`main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
 

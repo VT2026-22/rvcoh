@@ -46,3 +46,18 @@ def test_read_and_write_byte_blocks():
 def test_access_outside_memory_raises_index_error(memory, address):
     with pytest.raises(IndexError):
         memory.read(address, 4)
+
+
+@pytest.mark.parametrize("latency", [1, 20])
+@pytest.mark.parametrize("extra_latency", [0, 1, 7])
+def test_extra_latency_adds_to_configured_latency(latency, extra_latency):
+    memory = DataMemory(64, latency)
+    request = memory.request(DMEM_BASE, 4, 5, extra_latency=extra_latency)
+    assert request.ready_cycle == 5 + latency + extra_latency
+
+
+def test_negative_extra_latency_is_rejected():
+    memory = DataMemory(64, 2)
+    with pytest.raises(ValueError):
+        memory.request(DMEM_BASE, 4, 5, extra_latency=-1)
+    assert memory.pending == []
