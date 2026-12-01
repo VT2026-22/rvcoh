@@ -184,7 +184,7 @@ class CacheConfig:
         """Validate L1 data-cache settings."""
         _require_int("l1d.size", self.size, 1)
         _require_power_of_two("l1d.size", self.size)
-        _require_int("l1d.line_size", self.line_size, 1)
+        _require_int("l1d.line_size", self.line_size, 4)
         _require_power_of_two("l1d.line_size", self.line_size)
         _require_int("l1d.assoc", self.assoc, 1)
         _require_power_of_two("l1d.assoc", self.assoc)

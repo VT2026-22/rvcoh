@@ -20,7 +20,7 @@
 | `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回 |
 | `dmem.stack_size` | bytes | 1KiB | `line_size` 的倍數 | 每核 |
 | `l1d.size` | bytes | 1KiB | 2 的冪；≥ `line_size × assoc` | 每核 |
-| `l1d.line_size` | bytes | 16 | 2 的冪；見 CFG-4 | |
+| `l1d.line_size` | bytes | 16 | 2 的冪；≥ 4（D044，CFG-4） | |
 | `l1d.assoc` | 整數 | 2 | 2 的冪 | 1 = direct-mapped |
 | `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，`config.py` 待改名（D036） |
 | `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4）；`config.py` 待新增（D036） |
@@ -62,11 +62,11 @@
   - `stack_bytes = num_cores × stack_size` 不得超過 `dmem.size`。
   - `stack_bottom = DMEM_BASE + dmem.size − stack_bytes`；每個非空 DMEM segment 的 `p_vaddr + p_memsz` 必須 ≤ `stack_bottom`，相等允許。
   - 計入 `.bss`、唯讀資料與位址空洞，不能只加總 `p_filesz`。這是初始配置檢查，不是執行時的 stack overflow 偵測。
+- **已定案（D044）：** `l1d.line_size` 必須 ≥ 4（至少一個 word）；小於 4 時 `CacheConfig.validate()` 報 `ValueError`。單次存取不得跨越 line（architecture.md §2 Cache），line 小於 4 bytes 時對齊的 `LW` / `SW` 也無法執行。
 - **其餘建議待決定：**
-  - `line_size` ≥ 4（至少一個 word；LR/SC 與對齊檢查需要）。
   - `line_size` > 64 時發出**警告**：D014 的 padding 是 64 bytes，超過後 S2 / RQ1 的 padding 失效。
   - `bus.c2c_latency` > `dmem.latency` 時發出警告（不合理但不禁止，留給敏感度測試）。
-- **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）；line size 與 latency 警告規則仍待決定。
+- **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）、`line_size` ≥ 4（D044）；line size 與 latency 的警告規則仍待決定。
 
 ### CFG-5 config 與實驗結果的綁定
 - **建議：** 實驗的 metadata 記錄**合併後的完整 config**（不是只記情境檔），格式見 metrics.md MET-6。

@@ -267,3 +267,10 @@
 - **理由：** 相同程式、相同延遲下，各 Hart 會完全同步（lockstep），沒有鎖的 `counter++` 每次都得到同一個結果，看不出 race「每次執行結果可能不同」的特性。加入可重現的抖動後，換 seed 就能看到不同交錯，同一個 seed 仍得到完全相同的結果，「後退一步」與實驗重現不受影響（「同一組參數」從此包含 seed）。抖動加在延遲而非 Hart 執行順序上，才能打破同步，且不動 D034 的 hart 固定編號順序。
 - **替代方案：** 每 cycle 依 seed 打亂 Hart 執行順序（只影響同 cycle 平手，同步的 `lw` / `sw` 仍讀寫相同值，無法改變 race 結果；且會推翻 D034 的 CB-2）；各 Hart 隨機起始延遲（之後完全確定，交錯變化有限）；維持 D014 完全無亂數（race 結果只能靠改延遲等參數改變）。
 - **影響：** 抖動開啟時絕對 cycle 數隨 seed 改變；研究實驗（RQ1–RQ5）預設不開，若開啟需固定 seed 並記入 metadata。
+
+## D044 — 2026-12-01 — L1 line size 至少 4 bytes；Cache 先驗證存取參數再改狀態（CFG-4）
+- **提出者：** chullukechul（PR #11 review）；修正由謝旻晏（BunanSia）提供
+- **決定：** `l1d.line_size` 最小為 4 bytes，由 `CacheConfig.validate()` 檢查，`Cache` 建構時也呼叫一次。`Cache.access()` 在呼叫 protocol、改狀態或更新 LRU 前，先檢查 `op`、`size`（正整數）與寫入值（整數）；不合法即報錯，cache 不留下任何改動。`debug_read()` 同樣拒絕非正的 `size`。
+- **理由：** 單次存取不得跨越 line，line 小於一個 word 時連對齊的 `LW` / `SW` 都會失敗，這種設定沒有教學或實驗價值。先驗證再改動，才能確保被拒絕的存取不改變 LRU 順序，維持確定性。
+- **替代方案：** 允許 1、2 bytes 的 line，並把一次存取拆成多條 line（違反「單次存取不跨 line」，hit / miss 判定變複雜）；只在 Hart 端檢查參數（`Cache` 單獨使用或測試時仍可能留下半套狀態）。
+- **影響：** CFG-4 的 line size 下限改為已定案；`line_size` > 64 的警告與 latency 警告仍待決定。
