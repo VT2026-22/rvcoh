@@ -25,7 +25,7 @@ main：讀取 config 與 ELF
 - **main：** 解析 CLI、讀取檔案、建立 System 並呼叫 `run()`；只讀取狀態顯示結果與轉換 process exit code，不建立 memory / Hart、不安排指令執行。
 - **ELFLoader / ELFImage：** 解析 entry、segments、binary、symbols；`load_into()` 檢查目的位址、容量與 stack 預留空間，再載入與清零 BSS。詳見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 - **System：** 持有 `config`、`image`、`imem`、`dmem`、`bus`、`harts` 與全域 `cycle`；不讀檔、不 print、不依賴 CLI / UI。建構時載入 ELF 一次並 reset 各 Hart，這些初始化不耗 cycle。
-- **Bus（暫時性）：** 立即轉送所有 Hart 的資料存取至 DMEM，不設 outstanding 上限、不仲裁、不增加延遲。`pending` 保存來源 `hart_id` 與共用的 `MemoryRequest`，以 `while not request.done: yield` 等待；DMEM 完成後由 Bus tick 移除交易，再讓 Hart 寫回。功能 `read()` / `write()` 也經 Bus 轉送。
+- **Bus（暫時性）：** 立即轉送所有 Hart 的資料存取至 DMEM，不設 outstanding 上限、不仲裁；預設不增加延遲。`bus.latency_jitter` > 0 時，每筆 request 由 Bus 私有的 `random.Random(system.seed)` 依送出順序抽 `0..latency_jitter` 額外 cycles，以 `DataMemory.request(..., extra_latency)` 加到完成 cycle（D043）；為 0 時不抽亂數。`pending` 保存來源 `hart_id` 與共用的 `MemoryRequest`，以 `while not request.done: yield` 等待；DMEM 完成後由 Bus tick 移除交易，再讓 Hart 寫回。功能 `read()` / `write()` 也經 Bus 轉送。
 - **Console（D033）：** System 持有 `console` 並傳給所有 Hart；ECALL write 在 write-back 發布 bytes，Console 依 Hart 緩衝至換行，exit 發布尾段。`drain_lines()` 回傳並清除已完成的 `(hart_id, bytes)`，CLI 在 run 返回或拋錯後顯示 `[hart N]`，核心不直接 print。暫停保留半行，reset 丟棄本核半行；已完成輸出不回滾。
 - **Hart：** System 使用 `tick(cycle)`，每核同時最多一條指令；保存 `pending_result`、`remaining_cycles` 與 `pending_request`，指令完成才 write-back。原本無時序的 `step()` 與五階段方法保留給功能測試；有 timed instruction 未完成時禁止呼叫 `step()`。詳見 [isa.md §1.2](isa.md#12-hart-目前實作範圍)。
 - **ALU：** `alu.py` 提供 RV32 整數與 M 乘除法的純運算，Hart 取得 operand 後呼叫，結果仍等到 write-back 才截斷為 32 bits。FENCE 在目前 blocking / in-order 模型為 no-op，但仍消耗自己的基本 cycles；atomic 未加入。
@@ -33,6 +33,11 @@ main：讀取 config 與 ELF
 - **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **Memory 控制流程（D031）：** 每筆 request 建立自己的 `_run_request()` generator，以 `while cycle < request.ready_cycle: cycle = yield` 等待。入列時只推進到第一次 yield，不執行讀寫；每個 DMEM tick 按送出順序各 `send(cycle)` 一次，到期完成後移除。不同 request 可同時等待，不額外引入 cycle。
 - **MissClassifier（M3.3，不是硬體，尚未接入 System）：** `miss_classifier.py` 的 `MissClassifier(config.l1d)` 每核一份，依 [cache_and_bus.md](cache_and_bus.md) §3.9 把 miss 分成 coherence / cold / capacity / conflict。只接收三個事件：`record_access(address, is_miss)`（每條指令第一次存取 L1，hit / upgrade 也要報，miss 時回傳分類）、`record_fill(address)`、`record_invalidate(address)`（snoop 使 line 由非 `INVALID` 變 `INVALID` 時；evict 不算）。影子 cache 為全關聯 LRU、只存 line 位址，不跟著 invalidate。不改任何 cache 狀態或時序。M4.1 接線時由 Hart / Bus 在上述時點呼叫。
+- **Cache（M3.1，尚未接入 System）：** `cache.py` 的 `Cache(config.l1d, protocol)` 是每核一份的 L1 D-cache 元件，依 [cache_and_bus.md](cache_and_bus.md) §2、§3.7、§3.8 實作 set / way、真正的 LRU、write-back + write-allocate。只透過 protocol 的 `INVALID`、`on_cpu`、`on_snoop`、`on_evict` 得知狀態意義，不寫死狀態名稱，也不直接存取 DMEM。
+  - Hart 端：`access(address, op, size, value)` 回傳 `AccessResult`（`HIT` 當場改狀態、讀寫資料、設為 MRU；`UPGRADE` / `MISS` 不改任何東西，只回傳要排隊的 `bus_tx`）。單次存取不得跨越 line（跨越即 `ValueError`）。參數在改動任何狀態、資料或 LRU 前先檢查：`op` 只能是 `"read"` / `"write"`、`size` 必須是正整數、`write` 必須帶整數 `value`；不合法就報錯，cache 保持原狀。
+  - 匯流排端（請求方）：`allocate(address)` 回傳 `(way, Eviction | None)`——line 在就沿用原 way；否則挑編號最小的 `INVALID` way，沒有才挑 LRU，有效 victim 先設為 `INVALID` 並回傳（`write_back` 來自 `on_evict`）。`fill(address, way, state, data)` 寫入 tag / 狀態並設為 MRU；`data=None` 表示不帶資料的交易（`BusUpgr`），line 必須已在。`line_data()` 取 line 內容。
+  - 匯流排端（其他 cache）：`snoop(address, bus_tx)` 呼叫 `on_snoop` 改狀態，回傳 `SnoopReply`（供應時附 line 內容），不更新 LRU。`state_of()` / `find_way()` 供匯流排算 `shared`。
+  - `debug_read()` 不改 LRU、狀態或資料；line 不在時回傳 `None`，由呼叫端決定去哪裡讀（PF-8）。
 - **反組譯：** CLI `disasm` 直接使用 ELFImage 與 `decoder.disassemble()`，不建立 System。
 
 ## 2. System 公開介面
@@ -73,6 +78,7 @@ cycles = system.run(256)
 
 ## 4. 後續範圍
 
-- 尚無通用 Event / event queue、cache、snoop、checker 或 System reset / replay；目前維護 DMEM request 與 Bus transfer 清單。
+- 尚無通用 Event / event queue、checker 或 System reset / replay；`Cache` 元件已完成但尚未接入 Hart / System，snoop 與仲裁的串接屬 M4.1；目前維護 DMEM request 與 Bus transfer 清單。
 - Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 已於 [cache_and_bus.md](cache_and_bus.md) §3 定案（D034～D042），接入 cache 時 `System.step()` 依 §3.1 調整順序。
 - 測試：`tests/unit/test_miss_classifier.py`、`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
+- 測試：`tests/unit/test_cache.py`、`tests/unit/test_bus.py`、`tests/unit/test_config.py`、`tests/integration/test_race_jitter.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。

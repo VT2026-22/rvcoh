@@ -17,7 +17,7 @@ class System:
         self.cycle = 0  # 全域模擬時間，載入與 reset 不耗 cycle
         self.imem = InstructionMemory(config.imem.size)
         self.dmem = DataMemory(config.dmem.size, config.dmem.latency)
-        self.bus = Bus(self.dmem)
+        self.bus = Bus(self.dmem, config.bus.latency_jitter, config.system.seed)
         self.console = Console()
         stack_bytes = config.system.num_cores * config.dmem.stack_size
         image.load_into(self.imem, self.dmem, stack_bytes=stack_bytes)

@@ -19,6 +19,7 @@
 - Bus 立即轉送 request，可同時等待多筆、不設 outstanding 上限，不仲裁、不增加延遲；同 cycle 到期依送出順序完成。
 - 等待使用 `yield`，與 DMEM 共用 request 狀態；每個 Hart 仍一次只等待一筆 memory request。
 - `rvcoh/miss_classifier.py` 已依 §3.9 實作（M3.3），尚未接入；介面見 [architecture.md](architecture.md)。
+- `rvcoh/cache.py` 的 `Cache` 元件已依 §2、§3.7、§3.8 實作（M3.1），但尚未接入 Hart / Bus；介面見 [architecture.md](architecture.md)。
 - **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計；接入 cache 時改照 §3 的規格（D034～D042）。
 
 ## 2. 位址切分（規格）
@@ -100,6 +101,7 @@ c31 hart 0 開始下一條指令
 - **WriteBack + fill 是一次選中**：需要 evict dirty victim 的 miss，被選中時一次完成 victim 寫回 DMEM 與 fill（§3.2），匯流排連續佔用兩段延遲，中間不會被其他請求插入。統計上 `WriteBack` 仍算一筆獨立的交易（RQ2 要數寫回次數）。
 - **匯流排忙碌 cycles = （需要 `WriteBack` ? `dmem.latency` : 0）+ 該交易的延遲**（上表）。請求方 stall 的時間 = 排隊等待 + 匯流排忙碌 cycles。
 - 不做 write-back buffer：寫回與 fill 依序計時，比真實硬體多一次 DMEM 延遲；與 D002 不做 store buffer 的取捨一致。
+- **延遲抖動（D043）：** `bus.latency_jitter` > 0 時，每次**被選中**依選中順序抽一次 `0..latency_jitter`，加在上式的匯流排忙碌 cycles 上（`WriteBack` + fill 也只抽一次）；亂數來源為以 `system.seed` 建立的私有產生器。預設 0，此時與上表完全相同。
 
 ### 3.5 請求佇列與仲裁（CB-5，D037）
 **佇列：** 每個 hart 一次最多一筆請求（blocking cache），所以佇列就是每個 hart 一格，只記 `(hart, address, op)`，op 為 `read` / `write`。排隊時**不**決定交易種類，也不挑 victim。

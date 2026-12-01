@@ -127,3 +127,57 @@ def test_fetch_does_not_create_bus_traffic():
     hart.imem.write(0, 0x00100293, 4)
     assert hart.tick(1).op == "ADDI"
     assert hart.read_reg(5) == 1 and bus.pending == bus.memory.pending == []
+
+
+def _ready_offsets(latency_jitter, seed, count=50, latency=3):
+    memory = DataMemory(64, latency)
+    bus = Bus(memory, latency_jitter, seed)
+    requests = [bus.request(0, DMEM_BASE, 4, 10) for _ in range(count)]
+    return [request.ready_cycle - 10 - latency for request in requests]
+
+
+@pytest.mark.parametrize("latency_jitter", [1, 5, 20])
+def test_jitter_adds_zero_to_max_extra_cycles(latency_jitter):
+    offsets = _ready_offsets(latency_jitter, seed=1)
+    assert all(0 <= offset <= latency_jitter for offset in offsets)
+    assert len(set(offsets)) > 1
+
+
+def test_same_seed_gives_same_delays_and_other_seeds_differ():
+    assert _ready_offsets(10, seed=7) == _ready_offsets(10, seed=7)
+    assert _ready_offsets(10, seed=7) != _ready_offsets(10, seed=8)
+
+
+def test_zero_jitter_never_draws_from_generator():
+    bus = Bus(DataMemory(64, 3), 0, 123)
+    state = bus.jitter_source.getstate()
+    request = bus.request(0, DMEM_BASE, 4, 10)
+    assert request.ready_cycle == 13
+    assert bus.jitter_source.getstate() == state
+
+
+def test_jitter_generator_is_private():
+    import random
+
+    random.seed(0)
+    first = _ready_offsets(10, seed=3)
+    random.seed(999)
+    assert _ready_offsets(10, seed=3) == first
+
+
+def test_negative_jitter_is_rejected():
+    with pytest.raises(ValueError):
+        Bus(DataMemory(64), -1)
+
+
+def test_jittered_write_lands_only_at_its_ready_cycle():
+    memory = DataMemory(64, 2)
+    bus = Bus(memory, 10, 5)
+    request = bus.request(0, DMEM_BASE, 4, 1, 42)
+    for cycle in range(2, request.ready_cycle):
+        memory.tick(cycle)
+        bus.tick(cycle)
+        assert not request.done and memory.read(DMEM_BASE, 4) == 0
+    memory.tick(request.ready_cycle)
+    bus.tick(request.ready_cycle)
+    assert request.done and memory.read(DMEM_BASE, 4) == 42
