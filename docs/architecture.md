@@ -25,7 +25,7 @@ main：讀取 config 與 ELF
 - **main：** 解析 CLI、讀取檔案、建立 System 並呼叫 `run()`；只讀取狀態顯示結果與轉換 process exit code，不建立 memory / Hart、不安排指令執行。
 - **ELFLoader / ELFImage：** 解析 entry、segments、binary、symbols；`load_into()` 檢查目的位址、容量與 stack 預留空間，再載入與清零 BSS。詳見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 - **System：** 持有 `config`、`image`、`imem`、`dmem`、`bus`、`harts` 與全域 `cycle`；不讀檔、不 print、不依賴 CLI / UI。建構時載入 ELF 一次並 reset 各 Hart，這些初始化不耗 cycle。
-- **Bus（暫時性）：** 立即轉送所有 Hart 的資料存取至 DMEM，不設 outstanding 上限、不仲裁、不增加延遲。`pending` 保存來源 `hart_id` 與共用的 `MemoryRequest`，以 `while not request.done: yield` 等待；DMEM 完成後由 Bus tick 移除交易，再讓 Hart 寫回。功能 `read()` / `write()` 也經 Bus 轉送。
+- **Bus（暫時性）：** 立即轉送所有 Hart 的資料存取至 DMEM，不設 outstanding 上限、不仲裁；預設不增加延遲。`bus.latency_jitter` > 0 時，每筆 request 由 Bus 私有的 `random.Random(system.seed)` 依送出順序抽 `0..latency_jitter` 額外 cycles，以 `DataMemory.request(..., extra_latency)` 加到完成 cycle（D043）；為 0 時不抽亂數。`pending` 保存來源 `hart_id` 與共用的 `MemoryRequest`，以 `while not request.done: yield` 等待；DMEM 完成後由 Bus tick 移除交易，再讓 Hart 寫回。功能 `read()` / `write()` 也經 Bus 轉送。
 - **Console（D033）：** System 持有 `console` 並傳給所有 Hart；ECALL write 在 write-back 發布 bytes，Console 依 Hart 緩衝至換行，exit 發布尾段。`drain_lines()` 回傳並清除已完成的 `(hart_id, bytes)`，CLI 在 run 返回或拋錯後顯示 `[hart N]`，核心不直接 print。暫停保留半行，reset 丟棄本核半行；已完成輸出不回滾。
 - **Hart：** System 使用 `tick(cycle)`，每核同時最多一條指令；保存 `pending_result`、`remaining_cycles` 與 `pending_request`，指令完成才 write-back。原本無時序的 `step()` 與五階段方法保留給功能測試；有 timed instruction 未完成時禁止呼叫 `step()`。詳見 [isa.md §1.2](isa.md#12-hart-目前實作範圍)。
 - **ALU：** `alu.py` 提供 RV32 整數與 M 乘除法的純運算，Hart 取得 operand 後呼叫，結果仍等到 write-back 才截斷為 32 bits。FENCE 在目前 blocking / in-order 模型為 no-op，但仍消耗自己的基本 cycles；atomic 未加入。
@@ -74,4 +74,4 @@ cycles = system.run(256)
 
 - 尚無通用 Event / event queue、cache、snoop、checker 或 System reset / replay；目前維護 DMEM request 與 Bus transfer 清單。
 - Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 已於 [cache_and_bus.md](cache_and_bus.md) §3 定案（D034～D042），接入 cache 時 `System.step()` 依 §3.1 調整順序。
-- 測試：`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
+- 測試：`tests/unit/test_bus.py`、`tests/unit/test_config.py`、`tests/integration/test_race_jitter.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。

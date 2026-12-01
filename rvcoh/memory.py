@@ -92,11 +92,23 @@ class DataMemory(Memory):
         self.pending: list[MemoryRequest] = []  # 依送出順序保留尚未完成的交易
 
     def request(
-        self, address: int, size: int, cycle: int, value: int | None = None
+        self,
+        address: int,
+        size: int,
+        cycle: int,
+        value: int | None = None,
+        extra_latency: int = 0,
     ) -> MemoryRequest:
-        """Validate and enqueue a read or write without accessing the data yet."""
+        """Validate and enqueue a read or write without accessing the data yet.
+
+        extra_latency adds cycles on top of the configured latency; the bus
+        uses it for random jitter.
+        """
+        if extra_latency < 0:
+            raise ValueError("extra_latency must not be negative")
         self._offset(address, size)
-        request = MemoryRequest(address, size, cycle + self.latency, value)
+        ready_cycle = cycle + self.latency + extra_latency
+        request = MemoryRequest(address, size, ready_cycle, value)
         request._execution = self._run_request(request, cycle)
         next(request._execution)  # 停在第一次等待，不提前讀寫或額外推進 cycle
         self.pending.append(request)
