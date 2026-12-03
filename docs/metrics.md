@@ -33,7 +33,7 @@
 | `c2c_transfers` | bus | 有 cache 回傳 `supply_data = true` 的交易次數 | RQ2；只可能是 `BusRd` / `BusRdX`（§3.6） |
 | `invalidations_caused` | bus | 所有交易造成的 invalidation 總數 | MET-2 |
 | `busy_cycles` | bus | 匯流排有交易進行中的 cycle 數 = 每次選中的忙碌 cycles 加總 | §3.4；含 `WriteBack` 段，開啟延遲抖動時含抖動（D043）；達到上限停止時見 MET-9 |
-| `bus_utilization` | 衍生 | `busy_cycles / cycles` | RQ4 |
+| `bus_utilization` | 衍生 | `busy_cycles / cycles` | RQ4；`cycles` 為 0 時留空 |
 | `tx_per_instruction_all` | 衍生 | `tx_BusRd + tx_BusRdX + tx_BusUpgr + tx_WriteBack`，除以所有 hart 的 `instructions` 總和 | RQ4；MET-5 |
 | `tx_per_instruction_coherence` | 衍生 | `tx_BusRd + tx_BusRdX + tx_BusUpgr`，除以所有 hart 的 `instructions` 總和 | RQ4；MET-5 |
 
@@ -72,6 +72,7 @@
 ### MET-5 RQ4 的「每條指令的匯流排交易數」
 - **規格：** 兩個衍生欄位都輸出：`tx_per_instruction_all`（含 `WriteBack`，反映匯流排實際負載）與 `tx_per_instruction_coherence`（只算 `BusRd` / `BusRdX` / `BusUpgr`，排除主要由容量決定的寫回）。報告中說明兩者差異。
 - **注意：** 分母是所有核的 `instructions`。spin loop（等 lock、等 barrier）會灌大分母，讓比值看起來變小；RQ4 的 workload 應避免長時間 spin。
+- 若所有 hart 的 `instructions` 總和為 0，`runs.csv` 的 `tx_per_instruction_all` 與 `tx_per_instruction_coherence` 欄位留空。分母大於 0 時照常計算。
 - **狀態：** 定案（D048）
 
 ### MET-6 CSV 與 metadata 格式
@@ -117,7 +118,7 @@
 2. `miss_cold + miss_capacity + miss_conflict + miss_coherence` = `misses`。
 3. 所有核的 `invalidations_received` 總和 = `invalidations_caused`（MET-2）。
 4. `tx_WriteBack` = 所有核的 `writebacks_evict` 總和（§3.4：`WriteBack` 單獨計為一筆交易）。
-5. `tx_BusRd + tx_BusRdX + tx_BusUpgr` = 所有核的 `misses + upgrades` 總和：每筆請求恰好被選中一次、送出一筆 coherence 交易，種類可能在選中時改變（§3.5），總數不變。
+5. `tx_BusRd + tx_BusRdX + tx_BusUpgr + pending_requests` = 所有核的 `misses + upgrades` 總和。`pending_requests` 為停止時仍在佇列中、尚未被選中的請求數，僅用於交叉檢查。已選中但尚未完成的請求已計入交易數。佇列為空時，`pending_requests = 0`。
 6. `c2c_transfers` ≤ `tx_BusRd + tx_BusRdX`；`writebacks_snoop` 總和 ≤ `c2c_transfers`（§3.6：`BusUpgr` 不供應；寫回必伴隨供應）。
 7. `busy_cycles` ≤ `cycles`（達到上限停止時也成立，MET-9）。
 8. 每核 `exit_cycle` = 該核各指令基本 cycles 總和 + `stall_queue_cycles` + `stall_bus_cycles`（MET-4、MET-9）。
