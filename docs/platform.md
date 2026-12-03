@@ -41,7 +41,7 @@
 ## 4. Stack——PF-5 定案（D018）
 - hart 0 的 stack 在 DMEM 最頂端；hart *i* 的 stack 頂端 = `0x8000_0000 + dmem.size − i × dmem.stack_size`，向下長 `stack_size` bytes。
 - `sp` 由模擬器在 reset 時設定；`crt0` 與 `link.ld` 都不處理 stack，因此 stack 大小只出現在 config 裡。
-- stack 存取照常經過 L1、照常計入統計（與真實硬體相同）。stack 是私有且對齊 line 的（`stack_size` 為 line size 倍數），不會產生 coherence 流量，但會造成 cold / capacity miss，影響 RQ5——在 RQ5 README 註明。是否另外統計 stack 區的存取見 metrics.md MET-7。
+- stack 存取照常經過 L1、照常計入統計（與真實硬體相同）。stack 是私有且對齊 line 的（`stack_size` 為 line size 倍數），不會產生 coherence 流量，但會造成 cold / capacity miss，影響 RQ5——在 RQ5 README 註明。stack 存取不另外統計（metrics.md MET-7，D050）。
 - 模擬器不偵測執行中的 stack overflow；載入前確認所有 stack 放得進 DMEM，且各資料 segment 的結尾（含 BSS 與位址空洞）不超過最低 stack 位址，相等允許。空間不足或重疊報 `ValueError`，不寫入任何 segment（config.md CFG-4、D025）。
 
 ## 5. 資料擺放——PF-7 定案（D018）

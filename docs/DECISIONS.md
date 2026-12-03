@@ -275,6 +275,59 @@
 - **替代方案：** 允許 1、2 bytes 的 line，並把一次存取拆成多條 line（違反「單次存取不跨 line」，hit / miss 判定變複雜）；只在 Hart 端檢查參數（`Cache` 單獨使用或測試時仍可能留下半套狀態）。
 - **影響：** CFG-4 的 line size 下限改為已定案；`line_size` > 64 的警告與 latency 警告仍待決定。
 
+## D045 — 2026-12-01 — Invalidation 兩個方向都計數（MET-2）
+- **提出者：** 楊凱鈞
+- **決定：** 每核記 `invalidations_received`（本核 line 因 snoop 變 `INVALID`，evict 不算），匯流排記 `invalidations_caused`（每次選中被 invalidate 的 cache 數加總）；兩者總和必須相等。規格見 metrics.md MET-2。
+- **理由：** 被打掉的一方看得出哪一核受害最多（S2 false sharing 兩核互打），總數是 RQ1 要的；只多一個計數器，且總和相等可抓出漏記。`invalidations_received` 與 `MissClassifier.record_invalidate()` 同一時點呼叫，接線時一起處理。
+- **替代方案：** 只記 `invalidations_received`（RQ1 要自己加總）；只記 `invalidations_caused`（看不出各核差異）。
+
+## D046 — 2026-12-01 — Write-back 分成 evict 與 snoop 兩項（MET-3）
+- **提出者：** 楊凱鈞
+- **決定：** 分開記 `writebacks_evict`（evict dirty victim，送出 `WriteBack`）與 `writebacks_snoop`（`on_snoop` 回傳 `write_back = true`）；只供應不寫回不算寫回，記在 `c2c_transfers`。規格見 metrics.md MET-3。
+- **理由：** 前者由容量造成、後者由 coherence 造成。RQ2 的 S5（MESI → MOESI）要看的正是 `writebacks_snoop` 降低；合計會把這個效果與容量造成的寫回混在一起。
+- **替代方案：** 合計一個 `writebacks`。
+
+## D047 — 2026-12-01 — Stall cycles 拆成排隊與匯流排兩項（MET-4）
+- **提出者：** 楊凱鈞
+- **決定：** 每核記 `stall_queue_cycles`（被選中 − 排隊）與 `stall_bus_cycles`（完成 − 被選中，含 `WriteBack` 段與抖動），不另外輸出總數。規格見 metrics.md MET-4。
+- **理由：** 總數只能說明「cycle 為什麼變多」；拆開後 `stall_queue_cycles` 反映競爭（RQ3 搶 lock、RQ4 核心數增加），`stall_bus_cycles` 反映延遲。只需在排隊、選中、完成三個時點記 cycle，成本很低，並得到 `exit_cycle` 與 `busy_cycles` 的兩條恆等式（metrics.md §3 交叉檢查 8、9），可用來測時序。
+- **替代方案：** 不記（只看總 cycle 數）；只記總數 `stall_cycles`。
+
+## D048 — 2026-12-01 — RQ4 每條指令交易數輸出兩種分子（MET-5）
+- **提出者：** 楊凱鈞
+- **決定：** 衍生欄位 `tx_per_instruction_all`（含 `WriteBack`）與 `tx_per_instruction_coherence`（只算 `BusRd` / `BusRdX` / `BusUpgr`）都輸出，分母為所有核的 `instructions`。規格見 metrics.md MET-5。
+- **理由：** 前者反映匯流排實際負載，後者排除主要由容量決定的寫回、趨勢較乾淨；兩者都只是衍生欄位，不必另外計數，報告中說明差異即可。
+- **替代方案：** 只用所有交易；只用 coherence 交易。
+
+## D049 — 2026-12-01 — 實驗輸出採三個長表 CSV + meta.json（MET-6、CFG-5）
+- **提出者：** 楊凱鈞
+- **決定：** 一次 `run.py` 輸出到 `results/rqN/`：`runs.csv`（一次執行一列：`run_id` + 攤平的完整 config + system / bus / 衍生指標 + hart 指標總和）、`harts.csv`（一核一列）、`marks.csv`（一個標記一列），以 `run_id` 連結；另存 `meta.json`（git commit、有無未 commit 修改、執行時間、Python 版本、掃描參數）。`run_id` 依掃描參數順序從 0 編號。完整 config 在 `runs.csv` 欄位中，config.md CFG-5 一併定案。規格見 metrics.md MET-6。
+- **理由：** hart 指標的欄位數隨核心數變化（最多 256 核，D021），`mark_cycles` 每核筆數不固定，放不進固定欄位的寬表。長表欄位固定、不論核心數，pandas `groupby` / `merge` 直接可用；大部分 RQ 只讀 `runs.csv`（總和已在其中），用起來與寬表相同。
+- **替代方案：** 單一寬表（`hart0.hits`…，256 核時約 5,000 欄，`mark_cycles` 仍放不下）；另存每次執行的 config 檔（與 `runs.csv` 欄位重複）。
+
+## D050 — 2026-12-01 — Stack 存取不另外統計（MET-7）
+- **提出者：** 楊凱鈞
+- **決定：** stack 存取照常計入所有指標，不另記 `stack_accesses`；RQ5 README 註明 stack 造成的 cold / capacity miss。規格見 metrics.md MET-7。
+- **理由：** 簡單且與真實硬體一致；各核 stack 依 `line_size` 對齊、不共用 line，不會產生 coherence 流量，只影響 RQ5。若 RQ5 顯示影響顯著再加入，判斷只需比較位址與 stack 範圍，之後加入成本不高。
+- **替代方案：** 另記 `stack_accesses`，讓 RQ 可以扣除。
+
+## D051 — 2026-12-01 — 主線只量整次執行；ROI 於 M7.0 前再議（MET-8）
+- **提出者：** 楊凱鈞
+- **決定：** 統計涵蓋 reset 到模擬停止的全部過程；workload 讓主迴圈夠長以稀釋初始化。量測區段（ROI：以標記圈出區段、進出時拍快照相減、輸出 `roi.*`）保留為選項，M7.0 前再決定。規格見 metrics.md MET-8。
+- **理由：** M3.2 先用最簡單的計數器；快照相減不影響既有計數器設計，之後加入只新增欄位、不改既有欄位，不必現在決定。
+- **替代方案：** 現在就支援 ROI（需先定 PF-1b 的標記編號，且 M3 用不到）。
+
+## D052 — 2026-12-01 — `cycles`、各核 exit 與未完成執行的記法（MET-9）
+- **提出者：** 楊凱鈞
+- **決定：** `cycles` = 停止時的 `System.cycle`；每核記 `exit_cycle`（ECALL exit write-back 的 cycle，cycle 編號從 1 開始）與 `exit_code`，未 exit 留空；`finished` = 所有核以 exit code 0 結束，分析預設只取 `finished = true`。達到上限時在途交易的 `busy_cycles` 只算到停止為止。規格見 metrics.md MET-9。
+- **理由：** 各核結束時間不同，也可能卡住（PF-2）或出錯；把卡住的執行算進平均會扭曲結果。在途交易截斷後 `busy_cycles` ≤ `cycles` 恆成立；cycle 編號從 1 開始，使 `exit_cycle` 恰好等於各指令 cycles 總和，可直接當測試恆等式。
+- **替代方案：** `cycles` 取最後一核 exit 的 cycle（卡住時無定義）；在途交易計入完整延遲（`bus_utilization` 可能大於 1）。
+
+## D053 — 2026-12-01 — 開啟延遲抖動時每組參數至少 5 個 seed（MET-10）
+- **提出者：** 楊凱鈞
+- **決定：** 實驗預設不開抖動（D043）；開啟時每組參數至少 5 個 seed，CSV 保留每次原始列（含 `system.seed`），彙總只在 `plot.py` 做，圖上畫平均值與最小～最大範圍；README 寫明 seed 範圍與抖動大小。規格見 metrics.md MET-10。
+- **理由：** 抖動開啟時一次執行只是一個樣本。保留原始列讓彙總方式可以事後改；最小～最大範圍比標準差好懂，也不必假設分布。
+- **替代方案：** 單一 seed（結果可能是偶然）；在 `run.py` 先彙總只存平均（無法回頭檢查離群值）。
 ## D054 — 2026-12-01 — Protocol 實作慣例：不可能的組合報錯、`on_evict(INVALID)` 回傳 false、測試直接讀文件表格
 - **提出者：** 楊凱鈞
 - **決定：** (1) `docs/protocols/<p>.md` 的每張表都要涵蓋所有「狀態 × op / 交易」組合；依 invariant 不可能發生的組合（例：MSI 的 `M` 收到 `BusUpgr`）在表中標「報錯」，程式拋 `ValueError`。未知的狀態、op、交易名稱也拋 `ValueError`。(2) `on_evict(INVALID)` 回傳 false、不報錯，因為 checker 每 cycle 對所有 line（含 `INVALID`）呼叫 `on_evict`（cache_and_bus.md §3.10）。(3) `tests/unit/test_<p>.py` 讀取 `<p>.md` 的 Markdown 表格逐列比對程式，並檢查表格涵蓋所有組合，讓「改一邊就改另一邊」由測試保證。MSI 的 `S` 寫入送 `BusUpgr`，依 PLAN S4 與 D038 的既有說法。
