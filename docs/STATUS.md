@@ -7,7 +7,7 @@
 **目前里程碑：** M3 / M4 的獨立元件已完成，下一步是把 cache 接進 Hart / Bus（M4.1）
 
 ## 目前狀態
-- 已定案的總體設計見 DECISIONS D005–D054；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上全專案 1406 tests 通過。
+- 已定案的總體設計見 DECISIONS D005–D055；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上全專案 1406 tests 通過。
 - **M0**：repo 設定（#2）、runtime（#4，ecall 採 Linux 慣例 D017、`.bss` 由 loader 清零 D018）、README 工具鏈（#7）完成。
 - **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder（48 條）、hart（RV32IM + FENCE + ECALL exit / write）、暫時性 Bus、System cycle 模型、CLI。
   - 目前 `System.step()` 順序：DMEM → Bus → Hart（依 ID）；Bus 允許多筆重疊、不仲裁（D029～D032）。尚無 cache / snoop / checker / Event。
@@ -20,7 +20,7 @@
 
 ## 進行中
 - **M3.2 `stats.py`**（楊凱鈞，分支 `feat/m3.2-stats`，draft PR）：計數元件、`check_consistency()`（metrics.md §3 第 1～7、9 條）與 CSV 列；metrics.md 補了三個邊界情況（stall 只在該段結束時計、檢查 1 只對已 exit 的核、未配對的標記報錯）。尚未接入 System。
-- **PR #15**（謝旻晏，可插拔替換策略）：已 review（2026-12-04），待修改。主要問題：`access(after_fill=...)` 由呼叫端判斷是否裝入新 line，競爭時策略會被呼叫兩次或零次；另需補 DECISIONS（部分取代 D040）、規格文件、追蹤表（應對應 M8.3）。這會影響 M4.1 Hart 的重試寫法，接 cache 前最好先定。
+- **M8.4 可插拔替換策略**（PR #15，D055，謝旻晏）：已依 2026-12-04 review 修正，待再次 review。Cache 在 grant 時判斷是否插入，Hart 以一般 `access()` 重試。YAML 選項與 PLRU 仍屬 M8.3。
 - #5 的待補項目（吳宗喬，細節見 PLAN §6.1 備註）：
   - M0.3：GUIDE 改用 xPack `riscv-none-elf-gcc`；xPack 15.2.0-1 重編後有 3 個整合測試因寫死 cycle 數失敗。
   - M1.1：補 `tests/unit/test_config.py`。M1.5：EBREAK（等 ISA-6）。M1.6：正式 headless。M0.5：Event 欄位。M4.1：round-robin / snoop。
@@ -35,7 +35,7 @@
 
 ## 待決定
 - M1 前：isa.md ISA-2～ISA-4 / ISA-6～ISA-7、ISA-5 的 config 格式；config.md CFG-3 的 `system.max_cycles`、CFG-4 其餘規則。
-- M4.1 前：platform.md PF-8（ECALL write 的 buffer 要經 L1 的 debug read）；PR #15 的替換策略 hook 介面。
+- M4.1 前：platform.md PF-8（ECALL write 的 buffer 要經 L1 的 debug read）。
 - M7.0 前：metrics.md MET-8 要不要加量測區段（ROI）。
 - M5 前：platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）。
 - 4 核時的畫面版面——M4 前決定。

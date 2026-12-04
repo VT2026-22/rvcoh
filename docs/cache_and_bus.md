@@ -8,7 +8,7 @@
 ---
 
 ## 1. 已定案（摘要）
-- 每核一個 private L1 D-cache：set-associative、真正的 LRU（非 PLRU，見 §3.8）、write-back + write-allocate；`size`、`line_size`、`assoc` 來自 config。
+- 每核一個 private L1 D-cache：set-associative、預設真正的 LRU（見 §3.8）、write-back + write-allocate；`size`、`line_size`、`assoc` 來自 config。
 - Snooping bus：一次只處理一筆交易（atomic bus，沒有 transient state），請求以 round-robin 仲裁（細節見 §3.5）。
 - Protocol 介面（D013）：`INVALID`、`on_cpu`、`on_fill`、`on_snoop`、`on_evict`。
 - 匯流排交易：`BusRd`、`BusRdX`、`BusUpgr`（會被 snoop）；`WriteBack`（evict 寫回 DMEM，不被 snoop）。
@@ -80,11 +80,11 @@ c31 hart 0 開始下一條指令
 - miss 時 hart 排隊、stall。交易完成的**同一個 cycle**（第 1 步完成 → 第 2 步），hart 用 `pending_result` 的位址與值**只重新存取一次 L1**，此時必定 hit，接著寫回、PC 前進；下一個 cycle 才開始下一條指令。
 - **不重新 fetch / decode / execute，基本 cycles 不重算**：一次 miss 共 C + L cycles（§3.2 範例）。需要先 `WriteBack` 的 miss 依 §3.4 計時，完成方式相同。
 - **為什麼必定 hit：** line 在被選中時就已填好（§3.2）；到交易完成為止，匯流排被這筆交易佔住，沒有其他交易能 snoop 這條 line，請求方自己在 stall 也不會 evict 它。因此不需要重試機制，也不會 livelock。
-- **為什麼重新存取 L1，而不是由匯流排直接寫暫存器：** load 取值與 sign extension、store 寫進 line、LRU、checker 的最後寫入值（§3.10），都只有 hit 這一條路徑；Bus 也不必碰 hart 的暫存器。M5 的 AMO 同樣在 hit 路徑上一次完成讀－改－寫。
+- **為什麼重新存取 L1，而不是由匯流排直接寫暫存器：** hit 路徑完成 load 取值與 sign extension、store 寫入 line，以及 checker 的最後寫入值（§3.10）。Bus 不必碰 hart 的暫存器。M5 的 AMO 同樣在 hit 路徑上一次完成讀－改－寫。
 
 **統計規則：**
 - 一條指令的 hit / miss 只在**第一次**存取 L1 時判定與計數；miss classifier 的影子 cache 也只在這時更新。
-- 重新存取那一次**不計入任何統計**（不算 hit）。LRU 照 hit 規則更新——fill 時該 line 已是 MRU，結果不變。
+- 重新存取那一次**不計入任何統計**（不算 hit）。若有安裝新 line，替換策略在 fill 時更新；若只有升級原有 line，則在重試成功時更新（§3.8）。
 - `metrics.md` 的 hits / misses 定義須與此一致（M3.5）。
 
 ### 3.4 各種交易的延遲（CB-4，D036）
@@ -157,7 +157,7 @@ c30 ① hart 0 的交易完成
 - 因此 line 在、protocol 卻回傳 `BusRdX`（例：沒有 `BusUpgr` 的 MSI 寫法）時，資料填回同一個 way，結果不變（S 的資料本來就是乾淨的）。
 
 **Victim：**
-- 有 `INVALID` 的 way → 挑**編號最小**的；沒有 → 挑 LRU（§3.8）。
+- 有 `INVALID` 的 way → 挑**編號最小**的；沒有 → 由替換策略選擇（預設 LRU，§3.8）。
 - `on_evict(state)` 為 true → `WriteBack`，與 fill 在同一次選中內完成（§3.4）。
 - `on_evict(state)` 為 false（乾淨的 line）→ **直接丟掉**：不上匯流排、不 snoop，其他 cache 不受影響；仍產生一個 evict Event 給 UI（M4.4），讓學生看得到 line 被擠掉。
 - victim 的 way 在 fill 之前先設為 `INVALID`。
@@ -174,19 +174,40 @@ c30 ① hart 0 的交易完成
 
 victim 與請求的 line 位址不同，第 2 步與第 4 步的先後不影響結果；`WriteBack` 放在前面，是為了與 §3.4 的計時順序一致。
 
-### 3.8 LRU（CB-8，D040）
-**採真正的 LRU：** 每個 set 存一份 way 編號清單，由 LRU 排到 MRU；「設為 MRU」= 把該 way 移到清單尾端，victim 取清單開頭（§3.7 先挑 `INVALID` way，沒有才用 LRU）。
+### 3.8 替換策略（CB-8，D040、D055）
+**預設採真正的 LRU。** 每個 set 的 way 編號由 LRU 排到 MRU。`on_insert` 和
+`on_access` 將該 way 移到清單尾端。set 滿了才從清單開頭選 victim。
 
-| 事件 | 設為 MRU？ |
+實作 [`ReplacementPolicy`](../rvcoh/replacement.py) 的四個方法，再用
+`Cache(config, protocol, replacement_policy=MyPolicy())` 注入。每個 cache 建立自己的策略物件。
+例如 FIFO 可讓每個 set 維護一個 queue。插入時把 way 加到尾端，移除時從 queue 刪除，
+選 victim 時回傳 queue 的第一個 way，`on_access` 可留空。
+
+`Cache.lru` 只在使用 `LRU` 時提供 LRU 到 MRU 的順序。UI 讀取前應先檢查
+`isinstance(cache.replacement_policy, LRU)`；其他策略的順序由策略自行定義。
+
+| 事件 | 呼叫 |
 |---|---|
-| 本核第一次存取 L1，hit | 是 |
-| 本核的交易被選中（`BusRd` / `BusRdX` 的 fill，或 `BusUpgr`） | 是 |
-| 本核在交易完成後重新存取 L1（§3.3） | 是（被選中時已是 MRU，結果不變） |
-| 別人的交易造成的 snoop（含 invalidate） | **否**：別核的活動不影響本核的替換順序；被 invalidate 的 line 由 §3.7 優先挑為 victim |
-| debug read | **否**（見下） |
+| CPU 發現 miss 或 upgrade，等待匯流排 | 無 |
+| 匯流排服務 miss，且 set 已滿 | `choose_victim(index, cycle)` |
+| cache 將 victim 或被 snoop invalidate 的 line 標為無效 | `on_remove(index, way, cycle)` |
+| `fill()` 安裝新的有效 line | `on_insert(index, way, cycle)` |
+| 新 line 插入後第一次 hit | 消耗該 way 的插入標記 |
+| 其他 hit，含只升級原有 line 後的重試 | `on_access(index, way, cycle)` |
+| upgrade 更新原有 line 的 coherence state、snoop 降級、debug read | 無 |
 
-- `BusUpgr` 在**被選中時**就更新，與 §3.2「被選中時一次生效」一致，stall 期間 UI 顯示的 LRU 順序不會落後。
-- **初始順序不影響結果**：只有 set 內沒有 `INVALID` way 時才用到 LRU，此時每個 way 都被 fill 過、每次 fill 都設為 MRU，順序完全由存取歷史決定。實作取 `[0, 1, …, assoc−1]` 即可。
+匯流排在 grant 當下執行 `allocate()`、`snoop()` 和 `fill()`，因此可在同一 cycle
+依呼叫順序執行多個 hook。Hart 等延遲結束後以 `access()` 重試。Cache 依 grant
+時的實際狀態判斷是否插入新 line，並在插入時設定該 way 的標記。第一次成功存取
+消耗標記，這次存取已由 `on_insert` 記錄。若 grant 時原有 line 仍在，fill 只更新
+原有 line，重試會呼叫 `on_access`。移除 line 時也清除標記。
+
+`fill()` 只接受無效的 way 或已持有同一條 line 的 way。若 way 裡還有另一條有效
+line，必須先用 `allocate()` 選擇並逐出 victim，讓 Bus 有機會寫回 dirty 資料。
+
+`cycle` 由呼叫端以關鍵字傳給 cache API，省略時 hook 收到 `None`。策略不會推進模擬時鐘，
+hook 也不增加模擬週期。目前 Hart 和 Bus 仍直接走記憶體，以上時序由獨立的 Cache API 和測試展示。
+- **初始順序不影響結果**：set 滿了才用 LRU 選 victim，此時每個 way 都至少插入過一條新 line。LRU 在插入及後續 hit 時將 way 移至 MRU，初始值可取 `[0, 1, …, assoc−1]`。
 - assoc = 1（direct-mapped）時 LRU 自然沒有作用。
 - **為什麼不用 PLRU：** 真正的 LRU 在硬體上成本隨 associativity 快速增加（8-way 每個 set 至少 16 bits），真實 CPU 因此多用 tree PLRU；但在模擬器中它只是一個 list，比 PLRU 的 bit tree 好讀。RQ5 掃 1 / 2 / 4-way，1-way 無替換、2-way 時 PLRU 與 LRU 完全相同，只有 4-way 在部分存取序列下會選到不同 victim。報告的限制段落要寫明此簡化。PLRU 選項列為 M8.3 選做。
 

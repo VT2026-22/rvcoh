@@ -333,3 +333,8 @@
 - **決定：** (1) `docs/protocols/<p>.md` 的每張表都要涵蓋所有「狀態 × op / 交易」組合；依 invariant 不可能發生的組合（例：MSI 的 `M` 收到 `BusUpgr`）在表中標「報錯」，程式拋 `ValueError`。未知的狀態、op、交易名稱也拋 `ValueError`。(2) `on_evict(INVALID)` 回傳 false、不報錯，因為 checker 每 cycle 對所有 line（含 `INVALID`）呼叫 `on_evict`（cache_and_bus.md §3.10）。(3) `tests/unit/test_<p>.py` 讀取 `<p>.md` 的 Markdown 表格逐列比對程式，並檢查表格涵蓋所有組合，讓「改一邊就改另一邊」由測試保證。MSI 的 `S` 寫入送 `BusUpgr`，依 PLAN S4 與 D038 的既有說法。
 - **理由：** 不可能的組合若默默回傳某個值，protocol 或匯流排的 bug 會變成錯誤的狀態一路傳下去，到 checker 才發現；當場報錯最容易定位。表格完整列出所有組合，學生不必猜「沒寫的情況會怎樣」。測試讀文件可避免文件與程式各自修改後不一致（CLAUDE.md 要求一一對應）。
 - **替代方案：** 不可能的組合回傳不變的狀態（較寬鬆，但隱藏 bug）；測試手寫一份期望值（與文件會各自漂移）。
+
+## D055 — 2026-12-04 — 可插拔替換策略與更新時機（部分取代 D040）
+- **提出者：** 謝旻晏（PR #15）、楊凱鈞（review）。
+- **決定：** 保留真正的 LRU 為預設，Cache 可注入各自的 `ReplacementPolicy`。Snoop invalidate 呼叫 `on_remove`。Grant 時確實裝入新 line 才呼叫 `on_insert`，並由 Cache 標記該 way，第一次 hit 消耗標記。若只升級原有 line，則在 Hart 重試成功時呼叫 `on_access`。
+- **取捨：** 由 Cache 依 grant 時的實際狀態判斷插入，避免排隊期間的 invalidate 讓一次存取被重複記錄或漏記。只升級原有 line 時，UI 所見的替換順序會維持原樣直到 stall 結束並完成 hit，取代 D040 在 grant 時立即移到 MRU 的規則。這個介面讓實驗能注入策略，YAML 選項與 PLRU 留在 M8.3。
