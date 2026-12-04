@@ -69,5 +69,5 @@
 - **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）、`line_size` ≥ 4（D044）；line size 與 latency 的警告規則仍待決定。
 
 ### CFG-5 config 與實驗結果的綁定
-- **建議：** 實驗的 metadata 記錄**合併後的完整 config**（不是只記情境檔），格式見 metrics.md MET-6。
-- **狀態：** 待決定
+- **規格：** 實驗記錄**合併預設值後的完整 config**（不是只記情境檔）：攤平成 `runs.csv` 的欄位，每次執行一列，不另存 config 檔。格式見 metrics.md MET-6。
+- **狀態：** 定案（D049）

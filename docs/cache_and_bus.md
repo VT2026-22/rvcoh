@@ -18,6 +18,7 @@
 - 目前資料路徑為 `Hart → Bus → DMEM`；IMEM fetch 不經 Bus。
 - Bus 立即轉送 request，可同時等待多筆、不設 outstanding 上限，不仲裁、不增加延遲；同 cycle 到期依送出順序完成。
 - 等待使用 `yield`，與 DMEM 共用 request 狀態；每個 Hart 仍一次只等待一筆 memory request。
+- `rvcoh/miss_classifier.py` 已依 §3.9 實作（M3.3），尚未接入；介面見 [architecture.md](architecture.md)。
 - `rvcoh/cache.py` 的 `Cache` 元件已依 §2、§3.7、§3.8 實作（M3.1），但尚未接入 Hart / Bus；介面見 [architecture.md](architecture.md)。
 - **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計；接入 cache 時改照 §3 的規格（D034～D042）。
 
@@ -173,7 +174,7 @@ c30 ① hart 0 的交易完成
 
 victim 與請求的 line 位址不同，第 2 步與第 4 步的先後不影響結果；`WriteBack` 放在前面，是為了與 §3.4 的計時順序一致。
 
-### 3.8 替換策略（CB-8，D040、D045）
+### 3.8 替換策略（CB-8，D040、D055）
 **預設採真正的 LRU。** 每個 set 的 way 編號由 LRU 排到 MRU。`on_insert` 和
 `on_access` 將該 way 移到清單尾端。set 滿了才從清單開頭選 victim。
 
