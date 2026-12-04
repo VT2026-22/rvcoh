@@ -57,12 +57,14 @@ def make_cache(size=1024, line_size=16, assoc=2, *, replacement_policy=None):
 
 
 def bring_in(cache, address, op, data=None):
-    """Do what the bus will do for a miss or upgrade; return the Eviction."""
+    """Complete a miss or upgrade without changing filled bytes."""
     bus_tx = cache.access(address, op, 4, 0).bus_tx
     way, eviction = cache.allocate(address)
     if bus_tx != "BusUpgr" and data is None:
         data = bytes(cache.line_size)
     cache.fill(address, way, cache.protocol.on_fill(bus_tx, False), data)
+    value = int.from_bytes(cache.line_data(address)[:4], "little")
+    assert cache.access(address, op, 4, value).kind == HIT
     return eviction
 
 
@@ -104,7 +106,7 @@ def test_fifo_hooks_follow_allocation_and_access_cycles():
     assert policy.events == []
     assert cache.allocate(first, cycle=12) == (0, None)
     cache.fill(first, 0, "dirty", bytes(16), cycle=12)
-    assert cache.access(first, "write", 4, 99, after_fill=True, cycle=32).kind == HIT
+    assert cache.access(first, "write", 4, 99, cycle=32).kind == HIT
     assert cache.allocate(second, cycle=36) == (1, None)
     cache.fill(second, 1, "clean", bytes(16), cycle=36)
     assert cache.access(first, "read", 4, cycle=40).value == 99
@@ -125,16 +127,23 @@ def test_fifo_hooks_follow_allocation_and_access_cycles():
     ]
 
 
-def test_upgrade_and_snoop_policy_events():
+@pytest.mark.parametrize("grant", ["upgrade", "resident-rdx", "invalidated-rdx"])
+def test_upgrade_and_snoop_policy_events(grant):
     policy = FIFO()
     cache = make_cache(size=32, replacement_policy=policy)
     first, second, third = same_set_addresses(cache, 3)
     bring_in(cache, first, "read")
     bring_in(cache, second, "read")
     assert cache.access(first, "write", 4, 7, cycle=4).kind == UPGRADE
+    replacement_events = [("access", 0, 0, 8)]
+    if grant == "invalidated-rdx":
+        cache.snoop(first, "BusRdX", cycle=5)
+        replacement_events = [("remove", 0, 0, 5), ("insert", 0, 0, 6)]
     assert cache.allocate(first, cycle=6) == (0, None)
-    cache.fill(first, 0, "dirty", None, cycle=6)
+    data = None if grant == "upgrade" else bytes(16)
+    cache.fill(first, 0, "dirty", data, cycle=6)
     assert cache.access(first, "write", 4, 7, cycle=8).kind == HIT
+    assert cache.access(first, "read", 4, cycle=9).value == 7
     cache.snoop(first, "BusRd", cycle=9)
     cache.snoop(first, "BusRdX", cycle=10)
     cache.snoop(first, "BusRdX", cycle=11)
@@ -143,7 +152,8 @@ def test_upgrade_and_snoop_policy_events():
     assert policy.events == [
         ("insert", 0, 0, None),
         ("insert", 0, 1, None),
-        ("access", 0, 0, 8),
+        *replacement_events,
+        ("access", 0, 0, 9),
         ("remove", 0, 0, 10),
         ("insert", 0, 0, 12),
     ]
@@ -359,6 +369,22 @@ def test_fill_rules():
         cache.fill(DMEM_BASE, way, "clean", bytes(8))
     with pytest.raises(ValueError):
         cache.fill(DMEM_BASE, way, "dirty", None)  # no data and not present
+
+
+def test_fill_rejects_overwriting_a_dirty_victim():
+    policy = FIFO()
+    cache = make_cache(size=16, assoc=1, replacement_policy=policy)
+    resident, incoming = same_set_addresses(cache, 2)
+    data = bytes(range(16))
+    bring_in(cache, resident, "write", data)
+
+    with pytest.raises(ValueError, match="allocate must evict"):
+        cache.fill(incoming, 0, "clean", bytes(16))
+
+    assert policy.events == [("insert", 0, 0, None)]
+    assert cache.find_way(incoming) is None
+    _, eviction = cache.allocate(incoming)
+    assert eviction.address == resident and eviction.write_back and eviction.data == data
 
 
 # ---- Snoop and debug read -----------------------------------------------

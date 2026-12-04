@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-12-01
+**最後更新：** 2026-12-04
 **目前里程碑：** M0 工具鏈與 M1 模擬器基礎元件進行中
 
 ## 目前狀態
@@ -24,12 +24,12 @@
 - **M3.1 `cache.py`**（PR #11）：Cache 元件完成——位址切分、`access()`（hit / upgrade / miss）、`allocate()`（最小 `INVALID` way → LRU victim，回傳 `Eviction`）、`fill()`、`snoop()`、無副作用的 `debug_read()`；只經 protocol 介面得知狀態意義。依 review 修正：`line_size` ≥ 4、存取參數在改動狀態 / LRU 前先驗證（D044）。尚未接入 Hart / Bus。全專案 1329 tests 通過。
 
 ## 進行中
+- **M8.4 可插拔替換策略**（PR #15，D045）：預設 LRU，可注入其他策略。Cache 依 grant 時的實際狀態記錄新 line，並拒絕覆寫另一條仍有效的 line。YAML 選項與 PLRU 仍屬 M8.3。
 - PR #5（吳宗喬）已於 2026-11-30 合併，楊凱鈞事後 review：M1.2、M1.3、M1.4 完成；其餘項目仍有待補（細節見 PLAN §6.1 備註）：
   - M0.3：GUIDE 改用 xPack `riscv-none-elf-gcc`；xPack 15.2.0-1 重編後有 3 個整合測試因寫死 cycle 數失敗，需處理。
   - M1.1：補 `tests/unit/test_config.py`。
   - M1.5：EBREAK 執行（等 ISA-6）。M1.6：正式 headless 與其餘逐指令 ELF。M0.5：Event 欄位。M4.1：round-robin / snoop。
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
-- M3.1（楊凱鈞）：PR #11（draft），已依張毓倫的 review（P2 / P3）修正並 rebase 到 `main`，待再次 review。
 
 ## 下一步
 1. **`config.py` 跟上規格**（小 `chore` PR，或併入 M4.1）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。`BusConfig` 已隨 M4.5 建立（目前只有 `latency_jitter`），在此之前 YAML 寫 `bus.c2c_latency` 會因「不認得的欄位」報錯。

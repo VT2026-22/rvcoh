@@ -274,3 +274,8 @@
 - **理由：** 單次存取不得跨越 line，line 小於一個 word 時連對齊的 `LW` / `SW` 都會失敗，這種設定沒有教學或實驗價值。先驗證再改動，才能確保被拒絕的存取不改變 LRU 順序，維持確定性。
 - **替代方案：** 允許 1、2 bytes 的 line，並把一次存取拆成多條 line（違反「單次存取不跨 line」，hit / miss 判定變複雜）；只在 Hart 端檢查參數（`Cache` 單獨使用或測試時仍可能留下半套狀態）。
 - **影響：** CFG-4 的 line size 下限改為已定案；`line_size` > 64 的警告與 latency 警告仍待決定。
+
+## D045 — 2026-12-04 — 可插拔替換策略與更新時機（部分取代 D040）
+- **提出者：** 謝旻晏（PR #15）、楊凱鈞（review）。
+- **決定：** 保留真正的 LRU 為預設，Cache 可注入各自的 `ReplacementPolicy`。Snoop invalidate 呼叫 `on_remove`。Grant 時確實裝入新 line 才呼叫 `on_insert`，並由 Cache 標記該 way，第一次 hit 消耗標記。若只升級原有 line，則在 Hart 重試成功時呼叫 `on_access`。
+- **取捨：** 由 Cache 依 grant 時的實際狀態判斷插入，避免排隊期間的 invalidate 讓一次存取被重複記錄或漏記。只升級原有 line 時，UI 所見的替換順序會維持原樣直到 stall 結束並完成 hit，取代 D040 在 grant 時立即移到 MRU 的規則。這個介面讓實驗能注入策略，YAML 選項與 PLRU 留在 M8.3。

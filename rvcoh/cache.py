@@ -33,6 +33,7 @@ class CacheLine:
     tag: int
     state: str
     data: bytearray
+    pending_insert: bool = False  # insertion already counted the first successful access
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ class Cache:
 
     @property
     def lru(self) -> list[list[int]]:
-        """Expose the way order when this cache uses LRU."""
+        """Expose LRU-to-MRU order. Check the policy type before reading it."""
         if not isinstance(self.replacement_policy, LRU):
             raise AttributeError("this cache does not use LRU")
         return self.replacement_policy.order
@@ -130,15 +131,12 @@ class Cache:
         value: int | None = None,
         *,
         cycle: int | None = None,
-        after_fill: bool = False,
     ) -> AccessResult:
         """Load (op="read") or store (op="write") through the cache.
 
-        A hit completes now: the state changes as the protocol says, the data
-        is read or written, and the policy records the access. Set after_fill
-        on the retry of a request whose line was newly inserted for it.
-        That retry uses the insertion as its replacement event. An upgrade
-        or miss changes nothing and returns the bus transaction to queue.
+        A hit completes the access. The first hit after insertion uses the
+        insertion as its replacement event. A miss or upgrade returns the bus
+        transaction to queue.
         """
         self._check_inside_line(address, size)
         if op not in ("read", "write"):
@@ -156,16 +154,23 @@ class Cache:
         line = self._line(address, way)
         line.state = new_state
         _, index, offset = self.split(address)
-        if op == "read":
-            loaded = int.from_bytes(line.data[offset : offset + size], "little")
-            result = AccessResult(HIT, value=loaded)
+        result = self._read_write_line(line, offset, op, size, value)
+        if line.pending_insert:
+            line.pending_insert = False
         else:
-            mask = (1 << (size * 8)) - 1
-            line.data[offset : offset + size] = (value & mask).to_bytes(size, "little")
-            result = AccessResult(HIT)
-        if not after_fill:
             self.replacement_policy.on_access(index, way, cycle)
         return result
+
+    def _read_write_line(
+        self, line: CacheLine, offset: int, op: str, size: int, value: int | None
+    ) -> AccessResult:
+        """Read or write the requested bytes on a hit."""
+        if op == "read":
+            loaded = int.from_bytes(line.data[offset : offset + size], "little")
+            return AccessResult(HIT, value=loaded)
+        mask = (1 << (size * 8)) - 1
+        line.data[offset : offset + size] = (value & mask).to_bytes(size, "little")
+        return AccessResult(HIT)
 
     def debug_read(self, address: int, size: int) -> int | None:
         """Read a present line for the UI without changing metadata, state or data.
@@ -208,18 +213,21 @@ class Cache:
         line = self.sets[index][way]
         was_valid = line.state != self.protocol.INVALID
         same_line = was_valid and line.tag == tag
+        if was_valid and not same_line:
+            raise ValueError("allocate must evict the resident line before fill")
         if data is not None:
             if len(data) != self.line_size:
                 raise ValueError(f"fill data must be {self.line_size} bytes")
             line.data[:] = data
-        elif line.tag != tag or line.state == self.protocol.INVALID:
+        elif not same_line:
             raise ValueError("a fill without data needs the line to be present already")
         line.tag = tag
         line.state = state
         is_valid = state != self.protocol.INVALID
-        if was_valid and (not same_line or not is_valid):
-            self.replacement_policy.on_remove(index, way, cycle)
+        if was_valid and not is_valid:
+            self._remove_from_policy(index, way, cycle)
         if is_valid and not same_line:
+            line.pending_insert = True
             self.replacement_policy.on_insert(index, way, cycle)
 
     def line_data(self, address: int) -> bytes:
@@ -242,7 +250,7 @@ class Cache:
         line.state = new_state
         if new_state == self.protocol.INVALID:
             _, index, _ = self.split(address)
-            self.replacement_policy.on_remove(index, way, cycle)
+            self._remove_from_policy(index, way, cycle)
         return SnoopReply(supply_data, write_back, data)
 
     # ---- Internal helpers -----------------------------------------------
@@ -281,5 +289,10 @@ class Cache:
             self.protocol.on_evict(line.state),
         )
         line.state = self.protocol.INVALID
-        self.replacement_policy.on_remove(index, way, cycle)
+        self._remove_from_policy(index, way, cycle)
         return eviction
+
+    def _remove_from_policy(self, index: int, way: int, cycle: int | None) -> None:
+        """Clear the removed line's metadata before the way can be reused."""
+        self.sets[index][way].pending_insert = False
+        self.replacement_policy.on_remove(index, way, cycle)
