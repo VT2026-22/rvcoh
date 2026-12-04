@@ -28,7 +28,7 @@
 | `writebacks_snoop` | hart | 被 snoop 時 `on_snoop` 回傳 `write_back = true`、把 line 寫回 DMEM 的次數 | MET-3；只供應不寫回（例：`M` 收到 `BusRdX`、MOESI 的 `O`）不算 |
 | `stall_queue_cycles` | hart | 請求排隊到被選中的 cycles 加總 | MET-4；反映競爭 |
 | `stall_bus_cycles` | hart | 被選中到交易完成的 cycles 加總（= 自己那筆交易的匯流排忙碌 cycles） | MET-4；反映延遲 |
-| `mark_cycles[id]` | hart | 每對 `mark_begin` / `mark_end` 的經過 cycle 數（含 stall） | RQ3 的 lock 取得延遲；ecall 編號見 platform.md PF-1b；輸出到 `marks.csv`（MET-6） |
+| `mark_cycles[id]` | hart | 每對 `mark_begin` / `mark_end` 的經過 cycle 數（含 stall） | RQ3 的 lock 取得延遲；ecall 編號見 platform.md PF-1b；輸出到 `marks.csv`（MET-6）；同一核同一編號未結束又 begin、或 end 沒有對應的 begin → 模擬器報錯；停止時未結束的標記不輸出 |
 | `tx_BusRd` / `tx_BusRdX` / `tx_BusUpgr` / `tx_WriteBack` | bus | 被選中、實際送出的各種交易次數 | 依選中時的種類計（§3.5 兩層統計） |
 | `c2c_transfers` | bus | 有 cache 回傳 `supply_data = true` 的交易次數 | RQ2；只可能是 `BusRd` / `BusRdX`（§3.6） |
 | `invalidations_caused` | bus | 所有交易造成的 invalidation 總數 | MET-2 |
@@ -102,6 +102,7 @@
   - 每核另記 `exit_cycle`、`exit_code`，未 exit 留空。`exit_cycle` 用 `System.cycle` 的編號：reset 後為 0，第一個執行的 cycle 是 1，所以一路沒有空檔的核，`exit_cycle` 恰好等於它所有指令花掉的 cycles（§3 交叉檢查 8）。
   - `finished` = 所有核都以 exit code 0 結束。實驗分析時預設只取 `finished = true` 的列，避免把卡住或出錯的執行算進平均。
   - 達到 cycle 上限時可能還有交易在途：`busy_cycles` 只算到停止的 cycle 為止（在途交易算已經過的部分），維持 `busy_cycles` ≤ `cycles`。
+  - 請求方的 `stall_queue_cycles` / `stall_bus_cycles` 只在該段**結束時**（被選中、交易完成）才累加；停止時仍在排隊或在途的請求不計入。因此交叉檢查 9 只在 `finished` 時成立。
 - **狀態：** 定案（D052）
 
 ### MET-10 開啟延遲抖動時的重複執行
@@ -114,7 +115,7 @@
 ## 3. 交叉檢查（`stats.py` 的測試）
 以下關係由已定案的規格推得，`stats.py` 與整合測試應逐條驗證。
 
-1. `hits + misses + upgrades` = 第一次存取 L1 的總數 = `loads + stores`（A 擴充後依 ISA-4 加上 atomics 的存取次數）。
+1. `hits + misses + upgrades` = 第一次存取 L1 的總數 = `loads + stores`（A 擴充後依 ISA-4 加上 atomics 的存取次數）。只對已 exit 的核檢查：存取在第一次存取時就計數，指令要到 write-back 才計數，停止時 stall 中的那條指令會讓兩邊差 1。
 2. `miss_cold + miss_capacity + miss_conflict + miss_coherence` = `misses`。
 3. 所有核的 `invalidations_received` 總和 = `invalidations_caused`（MET-2）。
 4. `tx_WriteBack` = 所有核的 `writebacks_evict` 總和（§3.4：`WriteBack` 單獨計為一筆交易）。
