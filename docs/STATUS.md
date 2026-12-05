@@ -3,39 +3,42 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-12-05
-**目前里程碑：** M3 / M4 的獨立元件已完成，下一步是把 cache 接進 Hart / Bus（M4.1）
+**最後更新：** 2026-12-06
+**目前里程碑：** M3 / M4 進行中——cache 接入在 #20 審查中，之後接 stats / miss classifier / checker
 
 ## 目前狀態
-- 已定案的總體設計見 DECISIONS D005–D055；開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上全專案 1465 tests 通過。
-- **M0**：repo 設定（#2）、runtime（#4，ecall 採 Linux 慣例 D017、`.bss` 由 loader 清零 D018）、README 工具鏈（#7）完成。
-- **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder（48 條）、hart（RV32IM + FENCE + ECALL exit / write）、暫時性 Bus、System cycle 模型、CLI。
-  - 目前 `System.step()` 順序：DMEM → Bus → Hart（依 ID）；Bus 允許多筆重疊、不仲裁（D029～D032）。尚無 cache / snoop / checker / Event。
-- **規格已定案**：`cache_and_bus.md` §3（#6，D034～D042）、`metrics.md` MET-1～MET-10（#14，D041、D045～D053）、CFG-5（D049）。
-- **已合併、尚未接入 Hart / Bus 的元件**：
-  - `cache.py`（#11）：`access()`（hit / upgrade / miss）、`allocate()`、`fill()`、`snoop()`、`debug_read()`；只經 protocol 介面得知狀態意義（D044）。
-  - `miss_classifier.py`（#13）：依 §3.9 分 coherence / cold / capacity / conflict，影子 cache 全關聯 LRU。
-  - `protocols/msi.py` + `docs/protocols/msi.md`（#12）：測試直接讀文件表格（D054），MESI / MOESI 照此慣例。
-  - 匯流排延遲抖動（#10，D043）：`system.seed` + `bus.latency_jitter`，目前加在暫時性 Bus 的 DMEM 交易上。
-  - `stats.py`（#17）：計數元件、`check_consistency()`（metrics.md §3 第 1～7、9 條）與 CSV 列；接入 System 時照檔頭的時點呼叫 `record_*()`。
-  - 可插拔替換策略（#15，D055，M8.4）：Cache 預設 LRU、可注入策略，在 grant 時判斷是否插入，Hart 以一般 `access()` 重試。YAML 選項與 PLRU 屬 M8.3。
+- 已定案的總體設計見 DECISIONS D005–D055（`main`）；D056～D058 在 #20。開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上 1465 tests、#20 分支上 1545 tests 通過。
+- **M0**（進行中）：M0.1 repo 設定（#2）、M0.2 runtime（#4，D017、D018）、M0.4 README 工具鏈（#7）完成；M0.3、M0.5 進行中，M0.6～M0.8（platform / isa / config 文件定案）未開始。
+- **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder、hart（RV32IM + FENCE + ECALL）、暫時性 Bus、System、CLI；尚有待補項目（見「進行中」）。
+- **規格已定案**：`cache_and_bus.md` §3（D034～D042）、`metrics.md` MET-1～MET-10（D041、D045～D053；MET-8 的 ROI 仍待決定）、CFG-5（D049）。
+- **已合併的元件**：`cache.py`（#11）、可插拔替換策略（#15，D055）、`protocols/msi.py`（#12，測試讀文件表格 D054）、`miss_classifier.py`（#13）、`stats.py`（#17）、延遲抖動（#10，D043）。
+- **cache 接入後的模型（#20，尚未合併；`main` 上仍是暫時性 Bus、無 cache）**：
+  - 預設 `Hart → L1 → SnoopBus → DMEM`；`System.step()` 依 §3.1（匯流排完成 → hart 0…N−1 → 匯流排選中）；`SnoopBus` 一次一筆、round-robin，選中時依 §3.7 一次完成。
+  - `System(..., use_cache=False)` 保留暫時性 Bus（直接 DMEM）給 golden model（D058）；讀最終記憶體一律用 `System.debug_read()`（dirty L1 優先，PF-8 / D056）。
+  - 預設 protocol 暫為 MSI；cache 模式下選 MESI / MOESI 會報「尚未實作」，`use_cache=False` 不使用 protocol（D057，M5.3 後改回）。
+  - two_harts：742 → 293 cycles；hello_harts 在 cache 模式下核之間的輸出交錯會隨時序改變。
+- **Workload 注意事項**：無鎖 `counter++` 若是緊迴圈，MSI + round-robin 下匯流排從不空閒、兩核嚴格輪流，開了抖動也是任何 seed 結果相同；共享存取之間放一段不碰記憶體的運算，且 `bus.latency_jitter` > 0，seed 才會改變結果（`test_race_jitter.py`）。**M6 race 情境與 RQ workload 要照做，並寫進 GUIDE。**
 
-## 進行中
-- #5 的待補項目（吳宗喬，細節見 PLAN §6.1 備註）：
-  - M0.3：GUIDE 改用 xPack `riscv-none-elf-gcc`；xPack 15.2.0-1 重編後有 3 個整合測試因寫死 cycle 數失敗。
-  - M1.1：補 `tests/unit/test_config.py`。M1.5：EBREAK（等 ISA-6）。M1.6：正式 headless。M0.5：Event 欄位。M4.1：round-robin / snoop。
-  - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
+## 進行中（open PR，皆待 review）
+- **#18**（楊凱鈞）：補 M3.2、M8.4 的追蹤表；里程碑 M3、M4 改「進行中」；本檔。
+- **#19 M4.6**（楊凱鈞）：`bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency`。
+- **#20 M4.1 第二部分**（楊凱鈞，與吳宗喬共同負責；base 為 #19 的分支）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8、D056～D058。
+- **#21 M4.3**（楊凱鈞）：`checker.py` 元件（影子記憶體 + Single-Writer / 單一 owner），尚未接入；M4.3 維持「進行中」直到 golden model 測試完成。
+- #5 的待補項目（吳宗喬，見 PLAN §6.1 備註）：
+  - M0.3：GUIDE 改 xPack；用 xPack 15.2.0-1 重編 ELF 後 3 個整合測試因寫死 cycle 數失敗（742→744、880→879；#20 後這兩個數字在無 cache 模式的測試裡），需改測試或重編並更新數字。
+  - M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.5 EBREAK（等 ISA-6）、M1.6 正式 headless；`rvcoh/` 約 100 行中文註解待改英文（無對應項目）。
 
 ## 下一步
-1. **`config.py` 跟上規格**（小 `chore` PR）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。目前 YAML 寫 `bus.c2c_latency` 會因「不認得的欄位」報錯。
-2. **M4.1 把 Cache 接進 Hart / Bus**（需與吳宗喬協調分工）：Hart 的 load / store 改走 `Cache.access()`；Bus 依 §3.5 / §3.7 用 `allocate` / `snoop` / `fill` 執行交易、改為一次一筆＋round-robin；`System.step()` 把匯流排「選中」移到 hart 之後（§3.1，D034）；延遲抖動改為每次選中抽一次（§3.4，D043）；接上 `MissClassifier` 與 `Stats`。
-3. **M5.3 MESI / M5.4 MOESI**、**M4.3 `checker.py`**（§3.10）可先做成獨立元件 + 單元測試。
-4. `main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
+1. **合併順序 #18 → #19 → #20，#21 隨時。** 本檔以 #18（合併後即 `main`）這一版為準：#19～#21 rebase 遇到本檔衝突時保留 `main` 的版本，只補上自己 PR 的實際變動（#20 的「Update STATUS at end of day」commit 可整個丟掉）。#19 squash 合併後，#20 要 `git rebase --onto origin/main chore/m4.6-bus-latency-config` 去掉 M4.6 的原 commit，再 `--force-with-lease`。
+2. **通知吳宗喬**：已接手 M4.1 並列為共同負責人；#20 改到對方寫的 Hart / Bus / System，最好請對方 review。
+3. **M4.1 第三部分**（#20、#21 合併後）：照 `stats.py` 檔頭時點呼叫 `record_*()`、接 `MissClassifier`、在第 4 步呼叫 `Checker.check_states()`，hit 路徑呼叫 `record_store()` / `check_load()`；加「`check_invariants` 開關結果完全相同」與 golden model 比對測試，完成後 M4.1、M4.3 改「完成」。
+4. **M5.3 MESI**（完成後把預設 protocol 改回 MESI，新增一條 DECISIONS 取代 D057）、M5.4 MOESI 可先做成獨立元件 + 單元測試。
+5. `main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
 
 ## 待決定
-- M1 前：isa.md ISA-2～ISA-4 / ISA-6～ISA-7、ISA-5 的 config 格式；config.md CFG-3 的 `system.max_cycles`、CFG-4 其餘規則。
-- M4.1 前：platform.md PF-8（ECALL write 的 buffer 要經 L1 的 debug read）。
+- M1 完成前：isa.md ISA-6（EBREAK）、ISA-5 的 config 格式；config.md CFG-3 的 `system.max_cycles`、CFG-4 其餘規則。
+- M4.1 前：platform.md PF-8——#20 提議定案為 debug read（D056），隨 #20 合併生效。
+- M5 前：isa.md ISA-2～ISA-4、ISA-7（LR/SC、AMO）；platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）。
 - M7.0 前：metrics.md MET-8 要不要加量測區段（ROI）。
-- M5 前：platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）。
-- 4 核時的畫面版面——M4 前決定。
-- 各項目的負責人與預計完成日——分工會議後填入 PLAN §6.1。
+- 4 核時的畫面版面——原訂 M4 前，已逾期；M2 / M4.4（`bus_panel`）開工前一定要定。
+- 尚無負責人的項目（M2、M3.4、M4.4、M5、M6、M7 等）——分工會議後填入 PLAN §6.1。
