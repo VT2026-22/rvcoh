@@ -23,20 +23,22 @@
 - **#18**（楊凱鈞）：補 M3.2、M8.4 的追蹤表；里程碑 M3、M4 改「進行中」；本檔。
 - **#19 M4.6**（楊凱鈞）：`bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency`。
 - **#20 M4.1 第二部分**（楊凱鈞，與吳宗喬共同負責；base 為 #19 的分支）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8、D056～D058。
+- **#22 M0.8**（楊凱鈞；base 為 #19 的分支）：config.md 以 M1.1 的 `config.py` 定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定標為尚未實作）、CFG-4 不做警告、指令 cycle 的 YAML 格式移到 M0.7。
 - **#21 M4.3**（楊凱鈞）：`checker.py` 元件（影子記憶體 + Single-Writer / 單一 owner），尚未接入；M4.3 維持「進行中」直到 golden model 測試完成。
 - #5 的待補項目（吳宗喬，見 PLAN §6.1 備註）：
   - M0.3：GUIDE 改 xPack；用 xPack 15.2.0-1 重編 ELF 後 3 個整合測試因寫死 cycle 數失敗（742→744、880→879；#20 後這兩個數字在無 cache 模式的測試裡），需改測試或重編並更新數字。
   - M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.5 EBREAK（等 ISA-6）、M1.6 正式 headless；`rvcoh/` 約 100 行中文註解待改英文（無對應項目）。
 
 ## 下一步
-1. **合併順序 #18 → #19 → #20，#21 隨時。** 本檔以 #18（合併後即 `main`）這一版為準：#19～#21 rebase 遇到本檔衝突時保留 `main` 的版本，只補上自己 PR 的實際變動（#20 的「Update STATUS at end of day」commit 可整個丟掉）。#19 squash 合併後，#20 要 `git rebase --onto origin/main chore/m4.6-bus-latency-config` 去掉 M4.6 的原 commit，再 `--force-with-lease`。
+1. **合併順序 #18 → #19 → #20 / #22，#21 隨時。** 本檔以 #18（合併後即 `main`）這一版為準：#19～#22 rebase 遇到本檔衝突時保留 `main` 的版本，只補上自己 PR 的實際變動（#20 的「Update STATUS at end of day」commit 可整個丟掉）。#19 squash 合併後，#20、#22 都要 `git rebase --onto origin/main chore/m4.6-bus-latency-config` 去掉 M4.6 的原 commit，再 `--force-with-lease`。#22 的 D059 跳過了 #20 的 D056～D058。
 2. **通知吳宗喬**：已接手 M4.1 並列為共同負責人；#20 改到對方寫的 Hart / Bus / System，最好請對方 review。
 3. **M4.1 第三部分**（#20、#21 合併後）：照 `stats.py` 檔頭時點呼叫 `record_*()`、接 `MissClassifier`、在第 4 步呼叫 `Checker.check_states()`，hit 路徑呼叫 `record_store()` / `check_load()`；加「`check_invariants` 開關結果完全相同」與 golden model 比對測試，完成後 M4.1、M4.3 改「完成」。
 4. **M5.3 MESI**（完成後把預設 protocol 改回 MESI，新增一條 DECISIONS 取代 D057）、M5.4 MOESI 可先做成獨立元件 + 單元測試。
 5. `main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
 
 ## 待決定
-- M1 完成前：isa.md ISA-6（EBREAK）、ISA-5 的 config 格式；config.md CFG-3 的 `system.max_cycles`、CFG-4 其餘規則。
+- M1 完成前：isa.md ISA-6（EBREAK）、ISA-5 的 config 格式（M0.7）。
+- 實作 deadlock 判定時（M1.6 / M7.0）：cycle 上限放 config 欄位或 `run_headless()` 參數（PF-2、config.md CFG-3，D059）。
 - M4.1 前：platform.md PF-8——#20 提議定案為 debug read（D056），隨 #20 合併生效。
 - M5 前：isa.md ISA-2～ISA-4、ISA-7（LR/SC、AMO）；platform.md PF-1b（mark 標記的 ecall 編號）、PF-3、PF-4（lock / barrier 寫法）。
 - M7.0 前：metrics.md MET-8 要不要加量測區段（ROI）。
