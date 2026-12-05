@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時**覆寫**下面各節，不要往下累加。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準；這裡只記整體狀態與需要交接的細節。
 
-**最後更新：** 2026-12-04
+**最後更新：** 2026-12-05
 **目前里程碑：** M3 / M4 的獨立元件已完成，下一步是把 cache 接進 Hart / Bus（M4.1）
 
 ## 目前狀態
@@ -19,6 +19,7 @@
   - 匯流排延遲抖動（#10，D043）：`system.seed` + `bus.latency_jitter`，目前加在暫時性 Bus 的 DMEM 交易上。
 
 ## 進行中
+- **M4.6 bus 延遲欄位**（楊凱鈞，分支 `chore/m4.6-bus-latency-config`）：`BusConfig` 新增 `c2c_latency`（由 `l1d` 移來，預設 5）與 `upgrade_latency`（預設 1），皆 ≥ 1；Bus 尚未使用，M4.1 接 cache 時再接上。
 - **M3.2 `stats.py`**（楊凱鈞，分支 `feat/m3.2-stats`，draft PR）：計數元件、`check_consistency()`（metrics.md §3 第 1～7、9 條）與 CSV 列；metrics.md 補了三個邊界情況（stall 只在該段結束時計、檢查 1 只對已 exit 的核、未配對的標記報錯）。尚未接入 System。
 - **M8.4 可插拔替換策略**（PR #15，D055，謝旻晏）：已依 2026-12-04 review 修正，待再次 review。Cache 在 grant 時判斷是否插入，Hart 以一般 `access()` 重試。YAML 選項與 PLRU 仍屬 M8.3。
 - #5 的待補項目（吳宗喬，細節見 PLAN §6.1 備註）：
@@ -27,7 +28,7 @@
   - 程式碼清理（尚無對應項目）：`rvcoh/` 約 100 行中文註解違反「註解用英文」規則；`Hart.step()` 與 `Bus.read/write` 的零延遲路徑只有測試使用。
 
 ## 下一步
-1. **`config.py` 跟上規格**（小 `chore` PR）：`l1d.c2c_latency` 改名為 `bus.c2c_latency`、新增 `bus.upgrade_latency`（預設 1）。目前 YAML 寫 `bus.c2c_latency` 會因「不認得的欄位」報錯。
+1. **M4.6** 送審、合併後填追蹤表。
 2. **M3.2 `stats.py`** 送審、合併後填追蹤表；接入 System 時照 `stats.py` 檔頭的時點呼叫 `record_*()`。
 3. **M4.1 把 Cache 接進 Hart / Bus**（需與吳宗喬協調分工）：Hart 的 load / store 改走 `Cache.access()`；Bus 依 §3.5 / §3.7 用 `allocate` / `snoop` / `fill` 執行交易、改為一次一筆＋round-robin；`System.step()` 把匯流排「選中」移到 hart 之後（§3.1，D034）；延遲抖動改為每次選中抽一次（§3.4，D043）；接上 `MissClassifier`。
 4. **M5.3 MESI / M5.4 MOESI**、**M4.3 `checker.py`**（§3.10）可先做成獨立元件 + 單元測試。

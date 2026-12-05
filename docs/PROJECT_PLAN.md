@@ -402,6 +402,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M4.3 | `checker.py` + golden model 整合測試 | 未開始 | | | | | | |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（review、合併） | 2026-12-03 | 2026-12-01 | #10 | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
+| M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 進行中 | 楊凱鈞 | | 2026-12-06 | | | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |

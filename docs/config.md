@@ -22,8 +22,8 @@
 | `l1d.size` | bytes | 1KiB | 2 的冪；≥ `line_size × assoc` | 每核 |
 | `l1d.line_size` | bytes | 16 | 2 的冪；≥ 4（D044，CFG-4） | |
 | `l1d.assoc` | 整數 | 2 | 2 的冪 | 1 = direct-mapped |
-| `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，`config.py` 待改名（D036） |
-| `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4）；`config.py` 待新增（D036） |
+| `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，已移到 `bus`（D036），YAML 再寫 `l1d.c2c_latency` 會報「不認得的欄位」 |
+| `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4，D036） |
 | `bus.latency_jitter` | cycles | 0 | ≥ 0 | 每筆匯流排交易額外等待 `0..N` cycles，由 `system.seed` 決定；0 = 關閉（D043）。目前加在 DMEM 交易上，接 cache 後見 cache_and_bus.md §3.4 |
 
 ### 指令 cycle 設定（格式待定）
@@ -51,8 +51,8 @@
 - **已定案（D036）：** 新增 `bus` section，放匯流排傳輸的延遲：
   - `bus.c2c_latency`：由 `l1d.c2c_latency` 移過來，它描述的是匯流排傳輸，不是 cache 本身。
   - `bus.upgrade_latency`（預設 1）：`BusUpgr` 的延遲（cache_and_bus.md §3.4）。
-  - `dmem.latency` 留在 `dmem`。`config.py` 的改名與新增另開 PR 實作（或併入 M4.1）。
-- **已定案（D043）：** `system.seed`、`bus.latency_jitter`（皆預設 0），`config.py` 已實作；`BusConfig` 目前只有這一個欄位。
+  - `dmem.latency` 留在 `dmem`。`config.py` 已實作（M4.6）；Bus 在 M4.1 接 cache 時才開始使用這兩個延遲。
+- **已定案（D043）：** `system.seed`、`bus.latency_jitter`（皆預設 0），`config.py` 已實作。
 - **其餘建議待決定：**
   - `system.max_cycles`（預設例如 1,000,000）：超過即視為 deadlock 停止（platform.md PF-2）。
 - **狀態：** 部分定案：`bus` section 已採用（D036）；`system.max_cycles` 仍待決定。
