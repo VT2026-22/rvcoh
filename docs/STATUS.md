@@ -7,10 +7,10 @@
 **目前里程碑：** M3 / M4 進行中——cache 接入在 #20 審查中，之後接 stats / miss classifier / checker
 
 ## 目前狀態
-- 已定案的總體設計見 DECISIONS D005–D055（`main`）；D056～D058 在 #20。開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上 1465 tests、#20 分支上 1545 tests 通過。
-- **M0**（進行中）：M0.1 repo 設定（#2）、M0.2 runtime（#4，D017、D018）、M0.4 README 工具鏈（#7）完成；M0.3、M0.5 進行中，M0.6～M0.8（platform / isa / config 文件定案）未開始。
+- 已定案的總體設計見 DECISIONS D005–D055（`main`）；D056～D058 在 #20、D059 在 #22。開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；`python -m pytest -q`、`ruff check . && ruff format --check .`。`main` 上 1465 tests、#20 分支上 1545 tests 通過。
+- **M0**（進行中）：M0.1 repo 設定（#2）、M0.2 runtime（#4，D017、D018）、M0.4 README 工具鏈（#7）完成；M0.3、M0.5 進行中；M0.8 config.md 定案在 #22；M0.6、M0.7（platform / isa 文件定案）未開始。
 - **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder、hart（RV32IM + FENCE + ECALL）、暫時性 Bus、System、CLI；尚有待補項目（見「進行中」）。
-- **規格已定案**：`cache_and_bus.md` §3（D034～D042）、`metrics.md` MET-1～MET-10（D041、D045～D053；MET-8 的 ROI 仍待決定）、CFG-5（D049）。
+- **規格已定案**：`cache_and_bus.md` §3（D034～D042）、`metrics.md` MET-1～MET-10（D041、D045～D053；MET-8 的 ROI 仍待決定）、CFG-5（D049）；`config.md` 全份以 M1.1 實作定案（#22，D059，尚未合併）。
 - **已合併的元件**：`cache.py`（#11）、可插拔替換策略（#15，D055）、`protocols/msi.py`（#12，測試讀文件表格 D054）、`miss_classifier.py`（#13）、`stats.py`（#17）、延遲抖動（#10，D043）。
 - **cache 接入後的模型（#20，尚未合併；`main` 上仍是暫時性 Bus、無 cache）**：
   - 預設 `Hart → L1 → SnoopBus → DMEM`；`System.step()` 依 §3.1（匯流排完成 → hart 0…N−1 → 匯流排選中）；`SnoopBus` 一次一筆、round-robin，選中時依 §3.7 一次完成。
