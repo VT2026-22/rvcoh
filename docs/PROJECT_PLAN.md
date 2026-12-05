@@ -381,7 +381,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄。待補：Event 欄位與 cache / 仲裁架構 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成。含指令 cycle 的 YAML 格式（ISA-5，由 M0.8 移來，D059） |
-| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
+| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
