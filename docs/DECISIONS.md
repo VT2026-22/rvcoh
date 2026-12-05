@@ -338,3 +338,9 @@
 - **提出者：** 謝旻晏（PR #15）、楊凱鈞（review）。
 - **決定：** 保留真正的 LRU 為預設，Cache 可注入各自的 `ReplacementPolicy`。Snoop invalidate 呼叫 `on_remove`。Grant 時確實裝入新 line 才呼叫 `on_insert`，並由 Cache 標記該 way，第一次 hit 消耗標記。若只升級原有 line，則在 Hart 重試成功時呼叫 `on_access`。
 - **取捨：** 由 Cache 依 grant 時的實際狀態判斷插入，避免排隊期間的 invalidate 讓一次存取被重複記錄或漏記。只升級原有 line 時，UI 所見的替換順序會維持原樣直到 stall 結束並完成 hit，取代 D040 在 grant 時立即移到 MRU 的規則。這個介面讓實驗能注入策略，YAML 選項與 PLRU 留在 M8.3。
+
+## D059 — 2026-12-06 — config.md 以 M1.1 的實作定案（M0.8）
+- **提出者：** 楊凱鈞
+- **決定：** (1) config.md 的欄位表、預設值與驗證規則以 `config.py`（M1.1）為準，去掉「暫定」，並補上實作已有的型別規則（整數不接受 bool / 小數 / 字串、`check_invariants` 必須是 bool、根與 section 必須是 mapping）。(2) 不提供 `system.max_cycles`；platform.md PF-2 的 deadlock 判定標為尚未實作，上限放 config 欄位或 `run_headless()` 參數待實作時再定。(3) CFG-4 不做警告（`line_size` > 64、`c2c_latency` > `dmem.latency`），限制改寫在 S2 GUIDE 與 RQ1 README。(4) 指令 cycle 的 YAML 格式（ISA-5）移出 config.md，歸 M0.7。
+- **理由：** M1.1 已實作並 review，文件應描述實際行為；沒有人使用的欄位與警告先不加。`max_cycles` 在 PF-2、CFG-3、PLAN §2.6 三處說法不一，等真正需要 deadlock 判定（headless / 實驗）時再一次定清楚，避免先加一個沒人讀的欄位。實驗掃參數時警告只會造成雜訊；padding 失效是 S2 / RQ1 的實驗設計問題，寫在那裡比較會被看到。
+- **替代方案：** 現在新增 `system.max_cycles`（預設 1,000,000，符合 PF-2 原文，但目前沒有程式會用）；用 Python `warnings` 實作兩個警告；指令 cycle 格式留在 M0.8（M0.8 要等 ISA-5 才能完成）。

@@ -119,7 +119,7 @@
 ### ISA-5 每條指令的 cycle 數
 - **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
 - **新規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時；目前暫以 stub config 將每條指令（含未來的 `MUL` / `DIV`）設為 1 cycle。
-- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。
+- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。這項由 config.md 移來，歸 M0.7（D059）。
 - load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md §3.4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
 - **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
 

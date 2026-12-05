@@ -36,7 +36,7 @@
 - `main` 的回傳值由 `crt0` 當作結束碼呼叫 `exit`；程式中途也可呼叫 `hart_exit(code)`。
 - 任一核結束碼非 0 → headless 模式回報失敗（測試與實驗腳本用來判斷 workload 自我檢查是否通過）。
 - 「總 cycle 數」= 最後一核 exit 時的 cycle（metrics.md `cycles`）。
-- 超過 `system.max_cycles`（config.md CFG-3）仍有 hart 未 exit → 視為 deadlock，停止並報錯。
+- 超過 cycle 上限仍有 hart 未 exit → 視為 deadlock，停止並報錯。**尚未實作（D059）：** 目前沒有 `system.max_cycles`，CLI 的 `--steps` 用完只回報暫停（D027）；上限放 config 欄位或 `run_headless()` 參數，實作時再定（config.md CFG-3）。
 
 ## 4. Stack——PF-5 定案（D018）
 - hart 0 的 stack 在 DMEM 最頂端；hart *i* 的 stack 頂端 = `0x8000_0000 + dmem.size − i × dmem.stack_size`，向下長 `stack_size` bytes。
