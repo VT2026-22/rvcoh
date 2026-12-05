@@ -270,4 +270,5 @@ hook 也不增加模擬週期。目前 Hart 和 Bus 仍直接走記憶體，以�
 套用到三個 protocol，與 PLAN §7 第 4 點「最多一個 M / E（MOESI 另含最多一個 O）；有 M / E 時其他核必為 I」等價。**前提：** protocol 的四個方法都是沒有副作用的純函式，只依參數回傳結果（protocol 單元測試要檢查）。
 
 - 值的檢查與狀態的檢查都由 `system.check_invariants` 控制；核心數多的 headless 實驗可以關掉。
+- **介面（`checker.py`）：** `record_store()`、`check_load()` 給 hit 路徑，`check_states(cycle)` 給第 4 步；違規拋 `CoherenceViolation`，訊息列出違反的規則、cycle、line 位址與各核狀態（值的檢查則列 hart、PC、位址、實際值與最後寫入值）。
 - **Golden model 的提醒（PLAN §7 第 5 點）：** 執行結束時 dirty 資料可能還在 cache 裡，比對最終記憶體要用「cache 優先」的 debug read 讀出，不能直接讀 DMEM。
