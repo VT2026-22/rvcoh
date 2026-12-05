@@ -19,7 +19,7 @@
   - 匯流排延遲抖動（#10，D043）：`system.seed` + `bus.latency_jitter`，目前加在暫時性 Bus 的 DMEM 交易上。
 
 ## 進行中
-- **M4.1 第二部分：cache 接入**（楊凱鈞，與吳宗喬共同負責，分支 `feat/m4.1-snooping-bus`，疊在 M4.6 上）：新增 `SnoopBus`（`snoop_bus.py`），Hart 的 load / store 走 L1，`System.step()` 依 §3.1；`use_cache=False` 保留暫時性 Bus 給 golden model（D058）；ECALL write 依 PF-8 debug read（D056）；預設 protocol 暫改 MSI（D057）。two_harts 由 742 降為 293 cycles。觀察：無鎖 `counter++` 在 MSI + round-robin 下兩核嚴格輪流，任何 seed 都是 20，抖動只改變 cycle 數（M4.5 的「seed 改變結果」只在無 cache 模式成立）。
+- **M4.1 第二部分：cache 接入**（楊凱鈞，與吳宗喬共同負責，分支 `feat/m4.1-snooping-bus`，疊在 M4.6 上）：新增 `SnoopBus`（`snoop_bus.py`），Hart 的 load / store 走 L1，`System.step()` 依 §3.1；`use_cache=False` 保留暫時性 Bus 給 golden model（D058）；ECALL write 依 PF-8 debug read（D056）；預設 protocol 暫改 MSI（D057）。two_harts 由 742 降為 293 cycles。觀察：無鎖 `counter++` 若是緊迴圈，在 MSI + round-robin 下匯流排從不空閒、兩核嚴格輪流，任何 seed 都是 20；每次累加後加一段不碰記憶體的延遲迴圈，不同 seed 又會得到不同結果（`test_race_jitter.py`）。**M6 的 race 情境與 RQ workload 要在共享存取之間放其他運算。**
 - **M4.6 bus 延遲欄位**（楊凱鈞，分支 `chore/m4.6-bus-latency-config`）：`BusConfig` 新增 `c2c_latency`（由 `l1d` 移來，預設 5）與 `upgrade_latency`（預設 1），皆 ≥ 1；Bus 尚未使用，M4.1 接 cache 時再接上。
 - **M3.2 `stats.py`**（楊凱鈞，分支 `feat/m3.2-stats`，draft PR）：計數元件、`check_consistency()`（metrics.md §3 第 1～7、9 條）與 CSV 列；metrics.md 補了三個邊界情況（stall 只在該段結束時計、檢查 1 只對已 exit 的核、未配對的標記報錯）。尚未接入 System。
 - **M8.4 可插拔替換策略**（PR #15，D055，謝旻晏）：已依 2026-12-04 review 修正，待再次 review。Cache 在 grant 時判斷是否插入，Hart 以一般 `access()` 重試。YAML 選項與 PLRU 仍屬 M8.3。
