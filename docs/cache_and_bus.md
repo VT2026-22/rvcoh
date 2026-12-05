@@ -14,13 +14,10 @@
 - 匯流排交易：`BusRd`、`BusRdX`、`BusUpgr`（會被 snoop）；`WriteBack`（evict 寫回 DMEM，不被 snoop）。
 - `shared` 訊號：snoop 前，任何**其他** cache 的該 line 狀態不是 `INVALID` 即為 true。
 
-### 1.1 目前實作：暫時性 Bus（D032）
-- 目前資料路徑為 `Hart → Bus → DMEM`；IMEM fetch 不經 Bus。
-- Bus 立即轉送 request，可同時等待多筆、不設 outstanding 上限，不仲裁、不增加延遲；同 cycle 到期依送出順序完成。
-- 等待使用 `yield`，與 DMEM 共用 request 狀態；每個 Hart 仍一次只等待一筆 memory request。
-- `rvcoh/miss_classifier.py` 已依 §3.9 實作（M3.3），尚未接入；介面見 [architecture.md](architecture.md)。
-- `rvcoh/cache.py` 的 `Cache` 元件已依 §2、§3.7、§3.8 實作（M3.1），但尚未接入 Hart / Bus；介面見 [architecture.md](architecture.md)。
-- **「一次一筆＋round-robin」保留為後續目標，尚未實作。** 目前只是 cache 接入前的暫時性方法，不取代上方設計；接入 cache 時改照 §3 的規格（D034～D042）。
+### 1.1 目前實作（M4.1，D058）
+- **有 cache（預設）：** `Hart → L1（cache.py）→ SnoopBus（snoop_bus.py）→ DMEM`，依本文件 §3 實作：每 cycle 順序 §3.1、選中時一次生效 §3.2、重新存取 §3.3、延遲與抖動 §3.4、每核一格佇列與 round-robin §3.5、§3.6 的 snoop 回應檢查、§3.7 的 miss 流程。IMEM fetch 不經 cache。
+- **無 cache（`System(..., use_cache=False)`，golden model）：** 保留 D032 的暫時性 Bus：`Hart → Bus → DMEM`，可同時等待多筆、不仲裁。
+- `stats.py`、`miss_classifier.py`、`checker.py` 已完成但尚未接上，屬 M4.1 第二個 PR。
 
 ## 2. 位址切分（規格）
 32-bit 位址直接切成三段，tag 用完整位址的高位（不先減掉 DMEM 起始位址，學生對照反組譯比較直觀）：
@@ -206,7 +203,7 @@ victim 與請求的 line 位址不同，第 2 步與第 4 步的先後不影響�
 line，必須先用 `allocate()` 選擇並逐出 victim，讓 Bus 有機會寫回 dirty 資料。
 
 `cycle` 由呼叫端以關鍵字傳給 cache API，省略時 hook 收到 `None`。策略不會推進模擬時鐘，
-hook 也不增加模擬週期。目前 Hart 和 Bus 仍直接走記憶體，以上時序由獨立的 Cache API 和測試展示。
+hook 也不增加模擬週期。
 - **初始順序不影響結果**：set 滿了才用 LRU 選 victim，此時每個 way 都至少插入過一條新 line。LRU 在插入及後續 hit 時將 way 移至 MRU，初始值可取 `[0, 1, …, assoc−1]`。
 - assoc = 1（direct-mapped）時 LRU 自然沒有作用。
 - **為什麼不用 PLRU：** 真正的 LRU 在硬體上成本隨 associativity 快速增加（8-way 每個 set 至少 16 bits），真實 CPU 因此多用 tree PLRU；但在模擬器中它只是一個 list，比 PLRU 的 bit tree 好讀。RQ5 掃 1 / 2 / 4-way，1-way 無替換、2-way 時 PLRU 與 LRU 完全相同，只有 4-way 在部分存取序列下會選到不同 victim。報告的限制段落要寫明此簡化。PLRU 選項列為 M8.3 選做。

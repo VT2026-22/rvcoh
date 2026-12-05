@@ -338,3 +338,21 @@
 - **提出者：** 謝旻晏（PR #15）、楊凱鈞（review）。
 - **決定：** 保留真正的 LRU 為預設，Cache 可注入各自的 `ReplacementPolicy`。Snoop invalidate 呼叫 `on_remove`。Grant 時確實裝入新 line 才呼叫 `on_insert`，並由 Cache 標記該 way，第一次 hit 消耗標記。若只升級原有 line，則在 Hart 重試成功時呼叫 `on_access`。
 - **取捨：** 由 Cache 依 grant 時的實際狀態判斷插入，避免排隊期間的 invalidate 讓一次存取被重複記錄或漏記。只升級原有 line 時，UI 所見的替換順序會維持原樣直到 stall 結束並完成 hit，取代 D040 在 grant 時立即移到 MRU 的規則。這個介面讓實驗能注入策略，YAML 選項與 PLRU 留在 M8.3。
+
+## D056 — 2026-12-05 — PF-8：ECALL write 以 debug read 讀 buffer
+- **提出者：** 楊凱鈞
+- **決定：** 採 platform.md PF-8 選項 A。接上 cache 後，ECALL write 逐 byte 讀 buffer：本核 L1 有該 line 就讀本核；否則讀任何一核中 dirty（`on_evict` 為 true）的副本；都沒有才讀 DMEM。不上匯流排、不改 cache 狀態與替換順序、不計統計、不花 cycle。無 cache 模式（D058）仍直接讀 DMEM。`System.debug_read()` 用同一規則（不指定核），給 UI、測試與 golden model 比對最終記憶體。
+- **理由：** 輸出是觀察用的，不該擾動被觀察的系統；`putchar` 的字元放在 stack 上，最新值幾乎一定還在本核的 dirty line，直接讀 DMEM 會印出舊值。
+- **替代方案：** B. 把 buffer 當成一般 load 逐 byte 執行（真實，但印一行字就改變 cache 狀態、統計與 cycle 數）。
+
+## D057 — 2026-12-05 — `system.protocol` 預設暫改為 MSI
+- **提出者：** 楊凱鈞
+- **決定：** M4.1 接上 cache 後，`system.protocol` 預設由 `MESI` 暫改為 `MSI`；選 `MESI` / `MOESI` 時 `System` 報「尚未實作」。M5.3 完成 MESI 後改回 `MESI`（新增一條決定取代本條）。
+- **理由：** 目前只有 MSI 實作完成；維持 MESI 預設會讓預設 config、CLI 與所有沒寫 `protocol` 的情境檔都無法執行。
+- **替代方案：** 維持 MESI、未實作就報錯（每個情境檔與測試都得明寫 `protocol: MSI`）；先做完 M5.3 再接 M4.1（M4.1 延後）。
+
+## D058 — 2026-12-05 — Cache 接入方式：新增 `SnoopBus`，保留直接 Bus 作為無 cache 模式
+- **提出者：** 楊凱鈞
+- **決定：** (1) 窺探匯流排寫成新元件 `rvcoh/snoop_bus.py` 的 `SnoopBus`（一次一筆、round-robin、選中時依 cache_and_bus.md §3.7 一次完成）；原 `bus.py` 的 `Bus`（D032）保留為「無 cache」模式，給 golden model（PLAN §7 第 5 點）與既有的直接 DMEM 時序測試使用。(2) 以 Python 參數 `System(config, image, use_cache=False)` 切換，不新增 YAML 欄位；預設 `use_cache=True`。(3) 有 L1 時 `Hart.step()`（無時序的功能執行）會繞過 L1，因此報錯，只能用 `tick()`。(4) `SnoopBus` 在選中時直接讀寫 DMEM，不使用 DMEM 的 request generator（§3.2：atomic bus 下 DMEM 讀取時點不影響結果）。
+- **理由：** golden model 只有測試需要，不必進 config 與 `runs.csv`；保留舊路徑讓既有的 D029～D032 時序測試原樣有效，cache 模式另外用手算的 cycle 數測試。直接 Bus 與窺探匯流排是兩種不同的硬體，分成兩個檔案各自好讀，不必在一個 class 裡用旗標分兩套流程。
+- **替代方案：** YAML 欄位 `l1d.enabled`（情境也能關 cache，但多一個實驗參數）；拿掉直接 Bus（golden model 需另找參考，既有時序測試全部改寫）；把 `bus.py` 改寫成窺探匯流排（PLAN §3 原本的檔名，但無 cache 模式就沒有元件可用）。

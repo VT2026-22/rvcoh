@@ -12,7 +12,7 @@
 | 欄位 | 型別 / 單位 | 預設 | 驗證 | 說明 |
 |---|---|---|---|---|
 | `system.num_cores` | 整數 | 1 | ~~1–8~~ 1–256（D021） | 預設單核；UI 最多顯示 4 核；5–256 核只用於 headless |
-| `system.protocol` | 字串 | `MESI` | `MSI` / `MESI` / `MOESI` | |
+| `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 完成（M5.3）前預設 MSI；選 MESI / MOESI 時 `System` 報「尚未實作」 |
 | `system.check_invariants` | 布林 | `true` | | 實驗時可關閉以加速 |
 | `system.seed` | 整數 | 0 | ≥ 0 | 模擬器所有隨機選擇的種子；目前只用於 `bus.latency_jitter`（D043） |
 | `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text` | |
