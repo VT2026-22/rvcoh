@@ -33,6 +33,7 @@ main：讀取 config 與 ELF
 - **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **Memory 控制流程（D031）：** 每筆 request 建立自己的 `_run_request()` generator，以 `while cycle < request.ready_cycle: cycle = yield` 等待。入列時只推進到第一次 yield，不執行讀寫；每個 DMEM tick 按送出順序各 `send(cycle)` 一次，到期完成後移除。不同 request 可同時等待，不額外引入 cycle。
 - **MissClassifier（M3.3，不是硬體，尚未接入 System）：** `miss_classifier.py` 的 `MissClassifier(config.l1d)` 每核一份，依 [cache_and_bus.md](cache_and_bus.md) §3.9 把 miss 分成 coherence / cold / capacity / conflict。只接收三個事件：`record_access(address, is_miss)`（每條指令第一次存取 L1，hit / upgrade 也要報，miss 時回傳分類）、`record_fill(address)`、`record_invalidate(address)`（snoop 使 line 由非 `INVALID` 變 `INVALID` 時；evict 不算）。影子 cache 為全關聯 LRU、只存 line 位址，不跟著 invalidate。不改任何 cache 狀態或時序。M4.1 接線時由 Hart / Bus 在上述時點呼叫。
+- **Checker（M4.3，不是硬體，尚未接入 System）：** `checker.py` 的 `Checker(protocol, caches, dmem)` 全系統一份，依 [cache_and_bus.md](cache_and_bus.md) §3.10 檢查 invariant。建立時把 ELF 載入後的 DMEM 複製成 byte 影子記憶體。hit 路徑上（含 §3.3 的重新存取）store 呼叫 `record_store(address, size, value)`、load 呼叫 `check_load(hart_id, pc, address, size, value)`（`value` 為 sign extension 前的值）；第 4 步每 cycle 呼叫 `check_states(cycle)`。違規拋 `CoherenceViolation`（`RuntimeError` 的子類別，代表模擬器 bug，不是使用者輸入錯誤）。只讀 cache 狀態、不改任何東西；是否呼叫由 System 依 `system.check_invariants` 決定。
 - **Cache（M3.1，尚未接入 System）：** `cache.py` 的 `Cache(config.l1d, protocol)` 是每核一份的 L1 D-cache 元件，依 [cache_and_bus.md](cache_and_bus.md) §2、§3.7、§3.8 實作 set / way、真正的 LRU、write-back + write-allocate。只透過 protocol 的 `INVALID`、`on_cpu`、`on_snoop`、`on_evict` 得知狀態意義，不寫死狀態名稱，也不直接存取 DMEM。
   - Hart 端：`access(address, op, size, value)` 回傳 `AccessResult`（`HIT` 當場改狀態、讀寫資料、設為 MRU；`UPGRADE` / `MISS` 不改任何東西，只回傳要排隊的 `bus_tx`）。單次存取不得跨越 line（跨越即 `ValueError`）。參數在改動任何狀態、資料或 LRU 前先檢查：`op` 只能是 `"read"` / `"write"`、`size` 必須是正整數、`write` 必須帶整數 `value`；不合法就報錯，cache 保持原狀。
   - 匯流排端（請求方）：`allocate(address)` 回傳 `(way, Eviction | None)`——line 在就沿用原 way；否則挑編號最小的 `INVALID` way，沒有才挑 LRU，有效 victim 先設為 `INVALID` 並回傳（`write_back` 來自 `on_evict`）。`fill(address, way, state, data)` 寫入 tag / 狀態並設為 MRU；`data=None` 表示不帶資料的交易（`BusUpgr`），line 必須已在。`line_data()` 取 line 內容。
@@ -78,7 +79,7 @@ cycles = system.run(256)
 
 ## 4. 後續範圍
 
-- 尚無通用 Event / event queue、checker 或 System reset / replay；`Cache` 元件已完成但尚未接入 Hart / System，snoop 與仲裁的串接屬 M4.1；目前維護 DMEM request 與 Bus transfer 清單。
+- 尚無通用 Event / event queue 或 System reset / replay；`Cache`、`Checker` 元件已完成但尚未接入 Hart / System，snoop 與仲裁的串接屬 M4.1；目前維護 DMEM request 與 Bus transfer 清單。
 - Bus 目前是暫時性方法；「一次一筆＋round-robin」保留為後續目標。CB-1～CB-10 已於 [cache_and_bus.md](cache_and_bus.md) §3 定案（D034～D042），接入 cache 時 `System.step()` 依 §3.1 調整順序。
 - 測試：`tests/unit/test_miss_classifier.py`、`tests/unit/test_bus.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
-- 測試：`tests/unit/test_cache.py`、`tests/unit/test_bus.py`、`tests/unit/test_config.py`、`tests/integration/test_race_jitter.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
+- 測試：`tests/unit/test_cache.py`、`tests/unit/test_checker.py`、`tests/unit/test_bus.py`、`tests/unit/test_config.py`、`tests/integration/test_race_jitter.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`。
