@@ -356,3 +356,9 @@
 - **決定：** (1) 窺探匯流排寫成新元件 `rvcoh/snoop_bus.py` 的 `SnoopBus`（一次一筆、round-robin、選中時依 cache_and_bus.md §3.7 一次完成）；原 `bus.py` 的 `Bus`（D032）保留為「無 cache」模式，給 golden model（PLAN §7 第 5 點）與既有的直接 DMEM 時序測試使用。(2) 以 Python 參數 `System(config, image, use_cache=False)` 切換，不新增 YAML 欄位；預設 `use_cache=True`。(3) 有 L1 時 `Hart.step()`（無時序的功能執行）會繞過 L1，因此報錯，只能用 `tick()`。(4) `SnoopBus` 在選中時直接讀寫 DMEM，不使用 DMEM 的 request generator（§3.2：atomic bus 下 DMEM 讀取時點不影響結果）。
 - **理由：** golden model 只有測試需要，不必進 config 與 `runs.csv`；保留舊路徑讓既有的 D029～D032 時序測試原樣有效，cache 模式另外用手算的 cycle 數測試。直接 Bus 與窺探匯流排是兩種不同的硬體，分成兩個檔案各自好讀，不必在一個 class 裡用旗標分兩套流程。
 - **替代方案：** YAML 欄位 `l1d.enabled`（情境也能關 cache，但多一個實驗參數）；拿掉直接 Bus（golden model 需另找參考，既有時序測試全部改寫）；把 `bus.py` 改寫成窺探匯流排（PLAN §3 原本的檔名，但無 cache 模式就沒有元件可用）。
+
+## D059 — 2026-12-06 — config.md 以 M1.1 的實作定案（M0.8）
+- **提出者：** 楊凱鈞
+- **決定：** (1) config.md 的欄位表、預設值與驗證規則以 `config.py`（M1.1）為準，去掉「暫定」，並補上實作已有的型別規則（整數不接受 bool / 小數 / 字串、`check_invariants` 必須是 bool、根與 section 必須是 mapping）。(2) 不提供 `system.max_cycles`；platform.md PF-2 的 deadlock 判定標為尚未實作，上限放 config 欄位或 `run_headless()` 參數待實作時再定。(3) CFG-4 不做警告（`line_size` > 64、`c2c_latency` > `dmem.latency`），限制改寫在 S2 GUIDE 與 RQ1 README。(4) 指令 cycle 的 YAML 格式（ISA-5）移出 config.md，歸 M0.7。
+- **理由：** M1.1 已實作並 review，文件應描述實際行為；沒有人使用的欄位與警告先不加。`max_cycles` 在 PF-2、CFG-3、PLAN §2.6 三處說法不一，等真正需要 deadlock 判定（headless / 實驗）時再一次定清楚，避免先加一個沒人讀的欄位。實驗掃參數時警告只會造成雜訊；padding 失效是 S2 / RQ1 的實驗設計問題，寫在那裡比較會被看到。
+- **替代方案：** 現在新增 `system.max_cycles`（預設 1,000,000，符合 PF-2 原文，但目前沒有程式會用）；用 Python `warnings` 實作兩個警告；指令 cycle 格式留在 M0.8（M0.8 要等 ISA-5 才能完成）。

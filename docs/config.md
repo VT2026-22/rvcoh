@@ -1,38 +1,44 @@
 # Config 參考
 
-> **狀態：骨架**——「待決定」項目討論中。定案後把該項改寫成規格；有取捨的另記 DECISIONS。
+> **狀態：定案（M0.8，D059）**——以 M1.1 的 `config.py` 實作為準。之後新增或修改欄位，照下方規則在同一個 PR 更新，有取捨的另記 DECISIONS。
 > **讀者：** 寫 `config.py` 的人、寫情境 `config.yaml` 的人、寫 `experiments/*/run.py` 的人。
 > **上層文件：** PLAN §2.4。
 > 新增或修改 config 欄位，要在同一個 PR 更新本文件的欄位表。
 
 ---
 
-## 1. 欄位表（目前已知；預設值皆為暫定）
+## 1. 欄位表（規格）
+
+預設值定義在 `config.py` 的 dataclass，與下表一致。
 
 | 欄位 | 型別 / 單位 | 預設 | 驗證 | 說明 |
 |---|---|---|---|---|
 | `system.num_cores` | 整數 | 1 | ~~1–8~~ 1–256（D021） | 預設單核；UI 最多顯示 4 核；5–256 核只用於 headless |
-| `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 完成（M5.3）前預設 MSI；選 MESI / MOESI 時 `System` 報「尚未實作」 |
-| `system.check_invariants` | 布林 | `true` | | 實驗時可關閉以加速 |
+| `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 完成（M5.3）前預設 MSI；cache 模式選 MESI / MOESI 時 `System` 報「尚未實作」 |
+| `system.check_invariants` | 布林 | `true` | 必須是 `true` / `false`（不接受 `0` / `1`） | 實驗時可關閉以加速 |
 | `system.seed` | 整數 | 0 | ≥ 0 | 模擬器所有隨機選擇的種子；目前只用於 `bus.latency_jitter`（D043） |
-| `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text` | |
-| `dmem.size` | bytes | 64KiB | 2 的冪；放得下資料段 + 所有 stack | main memory |
+| `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text`（載入 ELF 時檢查） | |
+| `dmem.size` | bytes | 64KiB | 2 的冪；放得下資料段 + 所有 stack（載入 ELF 時檢查，CFG-4） | main memory |
 | `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回 |
-| `dmem.stack_size` | bytes | 1KiB | `line_size` 的倍數 | 每核 |
+| `dmem.stack_size` | bytes | 1KiB | ≥ 1；`l1d.line_size` 的倍數 | 每核；倍數規則避免不同核的 stack 共用一條 line |
 | `l1d.size` | bytes | 1KiB | 2 的冪；≥ `line_size × assoc` | 每核 |
 | `l1d.line_size` | bytes | 16 | 2 的冪；≥ 4（D044，CFG-4） | |
-| `l1d.assoc` | 整數 | 2 | 2 的冪 | 1 = direct-mapped |
+| `l1d.assoc` | 整數 | 2 | ≥ 1；2 的冪 | 1 = direct-mapped |
 | `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，已移到 `bus`（D036），YAML 再寫 `l1d.c2c_latency` 會報「不認得的欄位」 |
 | `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4，D036） |
 | `bus.latency_jitter` | cycles | 0 | ≥ 0 | 每筆匯流排交易額外等待 `0..N` cycles，由 `system.seed` 決定；0 = 關閉（D043）。目前加在 DMEM 交易上，接 cache 後見 cache_and_bus.md §3.4 |
 
-### 指令 cycle 設定（格式待定）
-- 依 ISA-5 / D028，每條指令有各自的基本執行 cycle 設定；目前暫定的 stub config 對每條指令都提供 1 cycle。
-- 正式欄位名稱、資料結構、序列化與驗證規則尚未定義，因此暫不加入上方 YAML 欄位表，也不提供可載入的 YAML 範例。
-- `config.py` 已提供 `STUB_INSTRUCTION_CYCLES`，涵蓋 48 條非 atomic 指令且各為 1（含 EBREAK 預留值，其執行行為待 ISA-6）；Hart 複製成自己的 `instruction_cycles`，目前只在 Python 層使用。每次開始指令時驗證其值為正整數，不增加 YAML 欄位。
-- 基本執行 cycle 與額外等待分開計算。System / Hart 已接入 stub；DMEM 交易使用既有 `dmem.latency`，IMEM / Decode 無額外延遲。Bus 暫時只轉送；除 `bus.latency_jitter` 抽出的額外 cycles（D043）外不加延遲；cache / round-robin 尚未實作（D032）。
+**共通的型別規則**（所有欄位）：
+- 整數欄位只接受 YAML 整數；`true` / `false`、小數、字串都報 `TypeError`。
+- 大小欄位只接受 CFG-1 的字串寫法。
+- YAML 的根與每個 section 都必須是 mapping，否則報 `TypeError`。
+- 數值超出範圍報 `ValueError`。
 
-## 2. 已定案與待決定
+### 指令 cycle 設定（不屬本文件）
+- 每條指令的基本執行 cycle 數屬 isa.md ISA-5（D028）。YAML 格式尚未定義，歸 M0.7 處理（D059），本文件不列欄位。
+- 目前只有 Python 層的 `STUB_INSTRUCTION_CYCLES`（48 條非 atomic 指令各為 1），Hart 複製成自己的 `instruction_cycles`；每次開始指令時驗證其值為正整數。
+
+## 2. 各項規格
 
 ### CFG-1 大小的寫法
 - **規格：** YAML 中的大小一律使用字串，不接受裸整數。接受以下兩種格式：
@@ -47,15 +53,11 @@
 - 實驗腳本載入完整 config 後，使用 `dataclasses.replace()` 修改參數；不提供命令列覆寫語法。
 - **狀態：** 定案（D020）
 
-### CFG-3 需要新增的欄位
-- **已定案（D036）：** 新增 `bus` section，放匯流排傳輸的延遲：
-  - `bus.c2c_latency`：由 `l1d.c2c_latency` 移過來，它描述的是匯流排傳輸，不是 cache 本身。
-  - `bus.upgrade_latency`（預設 1）：`BusUpgr` 的延遲（cache_and_bus.md §3.4）。
-  - `dmem.latency` 留在 `dmem`。`config.py` 已實作（M4.6）；Bus 在 M4.1 接 cache 時才開始使用這兩個延遲。
-- **已定案（D043）：** `system.seed`、`bus.latency_jitter`（皆預設 0），`config.py` 已實作。
-- **其餘建議待決定：**
-  - `system.max_cycles`（預設例如 1,000,000）：超過即視為 deadlock 停止（platform.md PF-2）。
-- **狀態：** 部分定案：`bus` section 已採用（D036）；`system.max_cycles` 仍待決定。
+### CFG-3 欄位的增減
+- **`bus` section（D036）：** 放匯流排傳輸的延遲。`bus.c2c_latency` 由 `l1d.c2c_latency` 移過來（它描述的是匯流排傳輸，不是 cache 本身），新增 `bus.upgrade_latency`；`dmem.latency` 留在 `dmem`。
+- **`system.seed`、`bus.latency_jitter`（D043）。**
+- **不提供 `system.max_cycles`（D059）：** 目前沒有這個欄位。CLI 以 `--steps` 限制 cycle 數，用完只回報暫停，不判定 deadlock（D027）。platform.md PF-2 的 deadlock 判定因此**尚未實作**；實作時（例如 M1.6 正式 headless 或 M7.0 `run_headless`）再決定上限放在 config 欄位或函式參數，並更新本表。
+- **狀態：** 定案（D036、D043、D059）
 
 ### CFG-4 驗證規則補完
 - **已定案（D025）：** 載入 ELF 前檢查所有 Hart 預留的 stack，與 ELF 資料段不得重疊；不符合就報 `ValueError`，不寫入任何 segment。
@@ -63,10 +65,8 @@
   - `stack_bottom = DMEM_BASE + dmem.size − stack_bytes`；每個非空 DMEM segment 的 `p_vaddr + p_memsz` 必須 ≤ `stack_bottom`，相等允許。
   - 計入 `.bss`、唯讀資料與位址空洞，不能只加總 `p_filesz`。這是初始配置檢查，不是執行時的 stack overflow 偵測。
 - **已定案（D044）：** `l1d.line_size` 必須 ≥ 4（至少一個 word）；小於 4 時 `CacheConfig.validate()` 報 `ValueError`。單次存取不得跨越 line（architecture.md §2 Cache），line 小於 4 bytes 時對齊的 `LW` / `SW` 也無法執行。
-- **其餘建議待決定：**
-  - `line_size` > 64 時發出**警告**：D014 的 padding 是 64 bytes，超過後 S2 / RQ1 的 padding 失效。
-  - `bus.c2c_latency` > `dmem.latency` 時發出警告（不合理但不禁止，留給敏感度測試）。
-- **狀態：** 部分定案：stack / ELF 重疊檢查已採用（D025）、`line_size` ≥ 4（D044）；line size 與 latency 的警告規則仍待決定。
+- **不發出警告（D059）：** 合法但可疑的設定（例：`l1d.line_size` > 64，或 `bus.c2c_latency` > `dmem.latency`）照常執行，不印警告。相關限制寫在用到它的地方：S2 的 GUIDE 與 RQ1 的 README 要寫明 padding 是 64 bytes（D014），line size 只掃 16 / 32 / 64。
+- **狀態：** 定案（D025、D044、D059）
 
 ### CFG-5 config 與實驗結果的綁定
 - **規格：** 實驗記錄**合併預設值後的完整 config**（不是只記情境檔）：攤平成 `runs.csv` 的欄位，每次執行一列，不另存 config 檔。格式見 metrics.md MET-6。
