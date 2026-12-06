@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from rvcoh.cache import Cache, SnoopReply
 from rvcoh.config import BusConfig
 from rvcoh.memory import DataMemory
+from rvcoh.miss_classifier import MissClassifier
+from rvcoh.stats import Stats
 
 
 @dataclass(eq=False)
@@ -49,11 +51,16 @@ class SnoopBus:
         protocol,
         config: BusConfig,
         seed: int = 0,
+        *,
+        stats: Stats | None = None,
+        classifiers: list[MissClassifier] | None = None,
     ):
         config.validate()
         self.caches = caches  # caches[n] is the L1 of hart n
         self.memory = memory  # DMEM
         self.protocol = protocol
+        self.stats = stats
+        self.classifiers = classifiers
         self.c2c_latency = config.c2c_latency
         self.upgrade_latency = config.upgrade_latency
         self.latency_jitter = config.latency_jitter
@@ -81,6 +88,8 @@ class SnoopBus:
             return None
         request.done = True
         self.active = None
+        if self.stats is not None:
+            self.stats.record_completed(request.hart_id, cycle)
         return request
 
     def select(self, cycle: int) -> BusRequest | None:
@@ -99,6 +108,11 @@ class SnoopBus:
             self.last_selected = hart_id
             self._carry_out(request, cycle)
             self.active = request
+            if self.stats is not None:
+                self.stats.record_selected(hart_id, cycle)
+                if request.write_back:
+                    self.stats.record_transaction(hart_id, "WriteBack")
+                self.stats.record_transaction(hart_id, request.bus_tx)
             return request
         return None
 
@@ -128,19 +142,31 @@ class SnoopBus:
             self.caches[hart].state_of(line_address) != self.protocol.INVALID for hart in others
         )
         # 4.-5. Snoop the other caches in hart order and check their replies.
-        replies = {
-            hart: self.caches[hart].snoop(line_address, bus_tx, cycle=cycle) for hart in others
-        }
+        replies = {hart: self._snoop(hart, line_address, bus_tx, cycle) for hart in others}
         request.supplier = self._check_replies(request, bus_tx, replies)
         # 6.-7. Fill the line (BusUpgr carries no data) and set its new state.
         data = self._fill_data(line_address, cache.line_size, bus_tx, replies, request.supplier)
         new_state = self.protocol.on_fill(bus_tx, shared)
         cache.fill(request.address, way, new_state, data, cycle=cycle)
+        if self.classifiers is not None:
+            self.classifiers[request.hart_id].record_fill(request.address)
         # 8. The bus stays busy until the Hart may continue.
         busy += self._latency(bus_tx, request.supplier) + self._draw_jitter()
         request.bus_tx = bus_tx
         request.selected_cycle = cycle
         request.ready_cycle = cycle + busy
+
+    def _snoop(self, hart: int, address: int, bus_tx: str, cycle: int) -> SnoopReply:
+        """Observe invalidations and replies without interpreting protocol state names."""
+        cache = self.caches[hart]
+        was_valid = cache.state_of(address) != self.protocol.INVALID
+        reply = cache.snoop(address, bus_tx, cycle=cycle)
+        invalidated = was_valid and cache.state_of(address) == self.protocol.INVALID
+        if invalidated and self.classifiers is not None:
+            self.classifiers[hart].record_invalidate(address)
+        if self.stats is not None:
+            self.stats.record_snoop(hart, invalidated, reply.supply_data, reply.write_back)
+        return reply
 
     def _check_replies(
         self, request: BusRequest, bus_tx: str, replies: dict[int, SnoopReply]

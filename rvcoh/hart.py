@@ -1,10 +1,7 @@
 """An RV32IM Hart with functional stages and non-pipelined cycle stepping.
 
-With an L1 data cache (docs/cache_and_bus.md §3.3), a load or store first
-accesses the L1. A hit finishes in the same cycle. A miss or upgrade queues
-a request on the snooping bus and stalls; when the bus is done, the Hart
-accesses its L1 once more, which now hits. Without an L1 (the golden model),
-every load and store goes straight through the Bus to DMEM.
+L1 hits finish in the current cycle; misses/upgrades stall for the snooping
+bus, then retry (§3.3). Without an L1, loads/stores go through Bus to DMEM.
 """
 
 from collections.abc import Generator
@@ -13,13 +10,16 @@ from dataclasses import dataclass
 from rvcoh.alu import ALU_OPS, WORD_MASK, execute_alu
 from rvcoh.alu import signed as _signed
 from rvcoh.bus import Bus
-from rvcoh.cache import HIT, Cache
+from rvcoh.cache import HIT, MISS, Cache
+from rvcoh.checker import Checker
 from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.console import Console
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
 from rvcoh.memory import DataMemory, InstructionMemory, Memory, MemoryRequest
+from rvcoh.miss_classifier import MissClassifier
 from rvcoh.snoop_bus import BusRequest, SnoopBus
+from rvcoh.stats import Stats
 
 REGISTER_COUNT = 32  # 每個 Hart 的整數 register 數量
 INSTRUCTION_SIZE = 4  # 目前只支援 32-bit instruction
@@ -56,11 +56,18 @@ class Hart:
         bus: Bus | SnoopBus,
         console: Console | None = None,
         l1: Cache | None = None,
+        *,
+        stats: Stats | None = None,
+        classifier: MissClassifier | None = None,
+        checker: Checker | None = None,
     ):
         self.hart_id = hart_id
         self.imem = imem
         self.bus = bus  # SnoopBus when this Hart has an L1, otherwise the direct Bus
         self.l1 = l1  # private L1 data cache; None for the golden model
+        self.stats = stats
+        self.classifier = classifier
+        self.checker = checker
         self.console = console if console is not None else Console()
         self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
         self.pc = imem.base_address  # 下一次 fetch 的位址
@@ -142,6 +149,8 @@ class Hart:
                 result.value = self._alu(instruction)
             case "ECALL":
                 self._ecall(result)
+            case "EBREAK":
+                raise RuntimeError(self._context("EBREAK: breakpoint encountered"))
             case "FENCE":
                 pass  # in-order 且每核等待存取完成，不需額外動作
             case _:
@@ -254,8 +263,13 @@ class Hart:
         self._check_data_address(result.address, size)
         value = result.value if op == "write" else None
         access = self.l1.access(result.address, op, size, value, cycle=cycle)
+        if self.classifier is not None:
+            kind = self.classifier.record_access(result.address, access.kind == MISS)
+            self.stats.record_access(self.hart_id, access.kind, kind)
         if access.kind != HIT:
             self.pending_request = self.bus.enqueue(self.hart_id, result.address, op)
+            if self.stats is not None:
+                self.stats.record_queued(self.hart_id, cycle)
             self.stalled = True
             while not self.pending_request.done:
                 cycle = yield  # the bus is filling the line
@@ -264,6 +278,11 @@ class Hart:
             access = self.l1.access(result.address, op, size, value, cycle=cycle)
             if access.kind != HIT:
                 raise RuntimeError(self._context("L1 access after the bus transaction missed"))
+        if self.checker is not None:
+            if op == "write":
+                self.checker.record_store(result.address, size, value)
+            else:
+                self.checker.check_load(self.hart_id, self.pc, result.address, size, access.value)
         if op == "read":
             loaded = access.value
             if result.instruction.op in ("LB", "LH"):
@@ -348,13 +367,7 @@ class Hart:
 
     def _load(self, op: str, address: int) -> int:
         """Read and extend a DMEM value without writing any register."""
-        match op:
-            case "LB" | "LBU":
-                size = 1
-            case "LH" | "LHU":
-                size = 2
-            case "LW":
-                size = 4
+        size = MEMORY_WIDTHS[op]
         self._check_alignment(address, size)
         value = self._read_memory(self.bus, address, size)
         if op in ("LB", "LH"):
@@ -363,13 +376,7 @@ class Hart:
 
     def _store(self, op: str, address: int, value: int) -> None:
         """Store the low bytes captured during execute into DMEM."""
-        match op:
-            case "SB":
-                size = 1
-            case "SH":
-                size = 2
-            case "SW":
-                size = 4
+        size = MEMORY_WIDTHS[op]
         self._check_alignment(address, size)
         try:
             self.bus.write(address, value, size)

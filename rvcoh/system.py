@@ -5,6 +5,7 @@ With caches (the normal mode), each cycle follows docs/cache_and_bus.md §3.1:
 1. the bus finishes its transaction when the latency is over;
 2. Harts 0..N-1 run in order; a load or store hits its L1 or queues a request;
 3. the bus, if idle, selects the next request and carries it out.
+4. the optional checker verifies coherence; statistics reflect this cycle.
 
 Without caches (use_cache=False, the golden model of PLAN §7), loads and
 stores go through the direct Bus to DMEM with the timing of D029-D032.
@@ -12,13 +13,16 @@ stores go through the direct Bus to DMEM with the timing of D029-D032.
 
 from rvcoh.bus import Bus
 from rvcoh.cache import Cache
+from rvcoh.checker import Checker
 from rvcoh.config import Config
 from rvcoh.console import Console
 from rvcoh.elf_loader import ELFImage
-from rvcoh.hart import Hart
+from rvcoh.hart import MEMORY_WIDTHS, Hart
 from rvcoh.memory import DataMemory, InstructionMemory
+from rvcoh.miss_classifier import MissClassifier
 from rvcoh.protocols.msi import MSI
 from rvcoh.snoop_bus import SnoopBus
+from rvcoh.stats import Stats
 
 
 def make_protocol(name: str):
@@ -43,23 +47,52 @@ class System:
         self.console = Console()
         num_cores = config.system.num_cores
         image.load_into(self.imem, self.dmem, stack_bytes=num_cores * config.dmem.stack_size)
-        if use_cache:
+        self._connect_memory()
+        self.harts = []
+        for hart_id in range(num_cores):
+            l1 = self.caches[hart_id] if use_cache else None
+            classifier = self.classifiers[hart_id] if use_cache else None
+            hart = Hart(
+                hart_id,
+                self.imem,
+                self.bus,
+                self.console,
+                l1,
+                stats=self.stats,
+                classifier=classifier,
+                checker=self.checker,
+            )
+            stack_pointer = self.dmem.end_address - hart_id * config.dmem.stack_size
+            hart.reset(image.entry_point, stack_pointer, num_cores)
+            self.harts.append(hart)
+
+    def _connect_memory(self) -> None:
+        """Wire caches and their observers; keep the uncached reference path unchanged."""
+        config = self.config
+        num_cores = config.system.num_cores
+        self.checker = None
+        self.stats = None
+        self.classifiers = []
+        if self.use_cache:
             self.protocol = make_protocol(config.system.protocol)
             self.caches = [Cache(config.l1d, self.protocol) for _ in range(num_cores)]
+            self.stats = Stats(num_cores)
+            self.classifiers = [MissClassifier(config.l1d) for _ in range(num_cores)]
             self.bus = SnoopBus(
-                self.caches, self.dmem, self.protocol, config.bus, config.system.seed
+                self.caches,
+                self.dmem,
+                self.protocol,
+                config.bus,
+                config.system.seed,
+                stats=self.stats,
+                classifiers=self.classifiers,
             )
+            if config.system.check_invariants:
+                self.checker = Checker(self.protocol, self.caches, self.dmem)
         else:
             self.protocol = None
             self.caches = []
             self.bus = Bus(self.dmem, config.bus.latency_jitter, config.system.seed)
-        self.harts = []
-        for hart_id in range(num_cores):
-            l1 = self.caches[hart_id] if use_cache else None
-            hart = Hart(hart_id, self.imem, self.bus, self.console, l1)
-            stack_pointer = self.dmem.end_address - hart_id * config.dmem.stack_size
-            hart.reset(image.entry_point, stack_pointer, num_cores)
-            self.harts.append(hart)
 
     @property
     def finished(self) -> bool:
@@ -73,20 +106,47 @@ class System:
 
     def step(self) -> None:
         """Advance one cycle."""
+        self._check_cycle_limit()
         self.cycle += 1
-        if self.use_cache:
-            self.bus.complete(self.cycle)
-            self._tick_harts()
-            self.bus.select(self.cycle)
-        else:
-            self.dmem.tick(self.cycle)
-            self.bus.tick(self.cycle)
-            self._tick_harts()
+        try:
+            if self.use_cache:
+                self.bus.complete(self.cycle)
+                self._tick_harts()
+                self.bus.select(self.cycle)
+                if self.checker is not None:
+                    self.checker.check_states(self.cycle)
+            else:
+                self.dmem.tick(self.cycle)
+                self.bus.tick(self.cycle)
+                self._tick_harts()
+        finally:
+            if self.stats is not None:
+                self.stats.record_stop(self.cycle)
+        self._check_cycle_limit()
+
+    def _check_cycle_limit(self) -> None:
+        """Stop an unfinished run at the configured global cycle limit."""
+        limit = self.config.system.max_cycles
+        if limit is not None and self.cycle >= limit and not self.finished:
+            pending = ", ".join(
+                f"Hart {h.hart_id} PC=0x{h.pc:08x}" for h in self.harts if not h.exited
+            )
+            raise TimeoutError(
+                f"cycle {self.cycle}: system.max_cycles={limit} reached; unfinished: {pending}"
+            )
 
     def _tick_harts(self) -> None:
+        """Retire at most one instruction per Hart and count only successful write-backs."""
         for hart in self.harts:
             if not hart.exited and (not hart.stalled or hart.pending_request is not None):
-                hart.tick(self.cycle)
+                instruction = hart.tick(self.cycle)
+                if instruction is not None and self.stats is not None:
+                    kind = "other"
+                    if instruction.op in MEMORY_WIDTHS:
+                        kind = "load" if instruction.rs2 is None else "store"
+                    self.stats.record_retire(hart.hart_id, kind)
+                    if hart.exited:
+                        self.stats.record_exit(hart.hart_id, self.cycle, hart.exit_code)
 
     def run(self, steps: int) -> int:
         """Run a bounded number of additional cycles, stopping when all Harts exit."""
