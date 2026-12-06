@@ -1,4 +1,11 @@
-"""An RV32IM Hart with functional stages and non-pipelined cycle stepping."""
+"""An RV32IM Hart with functional stages and non-pipelined cycle stepping.
+
+With an L1 data cache (docs/cache_and_bus.md §3.3), a load or store first
+accesses the L1. A hit finishes in the same cycle. A miss or upgrade queues
+a request on the snooping bus and stalls; when the bus is done, the Hart
+accesses its L1 once more, which now hits. Without an L1 (the golden model),
+every load and store goes straight through the Bus to DMEM.
+"""
 
 from collections.abc import Generator
 from dataclasses import dataclass
@@ -6,11 +13,13 @@ from dataclasses import dataclass
 from rvcoh.alu import ALU_OPS, WORD_MASK, execute_alu
 from rvcoh.alu import signed as _signed
 from rvcoh.bus import Bus
+from rvcoh.cache import HIT, Cache
 from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.console import Console
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
 from rvcoh.memory import DataMemory, InstructionMemory, Memory, MemoryRequest
+from rvcoh.snoop_bus import BusRequest, SnoopBus
 
 REGISTER_COUNT = 32  # 每個 Hart 的整數 register 數量
 INSTRUCTION_SIZE = 4  # 目前只支援 32-bit instruction
@@ -41,11 +50,17 @@ class Hart:
     """Fetch from IMEM and send data accesses through the shared bus."""
 
     def __init__(
-        self, hart_id: int, imem: InstructionMemory, bus: Bus, console: Console | None = None
+        self,
+        hart_id: int,
+        imem: InstructionMemory,
+        bus: Bus | SnoopBus,
+        console: Console | None = None,
+        l1: Cache | None = None,
     ):
         self.hart_id = hart_id
         self.imem = imem
-        self.bus = bus
+        self.bus = bus  # SnoopBus when this Hart has an L1, otherwise the direct Bus
+        self.l1 = l1  # private L1 data cache; None for the golden model
         self.console = console if console is not None else Console()
         self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
         self.pc = imem.base_address  # 下一次 fetch 的位址
@@ -54,7 +69,7 @@ class Hart:
         self.stalled = False  # 等待 DMEM 回應時暫停發出下一條指令
         self.instruction_cycles = STUB_INSTRUCTION_CYCLES.copy()  # 各 Hart 的暫用時序設定
         self.pending_result: ExecutionResult | None = None  # 尚未寫回的指令結果
-        self.pending_request: MemoryRequest | None = None  # 正在等待的 DMEM 交易
+        self.pending_request: MemoryRequest | BusRequest | None = None  # 正在等待的 DMEM 交易
         self.remaining_cycles = 0  # 目前指令剩餘的基本執行 cycles
         self._execution: Generator[None, int, Instruction] | None = None  # 指令的暫停位置
 
@@ -166,8 +181,9 @@ class Hart:
             if fd != STDOUT_FD:
                 raise ValueError(self._context(f"unsupported write fd: {fd}"))
             address, size = self.read_reg(A1_REG), self.read_reg(A2_REG)
-            try:
-                result.output = self.dmem.read_bytes(address, size) if size else b""
+            try:  # debug read: no bus traffic, no cache change (platform.md PF-8)
+                output = self.bus.debug_read_bytes(self.hart_id, address, size) if size else b""
+                result.output = output
             except IndexError as error:
                 raise IndexError(self._context(str(error))) from error
         else:
@@ -179,6 +195,8 @@ class Hart:
             raise ValueError(self._context("cannot use functional step during a timed instruction"))
         if self.exited or self.stalled:
             return None
+        if self.l1 is not None:
+            raise ValueError(self._context("functional step would bypass the L1; use tick()"))
         word = self.fetch()
         instruction = self.decode(word)
         result = self.execute(instruction)
@@ -219,12 +237,45 @@ class Hart:
             self.remaining_cycles -= 1
             cycle = yield  # 暫停至下個 tick，同時取得最新的全域 cycle
         self.remaining_cycles = 0
-        if self.pending_result.address is not None:
-            self._request_memory(cycle)
+        if self.pending_result.address is None:
+            return self._retire_pending()
+        if self.l1 is not None:
+            return (yield from self._run_l1_access(cycle))
+        self._request_memory(cycle)
+        while not self.pending_request.done:
+            yield  # Memory 由 System 推進，Hart 只等待完成
+        return self._complete_memory()
+
+    def _run_l1_access(self, cycle: int) -> Generator[None, int, Instruction]:
+        """Access the L1; after a miss or upgrade, wait for the bus and access it again."""
+        result = self.pending_result
+        op = "read" if result.instruction.rs2 is None else "write"
+        size = MEMORY_WIDTHS[result.instruction.op]
+        self._check_data_address(result.address, size)
+        value = result.value if op == "write" else None
+        access = self.l1.access(result.address, op, size, value, cycle=cycle)
+        if access.kind != HIT:
+            self.pending_request = self.bus.enqueue(self.hart_id, result.address, op)
+            self.stalled = True
             while not self.pending_request.done:
-                yield  # Memory 由 System 推進，Hart 只等待完成
-            return self._complete_memory()
+                cycle = yield  # the bus is filling the line
+            self.pending_request = None
+            self.stalled = False
+            access = self.l1.access(result.address, op, size, value, cycle=cycle)
+            if access.kind != HIT:
+                raise RuntimeError(self._context("L1 access after the bus transaction missed"))
+        if op == "read":
+            loaded = access.value
+            if result.instruction.op in ("LB", "LH"):
+                loaded = _signed(loaded, size * 8)
+            result.value = loaded
         return self._retire_pending()
+
+    def _check_data_address(self, address: int, size: int) -> None:
+        """Reject a misaligned access or one outside DMEM before touching the L1."""
+        self._check_alignment(address, size)
+        if address < self.dmem.base_address or address + size > self.dmem.end_address:
+            raise IndexError(self._context(f"memory access out of range: 0x{address:08x}"))
 
     def _request_memory(self, cycle: int) -> None:
         """Issue memory once after the instruction's base execution cycles."""

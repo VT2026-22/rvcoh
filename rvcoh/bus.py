@@ -42,6 +42,10 @@ class Bus:
         """Forward a functional write without modeled latency."""
         self.memory.write(address, value, size)
 
+    def debug_read_bytes(self, hart_id: int, address: int, size: int) -> bytes:
+        """Read DMEM for an observer (ECALL write) without timing; there is no cache."""
+        return self.memory.read_bytes(address, size)
+
     def request(
         self, hart_id: int, address: int, size: int, cycle: int, value: int | None = None
     ) -> MemoryRequest:

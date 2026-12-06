@@ -21,7 +21,7 @@
 
 ## 進行中（open PR，皆待 review）
 - **#19 M4.6**（楊凱鈞）：`bus.c2c_latency`（由 `l1d` 移來，預設 5）、`bus.upgrade_latency`（預設 1），皆 ≥ 1；暫時性 Bus 尚未使用，#20 接上。已同步 main 並解決 STATUS 衝突。
-- **#20 M4.1 第二部分**（楊凱鈞，與吳宗喬共同負責；base 為 #19 的分支）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8、D056～D058。
+- **#20 M4.1 第二部分**（楊凱鈞，與吳宗喬共同負責；base 為 #19 的分支）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8、D056～D058；已同步 #19（含 #22），保留 MSI 暫定預設與 config 定案規則。
 - **#22 M0.8 已合併至 #19 分支，尚未進入 main**（楊凱鈞）：config.md 以 M1.1 的 `config.py` 定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定標為尚未實作）、CFG-4 不做警告、指令 cycle 的 YAML 格式移到 M0.7。
 - **#21 M4.3**（楊凱鈞）：`checker.py` 元件（影子記憶體 + Single-Writer / 單一 owner），尚未接入；M4.3 維持「進行中」直到 golden model 測試完成。
 - #5 的待補項目（吳宗喬，見 PLAN §6.1 備註）：

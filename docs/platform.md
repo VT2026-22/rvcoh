@@ -27,7 +27,7 @@
 - 量 lock 延遲用的標記呼叫（`mark_begin` / `mark_end`）的編號見 §7 PF-1b。
 - C 程式不直接寫 `ecall`，改用 `rvcoh.h` 的 `sys_write()`、`putchar()`、`hart_exit()`。
 - **目前實作：** ECALL 支援 `exit`（93）與 `write`（64），不加入 CSR / trap handler。Write 僅接受 fd 1，依 a1 / a2 讀取完整 buffer（允許未對齊與內含 NUL），write-back 才發布 bytes、將長度寫回 a0，PC 前進 4；不會 exit。長度 0 不讀取指標並回傳 0。錯誤 fd 或未知 syscall 報 `ValueError`，越界報 `IndexError`，均含 Hart / PC；錯誤不輸出、不寫回。
-- **Write 時序（D033）：** execute 取得 DMEM bytes 快照，不送 Bus request、不加 memory stall；僅等待 ECALL 基本 cycles，完成才發布。Reset 取消尚未提交的輸出。這是目前無 cache 的 debug read 路徑；未來 cache-aware 讀取仍依 PF-8 定案。
+- **Write 時序（D033）：** execute 以 debug read 取得 buffer 的 bytes 快照（有 cache 時依 PF-8：本核 L1 → 其他核的 dirty 副本 → DMEM），不送 Bus request、不加 memory stall；僅等待 ECALL 基本 cycles，完成才發布。Reset 取消尚未提交的輸出。
 
 ## 3. 程式結束——PF-2 定案（D018）
 - 每核各自 `exit`；**全部 hart 都 exit 後模擬才結束**。
@@ -86,7 +86,7 @@ volatile int y RVCOH_ALIGNED;
 - 截斷檔案、錯誤格式、重疊 segment、不合法大小／alignment、entry 不在可執行資料或未 4-byte 對齊、容量不足等以 `ValueError` 報錯。尚不支援 ELF64、big-endian、relocatable / dynamic ELF、TLS、RVC / 浮點 ABI、extended section numbering、可寫入的 code。
 - Loader 不預先 decode 整份 binary；是否支援指令由 Hart 執行時檢查。符號僅供觀察，不做 relocation。
 - main 讀取 Config 與 ELFImage，再交給 `System(config, image)` 建立共享 IMEM / DMEM；System 傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025、D027）。
-- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 依序更新 DMEM、Bus，再依 ID 推進各 Hart，全部 exit 時提前停止（D029、D032）。指令使用逐條 1-cycle stub，DMEM 使用 `dmem.latency`；Bus 為不加延遲、不仲裁的暫時性實作，尚無 cache。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
+- `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 依 cache_and_bus.md §3.1 推進匯流排與各 Hart（有 L1，D058），全部 exit 時提前停止。指令使用逐條 1-cycle stub；DMEM、c2c、`BusUpgr` 延遲依 config。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
 - cycle 上限用完但仍有 Hart 未 exit，只回報暫停，不宣稱程式結束；輸出包含目前 `Cycle`。全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。任一已結束 Hart 的 code 非 0，或執行錯誤，CLI 回傳 1；尚未實作 CFG-3 的 deadlock 判定。
 
 ```powershell
@@ -138,6 +138,7 @@ CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine w
 
 ### PF-8 `write` 的 buffer 怎麼讀
 - **問題：** `write` 的 buffer 在 DMEM，最新的值很可能還在某個 L1 的 dirty line 裡（例如 `putchar` 的字元就放在 stack 上）。模擬器若直接讀 DMEM，會印出舊值。
-- **選項：** A. **debug read**：先查本核 L1，再查其他核 L1 中 dirty 的副本，最後才讀 DMEM；不上匯流排、不改 cache 狀態、不計統計、不花 cycle。B. hart 把 buffer 逐 byte 當成一般 load 執行（真實，但會改變 cache 狀態與統計，印一行字就擾動實驗）。
-- **建議：** A。輸出是觀察用的，不該影響被觀察的系統；M1（尚無 cache）時直接讀 DMEM 即可，M3 接上 L1 時改成 debug read。
-- **狀態：** 待決定（M3 前；M1 不受影響）
+- **規格：** ECALL write 以 **debug read** 讀 buffer，逐 byte 決定來源：本核 L1 有該 line → 讀本核；否則任何一核持有 dirty（`on_evict` 為 true）的副本 → 讀該副本；都沒有 → 讀 DMEM。不上匯流排、不改 cache 狀態與替換順序、不計統計、不花 cycle。無 cache 模式直接讀 DMEM。
+- 實作：`SnoopBus.debug_read_bytes(hart_id, address, size)`；`System.debug_read(address, size)` 用同一規則但不指定核（給 UI、測試、golden model）。
+- **不採用：** hart 把 buffer 逐 byte 當成一般 load 執行（真實，但會改變 cache 狀態與統計，印一行字就擾動實驗）。
+- **狀態：** 定案（D056）
