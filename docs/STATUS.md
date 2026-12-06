@@ -4,11 +4,11 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
 **最後更新：** 2026-12-07
-**目前里程碑：** M3 / M4 進行中；M4.1 第三部分與 M4.3 System 整合已本地完成，待 PR review / 合併。
+**目前里程碑：** M3 / M4 進行中；M4.1 第三部分與 M4.3 System 整合已提交 PR #23，待 review / 合併。
 
 ## 目前狀態
 - `main` 已包含 #19（`0bfc60d`），連同 #20 的 cache 接入與 #22 的 config 文件；#21 Checker 元件先前已進 main。設計依 DECISIONS D005～D059。
-- 本地分支 `feat/m4.1-system-monitoring`：已接上 Stats、每核 MissClassifier、可選 Checker，並補完 EBREAK 與 config 執行上限；尚未 commit / push / 開 PR。全套 **1645 tests** 通過，Ruff lint / format 通過。
+- 分支 `feat/m4.1-system-monitoring`：已接上 Stats、每核 MissClassifier、可選 Checker，並補完 EBREAK 與 config 執行上限；已 commit / push，送審 [PR #23](https://github.com/jackson8994/rvcoh/pull/23)，尚未合併。全套 **1645 tests** 通過，Ruff lint / format 通過。
 - 開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；驗證：`python -m pytest -q`、`python -m ruff check .`、`python -m ruff format --check .`。
 - **M0**：M0.1（#2）、M0.2 runtime（#4）、M0.4 README（#7）、M0.8 config 文件（#22，D059）完成；M0.3、M0.5 進行中，M0.6 / M0.7 未開始。
 - **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder、RV32IM + FENCE + ECALL Hart、暫時性 Bus、System、CLI；其他待補見下節。
@@ -22,7 +22,7 @@
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
-- **M4.1 / M4.3**：吳宗喬完成本地整合；保留楊凱鈞原元件與共同負責資料。追蹤表註明本地完成、待送審，尚無新 PR 編號或合併日，不先宣稱已合併。
+- **M4.1 / M4.3**：吳宗喬完成整合並提交 #23；保留楊凱鈞原元件與共同負責資料。追蹤表已填 PR 編號，reviewer 與實際合併日待確認，不先宣稱已合併。
 - 新測試：`test_system_monitoring.py` 覆蓋計數、分類、Checker 故障注入、分段續跑與多 cycle 指令；`test_system_golden.py` 覆蓋不同 cache 大小／line size／assoc、抖動、Checker 開關與無 cache golden 比對。
 - **M4.6 / M0.8 已進 main**：bus 的 c2c / upgrade latency 已由 SnoopBus 使用；config.md 依既有實作定案，不做 CFG-4 警告（D059）；不提供 max_cycles 的舊規則已由本地 D061 取代。
 - #5 待補（吳宗喬）：M0.3 GUIDE 改 xPack；以 xPack 15.2.0-1 重編 ELF 會改變既有 cycle 數（原 742→744、880→879），需同步測試；本次未重編 ELF。
@@ -31,7 +31,7 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. 使用者要求後才 commit / push / 開 PR；至少一位其他協作者 review，合併前補 M1.5 / M4.1 / M4.3 的完成日、新 PR 編號與 reviewer。
+1. PR #23 待至少一位其他協作者 review；合併時補 M1.5 / M4.1 / M4.3 的實際完成日與 reviewer。M1.6 本次只完成上限部分，保留其餘待辦；不自動合併。
 2. M4.4 Event / bus panel；M1.6 正式 headless 與 M7.0 匯出統計仍是後續工作。
 3. M5.3 MESI、M5.4 MOESI 可做獨立元件與測試；MESI 完成時新增 DECISIONS 取代 D057，才改預設 protocol。
 4. `main` 不設分支保護（D015），仍須遵守其他協作者 review 後 squash merge 的流程。
