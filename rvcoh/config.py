@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
-DEFAULT_PROTOCOL = "MESI"  # 預設 coherence protocol
+DEFAULT_PROTOCOL = "MSI"  # MESI once M5.3 is done (D057)
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
 DEFAULT_SEED = 0  # seed for every random choice the simulator makes
 STUB_INSTRUCTION_CYCLES = {  # 暫用逐指令 cycle 設定；正式 YAML 格式待定
@@ -35,8 +35,9 @@ DEFAULT_STACK_SIZE = 1024  # 每個 Hart 的 stack 容量
 DEFAULT_CACHE_SIZE = 1024  # 每個 cache 的預設容量
 DEFAULT_CACHE_LINE_SIZE = 16  # 每條 cache line 的 byte 數
 DEFAULT_CACHE_ASSOC = 2  # 每個 set 的 way 數
-DEFAULT_CACHE_C2C_LATENCY = 5  # cache-to-cache 傳輸延遲 cycle 數
 
+DEFAULT_BUS_C2C_LATENCY = 5  # cycles for one cache-to-cache line transfer
+DEFAULT_BUS_UPGRADE_LATENCY = 1  # cycles for a BusUpgr (address only, no data)
 DEFAULT_BUS_LATENCY_JITTER = 0  # max random extra cycles per bus transfer; 0 = off
 
 _SIZE_WITH_UNIT = re.compile(r"([1-9][0-9]*)(KiB|MiB)")
@@ -164,12 +165,11 @@ class CacheConfig:
     size: int = DEFAULT_CACHE_SIZE
     line_size: int = DEFAULT_CACHE_LINE_SIZE
     assoc: int = DEFAULT_CACHE_ASSOC
-    c2c_latency: int = DEFAULT_CACHE_C2C_LATENCY
 
     @classmethod
     def from_mapping(cls, values: dict[str, object]) -> CacheConfig:
         """Merge one YAML section with the cache defaults."""
-        _check_keys("l1d", values, {"size", "line_size", "assoc", "c2c_latency"})
+        _check_keys("l1d", values, {"size", "line_size", "assoc"})
         defaults = cls()
         size = parse_size(values["size"]) if "size" in values else defaults.size
         line = parse_size(values["line_size"]) if "line_size" in values else defaults.line_size
@@ -177,7 +177,6 @@ class CacheConfig:
             size=size,
             line_size=line,
             assoc=values.get("assoc", defaults.assoc),
-            c2c_latency=values.get("c2c_latency", defaults.c2c_latency),
         )
 
     def validate(self) -> None:
@@ -188,7 +187,6 @@ class CacheConfig:
         _require_power_of_two("l1d.line_size", self.line_size)
         _require_int("l1d.assoc", self.assoc, 1)
         _require_power_of_two("l1d.assoc", self.assoc)
-        _require_int("l1d.c2c_latency", self.c2c_latency, 1)
         if self.size < self.line_size * self.assoc:
             raise ValueError("l1d.size must hold at least one set")
 
@@ -197,16 +195,25 @@ class CacheConfig:
 class BusConfig:
     """Configuration of the shared data bus."""
 
+    c2c_latency: int = DEFAULT_BUS_C2C_LATENCY
+    upgrade_latency: int = DEFAULT_BUS_UPGRADE_LATENCY
     latency_jitter: int = DEFAULT_BUS_LATENCY_JITTER
 
     @classmethod
     def from_mapping(cls, values: dict[str, object]) -> BusConfig:
         """Merge one YAML section with the bus defaults."""
-        _check_keys("bus", values, {"latency_jitter"})
-        return cls(latency_jitter=values.get("latency_jitter", cls().latency_jitter))
+        _check_keys("bus", values, {"c2c_latency", "upgrade_latency", "latency_jitter"})
+        defaults = cls()
+        return cls(
+            c2c_latency=values.get("c2c_latency", defaults.c2c_latency),
+            upgrade_latency=values.get("upgrade_latency", defaults.upgrade_latency),
+            latency_jitter=values.get("latency_jitter", defaults.latency_jitter),
+        )
 
     def validate(self) -> None:
         """Validate bus settings."""
+        _require_int("bus.c2c_latency", self.c2c_latency, 1)
+        _require_int("bus.upgrade_latency", self.upgrade_latency, 1)
         _require_int("bus.latency_jitter", self.latency_jitter, 0)
 
 

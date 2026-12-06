@@ -65,7 +65,7 @@
 | `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
 | `tick(cycle)` | System 的時序入口；恢復單條指令 generator 一次，`while ...: yield` 等待基本 cycles 或 DMEM。完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D030）。 |
 
-- 執行範圍為 47 條非 atomic 指令（EBREAK 行為待 ISA-6）。Load / store 經 Bus 存取 DMEM；timed 路徑等待 `dmem.latency`，功能路徑同步轉送。Bus 暫不仲裁、不加延遲（D032）；尚無 cache / 通用 event queue。ECALL write 使用無時序 DMEM debug read。
+- 執行範圍為 47 條非 atomic 指令（EBREAK 行為待 ISA-6）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；無 cache 模式經 Bus 存取 DMEM，timed 路徑等待 `dmem.latency`，功能路徑同步轉送（D032）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
 - `alu.py` 集中整數與 M 運算，Hart 保留取 operand 與 write-back。乘法使用完整精度後取高／低位；signed 除法只用整數、向零截斷，餘數符號跟隨被除數，最後寫回截斷 32 bits。M 與 FENCE 各有獨立 cycle 設定，stub 皆為 1；M 不額外送 memory request。
 - 時序控制改用 generator 後，仍保留 `pending_result`、`pending_request`、`remaining_cycles`、`stalled` 供外部觀察；reset 關閉 generator 並取消本核未完成交易，指令完成／錯誤後不重用已結束的 generator。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
@@ -119,7 +119,7 @@
 ### ISA-5 每條指令的 cycle 數
 - **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
 - **新規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時；目前暫以 stub config 將每條指令（含未來的 `MUL` / `DIV`）設為 1 cycle。
-- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。
+- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。這項由 config.md 移來，歸 M0.7（D059）。
 - load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md §3.4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
 - **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
 

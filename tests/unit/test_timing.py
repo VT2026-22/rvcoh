@@ -17,7 +17,8 @@ def make_system(words, latency=3, cores=1, memory_size="2^6"):
         }
     )
     data = b"".join(word.to_bytes(4, "little") for word in words)
-    system = System(config, ELFImage(0, (ELFSegment(0, len(data), 5, data),), {}))
+    image = ELFImage(0, (ELFSegment(0, len(data), 5, data),), {})
+    system = System(config, image, use_cache=False)
     for hart in system.harts:
         hart.write_reg(1, DMEM_BASE)
     return system

@@ -9,11 +9,14 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts/main.elf"
+FINISH_CYCLES = {False: 742, True: 242}  # Hart 0 alone on the bus after Hart 1 fails
+EARLY_STOP = {False: 300, True: 100}  # Hart 1 has exited but Hart 0 has not
 
 
 @pytest.mark.parametrize(("imem_size", "dmem_size"), [("1KiB", "2^9"), ("2KiB", "2KiB")])
 @pytest.mark.parametrize("latency", [1, 3, 20])
-def test_real_elf_exits_successfully(imem_size, dmem_size, latency):
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_real_elf_exits_successfully(imem_size, dmem_size, latency, use_cache):
     config = Config.from_mapping(
         {
             "system": {"num_cores": 2},
@@ -22,14 +25,14 @@ def test_real_elf_exits_successfully(imem_size, dmem_size, latency):
         }
     )
     image = ELFLoader.from_file(ELF_PATH).parse()
-    system = System(config, image)
+    system = System(config, image, use_cache=use_cache)
     inputs, results = image.symbols["inputs"], image.symbols["results"]
     assert image.entry_point == image.symbols["_start"] == system.harts[0].pc
     assert [system.dmem.read(inputs + i * 4, 4) for i in range(2)] == [7, 11]
     assert system.dmem.read(results, 8) == 0
     assert system.run(4096) < 4096
     assert system.finished and not system.failed
-    assert [system.dmem.read(results + i * 4, 4) for i in range(2)] == [12, 16]
+    assert [system.debug_read(results + i * 4, 4) for i in range(2)] == [12, 16]
     assert [hart.exit_code for hart in system.harts] == [0, 0]
     assert all(hart.step() is None for hart in system.harts)
 
@@ -48,22 +51,24 @@ def test_harts_share_loaded_memory_but_have_separate_registers_and_stacks():
     assert harts[1].read_reg(5) == 0
 
 
-@pytest.mark.parametrize("steps", [300, 4096])
-def test_runner_waits_for_all_harts_and_skips_exited_harts(steps):
+@pytest.mark.parametrize("stop_early", [True, False])
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_runner_waits_for_all_harts_and_skips_exited_harts(stop_early, use_cache):
     config = Config.from_mapping({"system": {"num_cores": 2}})
     image = ELFLoader.from_file(ELF_PATH).parse()
-    system = System(config, image)
+    system = System(config, image, use_cache=use_cache)
     system.dmem.write(image.symbols["results"] + 4, 9, 4)  # Hart 1 提前失敗，Hart 0 繼續
+    steps = EARLY_STOP[use_cache] if stop_early else 4096
     cycles = system.run(steps)
     harts = system.harts
     assert harts[1].exited and harts[1].exit_code == 1 and harts[1].pc == 12
-    if steps == 300:
+    if stop_early:
         assert not harts[0].exited
-        assert not system.finished and cycles == 300
+        assert not system.finished and cycles == steps
     else:
         assert harts[0].exited and harts[0].exit_code == 0
-        assert system.dmem.read(image.symbols["results"], 4) == 12
-        assert system.finished and cycles == 742
+        assert system.debug_read(image.symbols["results"], 4) == 12
+        assert system.finished and cycles == FINISH_CYCLES[use_cache]
 
 
 @pytest.mark.parametrize("num_cores", [3, 4, 5])

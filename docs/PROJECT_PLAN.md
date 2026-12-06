@@ -261,7 +261,8 @@ FP/
 │   ├── decoder.py               # 32-bit word → Instruction；disassemble() 給 UI 用
 │   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
-│   ├── bus.py                   # 請求佇列、round-robin、廣播 snoop
+│   ├── snoop_bus.py             # SnoopBus：請求佇列、round-robin、廣播 snoop（D058）
+│   ├── bus.py                   # 無 cache 模式（golden model）：直接轉送 DMEM
 │   ├── console.py               # ECALL write 的逐 Hart 緩衝與完成行
 │   ├── alu.py                   # RV32 整數與 M 乘除法純運算
 │   ├── protocols/
@@ -380,8 +381,8 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 完成 | 楊凱鈞 | 吳宗喬（合併） | | 2026-11-30 | #7 | 每位協作者裝好後在備註登記 |
 | M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄。待補：Event 欄位與 cache / 仲裁架構 |
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
-| M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成 |
-| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 未開始 | | | | | | 骨架已建立；M1.1 前完成；CFG-3 依 CB-4 |
+| M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成。含指令 cycle 的 YAML 格式（ISA-5，由 M0.8 移來，D059） |
+| M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
@@ -397,24 +398,25 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.3 | `miss_classifier.py`（影子 cache） | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #13 | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-10） | 完成 | 楊凱鈞 | 謝旻晏（review、合併） | 2026-12-04 | 2026-12-03 | #14 | MET-2～MET-10 照提案建議定案（D045～D053，含新增 MET-8 量測範圍、MET-9 結束時間、MET-10 抖動重複執行），CFG-5 一併定案（D049）；MET-8 的 ROI 於 M7.0 前再議；M7 前定稿 |
-| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：暫時性 Bus（多筆重疊、依送出順序完成、不加延遲）與多核 System。待補：一次一筆＋round-robin / snoop（D032） |
+| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5） | 2026-12-10 | | #5、#20 | #5（吳宗喬，2026-11-30 合併）：暫時性 Bus 與多核 System。第二部分（楊凱鈞，分支 `feat/m4.1-snooping-bus`）：`SnoopBus`（一次一筆、round-robin、snoop / allocate / fill、§3.4 延遲與抖動）、Hart 走 L1、`System.step()` 依 §3.1、PF-8 debug read；`use_cache=False` 保留暫時性 Bus 給 golden model（D056～D058）。第三部分：接上 stats、miss classifier、checker（等 M3.2 / M4.3） |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #12 | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
 | M4.3 | `checker.py` + golden model 整合測試 | 進行中 | 楊凱鈞 | | 2026-12-08 | | #21 | 先做元件與單元測試（`tests/unit/test_checker.py`，以 MOESI 形狀的假 protocol 驗證不寫死狀態名稱）；接入 System、開關 `check_invariants` 結果相同的測試、golden model 整合測試需等 M4.1 |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（review、合併） | 2026-12-03 | 2026-12-01 | #10 | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
+| M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |
 | M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
 | M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
-| M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | |
+| M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | GUIDE 要寫明 padding 為 64 bytes（D014），line size > 64 時失效（config 不警告，D059） |
 | M6.3 | S3 Spinlock TAS vs. TTAS | 未開始 | | | | | | |
 | M6.4 | S4 MSI vs. MESI | 未開始 | | | | | | |
 | M6.5 | S5 MESI vs. MOESI | 未開始 | | | | | | |
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
 | M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | RQ 前置 |
-| M7.1 | RQ1 False sharing | 未開始 | | | | | | |
+| M7.1 | RQ1 False sharing | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
 | M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
 | M7.3 | RQ3 Lock 寫法 | 未開始 | | | | | | |
 | M7.4 | RQ4 核心數擴展 | 未開始 | | | | | | |
