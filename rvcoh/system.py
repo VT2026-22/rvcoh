@@ -7,8 +7,9 @@ With caches (the normal mode), each cycle follows docs/cache_and_bus.md §3.1:
 3. the bus, if idle, selects the next request and carries it out.
 4. the optional checker verifies coherence; statistics reflect this cycle.
 
-Without caches (use_cache=False, the golden model of PLAN §7), loads and
-stores go through the direct Bus to DMEM with the timing of D029-D032.
+Without caches (use_cache=False, the golden model of PLAN §7), each cycle
+every Hart runs one whole instruction with Hart.step(), loads and stores go
+straight to DMEM, and nothing takes time: a "cycle" there is only a round.
 """
 
 from rvcoh.bus import Bus
@@ -92,7 +93,7 @@ class System:
         else:
             self.protocol = None
             self.caches = []
-            self.bus = Bus(self.dmem, config.bus.latency_jitter, config.system.seed)
+            self.bus = Bus(self.dmem)
 
     @property
     def finished(self) -> bool:
@@ -116,8 +117,6 @@ class System:
                 if self.checker is not None:
                     self.checker.check_states(self.cycle)
             else:
-                self.dmem.tick(self.cycle)
-                self.bus.tick(self.cycle)
                 self._tick_harts()
         finally:
             if self.stats is not None:
@@ -138,15 +137,19 @@ class System:
     def _tick_harts(self) -> None:
         """Retire at most one instruction per Hart and count only successful write-backs."""
         for hart in self.harts:
-            if not hart.exited and (not hart.stalled or hart.pending_request is not None):
+            if hart.exited:
+                continue
+            if self.use_cache:
                 instruction = hart.tick(self.cycle)
-                if instruction is not None and self.stats is not None:
-                    kind = "other"
-                    if instruction.op in MEMORY_WIDTHS:
-                        kind = "load" if instruction.rs2 is None else "store"
-                    self.stats.record_retire(hart.hart_id, kind)
-                    if hart.exited:
-                        self.stats.record_exit(hart.hart_id, self.cycle, hart.exit_code)
+            else:
+                instruction = hart.step()  # golden model: one whole instruction, no timing
+            if instruction is not None and self.stats is not None:
+                kind = "other"
+                if instruction.op in MEMORY_WIDTHS:
+                    kind = "load" if instruction.rs2 is None else "store"
+                self.stats.record_retire(hart.hart_id, kind)
+                if hart.exited:
+                    self.stats.record_exit(hart.hart_id, self.cycle, hart.exit_code)
 
     def run(self, steps: int) -> int:
         """Run a bounded number of additional cycles, stopping when all Harts exit."""

@@ -50,26 +50,26 @@
 ### 1.2 Hart 目前實作範圍
 
 `rvcoh/hart.py` 的 `Hart(hart_id, imem, bus, console=None)` 接收 IMEM、共享 Bus 與可選的 Console（未指定時建立獨立 Console），
-每個 Hart 各自保存 `regs[32]`、`pc`、`exited`、`exit_code`、`stalled`。
+每個 Hart 各自保存 `regs[32]`、`pc`、`state`、`exit_code`；`exited`、`stalled` 由 `state` 推得（`EXITED`、`WAIT_BUS`，architecture.md §3.1）。
 建構時 registers 為 0、PC 為 IMEM base；程式啟動時再呼叫 `reset()` 設定平台初值。
 
 | Method | 責任 |
 |---|---|
-| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，清除 exit / stall / pending 狀態並取消本核未完成的 DMEM request；不清 memory，不改 cycle 設定。 |
+| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，`state` 回到 `IDLE`、清除 pending 狀態並取消本核未完成的匯流排 request；不清 memory，不改 cycle 設定。 |
 | `read_reg(index)` / `write_reg(index, value)` | 集中 register 存取；x0 讀取為 0、寫入忽略，寫回截斷為 32 bits。外部要修改 registers 時也使用 `write_reg()`。 |
 | `fetch()` | 只從 IMEM 的 PC 位址讀取 4 bytes，不推進 PC。 |
 | `decode(word)` | 呼叫純 Decoder；解碼錯誤補上 Hart / PC。 |
 | `execute(instruction)` | 計算 ALU 結果、有效位址、store 資料與 next PC，回傳 `ExecutionResult`；不修改 registers、PC 或 memory。 |
 | `memory_access(result)` | load 從 DMEM 讀取並處理符號延伸，更新 `result.value`；store 將 execute 階段取得的資料寫入 DMEM。其他指令直接通過，回傳同一份 result。 |
 | `write_back(result)` | 有 rd 時經 `write_reg()` 寫回結果，之後更新 PC；store / branch 沒有 rd，只更新 PC。 |
-| `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
-| `tick(cycle)` | System 的時序入口；恢復單條指令 generator 一次，`while ...: yield` 等待基本 cycles 或 DMEM。完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D030）。 |
+| `step()` | 無時序功能路徑（golden model），串起五階段並回傳本次 `Instruction`；已 exit 時回傳 `None`。`state` 不是 `IDLE`（有 timed instruction 未完成）或有 L1 時報錯。 |
+| `tick(cycle)` | cache 模式的時序入口；依 `state` 前進一個 cycle（architecture.md §3.1 狀態轉換表）。指令完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D062）。 |
 
-- 執行範圍為 48 條非 atomic 指令（含 ISA-6 的 EBREAK 拋錯處理）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；無 cache 模式經 Bus 存取 DMEM，timed 路徑等待 `dmem.latency`，功能路徑同步轉送（D032）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
+- 執行範圍為 48 條非 atomic 指令（含 ISA-6 的 EBREAK 拋錯處理）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；沒有 L1 時只能用 `step()`，經直接 Bus 立即讀寫 DMEM，`tick()` 遇到 load / store 報錯（D062）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
 - `alu.py` 集中整數與 M 運算，Hart 保留取 operand 與 write-back。乘法使用完整精度後取高／低位；signed 除法只用整數、向零截斷，餘數符號跟隨被除數，最後寫回截斷 32 bits。M 與 FENCE 各有獨立 cycle 設定，stub 皆為 1；M 不額外送 memory request。
-- 時序控制改用 generator 後，仍保留 `pending_result`、`pending_request`、`remaining_cycles`、`stalled` 供外部觀察；reset 關閉 generator 並取消本核未完成交易，指令完成／錯誤後不重用已結束的 generator。
+- 時序控制是顯式狀態機（D062，取代 D030）：`state` 加上 `pending_result`、`pending_request`、`remaining_cycles` 就是完整的執行狀態，外部直接讀取；reset 取消本核未完成交易並回到 `IDLE`。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
-- 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 DMEM request 到期時更新。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
+- 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 L1 hit（或 miss 後的重新存取）時更新 L1。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。

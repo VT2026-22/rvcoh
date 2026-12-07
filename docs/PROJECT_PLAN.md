@@ -262,7 +262,7 @@ FP/
 │   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
 │   ├── snoop_bus.py             # SnoopBus：請求佇列、round-robin、廣播 snoop（D058）
-│   ├── bus.py                   # 無 cache 模式（golden model）：直接轉送 DMEM
+│   ├── bus.py                   # 無 cache 模式（golden model）：立即轉送 DMEM、不計時間
 │   ├── console.py               # ECALL write 的逐 Hart 緩衝與完成行
 │   ├── alu.py                   # RV32 整數與 M 乘除法純運算
 │   ├── protocols/
@@ -404,6 +404,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（review、合併） | 2026-12-03 | 2026-12-01 | #10 | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
 | M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
+| M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 進行中 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C） | 2026-12-10 | | （疊在 #23 上） | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |

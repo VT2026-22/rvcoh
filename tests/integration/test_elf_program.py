@@ -9,8 +9,8 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts/main.elf"
-FINISH_CYCLES = {False: 742, True: 242}  # Hart 0 alone on the bus after Hart 1 fails
-EARLY_STOP = {False: 300, True: 100}  # Hart 1 has exited but Hart 0 has not
+FINISH_CYCLES = {False: 122, True: 242}  # golden rounds; cached: Hart 0 alone after Hart 1 fails
+EARLY_STOP = {False: 60, True: 100}  # Hart 1 has exited but Hart 0 has not
 
 
 @pytest.mark.parametrize(("imem_size", "dmem_size"), [("1KiB", "2^9"), ("2KiB", "2KiB")])

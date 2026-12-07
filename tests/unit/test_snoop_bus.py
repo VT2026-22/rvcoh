@@ -281,6 +281,26 @@ def test_jitter_adds_one_draw_per_selection(jitter):
     assert cycles == busy_cycles(jitter, seed=2)
 
 
+def test_other_seeds_give_other_delays():
+    assert busy_cycles(10, seed=7) != busy_cycles(10, seed=8)
+
+
+def test_zero_jitter_never_draws_from_the_generator():
+    bus = make_bus(jitter=0, seed=123)
+    state = bus.jitter_source.getstate()
+    serve(bus, 0, DMEM_BASE, "read", cycle=1)
+    assert bus.jitter_source.getstate() == state
+
+
+def test_jitter_generator_is_private():
+    import random
+
+    random.seed(0)
+    first = busy_cycles(10, seed=3)
+    random.seed(999)
+    assert busy_cycles(10, seed=3) == first
+
+
 # ---- Debug read (platform.md PF-8) -------------------------------------------
 
 

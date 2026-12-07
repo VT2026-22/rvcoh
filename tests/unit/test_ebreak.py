@@ -32,7 +32,7 @@ def test_ebreak_raises_without_changing_architectural_state(timed):
     assert hart.dmem.read_bytes(hart.dmem.base_address, hart.dmem.size) == memory
     assert not hart.exited and hart.exit_code is None and not hart.stalled
     assert hart.pending_request is None and hart.pending_result is None
-    assert hart._execution is None
+    assert hart.state == "IDLE"
 
 
 @pytest.mark.parametrize("use_cache", [True, False])

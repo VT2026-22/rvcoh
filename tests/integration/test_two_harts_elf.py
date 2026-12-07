@@ -10,13 +10,13 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 CASE_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts"
-FINISH_CYCLES = {False: 742, True: 293}  # direct DMEM vs. MSI L1s, dmem.latency 20
+FINISH_CYCLES = {False: 122, True: 293}  # golden model rounds vs. MSI L1s, dmem.latency 20
 
 
 def waiting_harts(system):
     """Harts whose data access is in flight on the bus in this cycle."""
     if not system.use_cache:
-        return {transfer.hart_id for transfer in system.bus.pending}
+        return set()  # the golden model's direct bus finishes every access at once
     harts = {request.hart_id for request in system.bus.queue if request is not None}
     if system.bus.active is not None:
         harts.add(system.bus.active.hart_id)
@@ -49,11 +49,11 @@ def test_two_harts_compute_independent_results(latency, use_cache):
     if latency == 20:
         assert system.cycle == FINISH_CYCLES[use_cache]
     assert system.console.drain_lines() == [(0, b"My Hart ID: 0"), (1, b"My Hart ID: 1")]
-    assert overlapping_sources == {0, 1}
+    assert overlapping_sources == ({0, 1} if use_cache else set())
     assert [hart.exit_code for hart in system.harts] == [0, 0]
     assert [system.debug_read(results + i * 4, 4) for i in range(2)] == [12, 16]
     assert [system.debug_read(inputs + i * 4, 4) for i in range(2)] == [7, 11]
-    assert not waiting_harts(system) and not system.dmem.pending
+    assert not waiting_harts(system)
     assert system.run(10) == 0
 
 

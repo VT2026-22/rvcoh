@@ -20,14 +20,14 @@
 | `system.max_cycles` | 整數 / cycles 或 `null` | `null` | `null` 或 ≥ 1 的整數 | `null`（Python None）不設上限；達指定上限仍有 Hart 未 exit 時拋 TimeoutError（D061） |
 | `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text`（載入 ELF 時檢查） | |
 | `dmem.size` | bytes | 64KiB | 2 的冪；放得下資料段 + 所有 stack（載入 ELF 時檢查，CFG-4） | main memory |
-| `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回 |
+| `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回；golden model（無 cache）不計時間、不使用（D062） |
 | `dmem.stack_size` | bytes | 1KiB | ≥ 1；`l1d.line_size` 的倍數 | 每核；倍數規則避免不同核的 stack 共用一條 line |
 | `l1d.size` | bytes | 1KiB | 2 的冪；≥ `line_size × assoc` | 每核 |
 | `l1d.line_size` | bytes | 16 | 2 的冪；≥ 4（D044，CFG-4） | |
 | `l1d.assoc` | 整數 | 2 | ≥ 1；2 的冪 | 1 = direct-mapped |
 | `bus.c2c_latency` | cycles | 5 | ≥ 1 | cache-to-cache 傳輸（cache_and_bus.md §3.4）；原 `l1d.c2c_latency`，已移到 `bus`（D036），YAML 再寫 `l1d.c2c_latency` 會報「不認得的欄位」 |
 | `bus.upgrade_latency` | cycles | 1 | ≥ 1 | `BusUpgr` 的延遲（cache_and_bus.md §3.4，D036） |
-| `bus.latency_jitter` | cycles | 0 | ≥ 0 | 每筆匯流排交易額外等待 `0..N` cycles，由 `system.seed` 決定；0 = 關閉（D043）。目前加在 DMEM 交易上，接 cache 後見 cache_and_bus.md §3.4 |
+| `bus.latency_jitter` | cycles | 0 | ≥ 0 | 每筆匯流排交易額外等待 `0..N` cycles，由 `system.seed` 決定；0 = 關閉（D043）。每次匯流排選中加一次，見 cache_and_bus.md §3.4；golden model 不使用（D062） |
 
 **共通的型別規則**（所有欄位）：
 - 整數欄位只接受 YAML 整數；`true` / `false`、小數、字串都報 `TypeError`。
