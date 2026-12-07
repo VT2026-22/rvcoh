@@ -32,7 +32,7 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. **M4.7**：#23 合併後把 `refactor/hart-state-machine` rebase 到 main，再開 PR（base 改 main）；請吳宗喬 review。issue #24 第 3 點（測試要不要直接讀 §3.1 表格，比照 D054）尚未回覆，目前改為每個測試在 docstring 註明對應的列。
+1. **M4.7**：#23 合併後把 `refactor/hart-state-machine` rebase 到 main，把 #25（draft）的 base 改成 main；請吳宗喬 review。issue #24 第 3 點（測試要不要直接讀 §3.1 表格，比照 D054）尚未回覆，目前改為每個測試在 docstring 註明對應的列。
 2. PR #23 待至少一位其他協作者 review；合併時補 M1.5 / M4.1 / M4.3 的實際完成日與 reviewer。M1.6 本次只完成上限部分，保留其餘待辦；不自動合併。
 3. M4.4 Event / bus panel；M1.6 正式 headless 與 M7.0 匯出統計仍是後續工作。
 4. M5.3 MESI、M5.4 MOESI 可做獨立元件與測試；MESI 完成時新增 DECISIONS 取代 D057，才改預設 protocol。
