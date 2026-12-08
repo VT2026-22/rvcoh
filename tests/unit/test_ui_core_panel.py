@@ -19,7 +19,7 @@ from ui.theme import CURRENT_LINE, WINDOW_SIZE, Fonts  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 WITH_DEBUG = ROOT / "tests/fixtures/debug_line/main.elf"  # built with -g
-WITHOUT_DEBUG = ROOT / "programs/scenarios/two_harts/main.elf"
+WITHOUT_DEBUG = ROOT / "tests/fixtures/debug_line/main_nodebug.elf"  # -g info stripped
 ADDI_X5_1 = 0x00100293
 
 
