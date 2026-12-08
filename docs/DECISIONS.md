@@ -382,3 +382,10 @@
 - **理由：** 「指令在哪個階段」原本藏在 generator 停在哪個 `yield`，讀者要從四個欄位反推；`next()` / `send()` / `yield from` / `StopIteration` 對大二學生比 decorator 還陌生；`hart.py` 已達 400 行，M5 的 AMO / LR/SC 要加在同一段。狀態機可以直接顯示在 UI（「Hart 1：WAIT_BUS」），對應數位邏輯課的 FSM，表格一列對應程式一個分支。golden model 只比對最終記憶體（PLAN §7），本來就不需要時序；去掉後 Hart 只剩一條 L1 時序路徑，整個 `rvcoh/` 不再有 generator。
 - **影響：** cache 模式的所有 cycle 數不變（two_harts 293、hello_harts 313）。golden model 的 cycle 只代表輪數（two_harts 122、hello_harts 160），`bus.latency_jitter` 與 `dmem.latency` 對它沒有作用；無 cache 時 seed 不再改變 race 結果，seed 影響 race 的測試只在 cache 模式（`test_race_jitter.py`）。原 D029～D032 的直接 DMEM 時序測試刪除，`test_timing.py` 改用 cache 模式驗證同樣的時間邊界。
 - **替代方案：** A. 維持 generator、只補註解（不用改，但上述問題都在）；B. 只把 Hart 改成狀態機、保留直接 DMEM 時序（Hart 要多一個 `WAIT_MEM` 狀態和第二條記憶體路徑）。
+
+## D064 — 2026-12-08 — UI 版面：3～4 核一核詳細 + 其他核摘要；L1 表格只列有效 line
+- **提出者：** 楊凱鈞
+- **決定：** (1) 1～2 核照 PLAN §4 草圖，每核一個詳細 panel 並排；3～4 核時選中的一核顯示詳細 panel（暫存器、L1 表格），其他核各一列摘要（狀態、pc），`Tab` / `1`～`4` 切換；右側 BUS 欄與下方 DMEM 不變。(2) L1 表格只列狀態不是 `INVALID` 的 line，加上本 cycle 剛變成 `INVALID` 的 line（高亮），放不下時捲動。(3) UI 進入點為 `python -m ui`，版面計算獨立成 `ui/layout.py`。
+- **理由：** 1280×720 放 4 個完整 panel，每格只剩約 480×280，暫存器與 L1 表格都要大幅刪減；一核詳細能保留完整內容、字夠大，讓投影後排看得清楚。預設 L1 有 64 條 line，教學情境只碰其中幾條，列出全部會滿是 `I`；只列有效 line 讓 coherence 變化一眼可見，剛被 invalidate 的 line 保留一個 cycle，才看得到 `S` → `I`。
+- **替代方案：** 2×2 格子（四核同時可見，但每格內容縮減）；4 欄並排（每欄約 240px，L1 表格放不下資料）；L1 表格固定列出全部 set 並捲動（位置固定，但大多是空的 `I`）；只列 C 變數所在的 line（貼近 GUIDE，但看不到 stack）。
+- **取捨：** 一核詳細時看不到其他核 L1 的同時變化；coherence 的跨核關係由 BUS 欄的事件句子（M4.4）與摘要列補足，必要時再考慮選做的雙畫面模式（M8.1）。
