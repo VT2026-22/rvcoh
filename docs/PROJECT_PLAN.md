@@ -395,7 +395,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
 | M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 CLAUDE.md 的 --disasm 寫法需統一 |
-| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
+| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
