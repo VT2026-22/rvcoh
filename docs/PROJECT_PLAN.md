@@ -280,6 +280,7 @@ FP/
 ├── ui/                          # pygame 介面（只呼叫 System 的公開方法、讀狀態）
 │   ├── __main__.py              # python -m ui <elf> --config <yaml>
 │   ├── app.py                   # 主迴圈：處理按鍵 → step → 畫面
+│   ├── race_watch.py            # 偵測 lost update（race），給 UI 標紅（D068）
 │   ├── layout.py                # 各 panel 的位置（1–2 核並排、3–4 核一詳細 + 摘要，D064）
 │   ├── theme.py                 # 顏色（每個 coherence 狀態一色）、字型、視窗大小
 │   ├── core_panel.py            # 暫存器、PC、目前指令反組譯
@@ -334,9 +335,13 @@ FP/
 - 本 cycle 有變化的 cache line 外框高亮；事件文字用完整句子（例："Hart 0 snooped BusRdX → M→I, flushed line to bus"）。
 - 目標解析度 1280×720，字要大到投影機後排看得清楚。
 - **核心數與版面（D064）：** 上圖是 1～2 核：每核一個詳細 panel 並排。3～4 核時，選中的一核顯示詳細 panel，其他核各一列摘要（狀態、pc），按 `Tab` 或 `1`～`4` 切換。5 核以上只能 headless（D021），UI 啟動時報錯。
-- **L1 表格（D067 取代 D064 第 (2) 點，M3.4）：** 依 set、way 順序列出**全部** line，用 `PgUp` / `PgDn` 捲動。`I` 的 line 沒有資料，位址與資料顯示 `--------`；本 cycle 剛變成 `I` 的 line 仍顯示原本的位址。有變化的列被捲到畫面外時，最後一行標出上下各有幾列剛變化（黃色）。每列：set、way、line 起始位址、狀態色塊、資料（32-bit word，欄寬不夠時只顯示前幾個並加「…」）、line 內的 C 全域變數（底線開頭的 linker 符號不列；欄寬不夠時省略）。本 cycle 狀態、tag 或資料有變的列加黃框；Hart 等待中、已被匯流排選中的那條 line 狀態色塊畫成空心，表示「fill 中」（cache_and_bus.md §3.2）。
+- **L1 表格（D067 取代 D064 第 (2) 點，M3.4）：** 依 set、way 順序列出**全部** line，用 `PgUp` / `PgDn` 捲動。`I` 的 line 沒有資料，位址與資料顯示 `--------`；本 cycle 剛變成 `I` 的 line 仍顯示原本的位址。有變化的列被捲到畫面外時，最後一行標出上下各有幾列剛變化（黃色）。按 `V` 可切換成只列有效 line（加上本 cycle 剛變成 `I` 的 line），表格標題顯示目前模式（D069）。每列：set、way、line 起始位址、狀態色塊、資料（32-bit word，欄寬不夠時只顯示前幾個並加「…」）、line 內的 C 全域變數（底線開頭的 linker 符號不列；欄寬不夠時省略）。本 cycle 狀態、tag 或資料有變的列加黃框；Hart 等待中、已被匯流排選中的那條 line 狀態色塊畫成空心，表示「fill 中」（cache_and_bus.md §3.2）。
 - **Hart panel（M2.2）：** 由上到下：`HART n` 與狀態（running / WAIT_BUS / EXITED）、pc 與目前指令的反組譯、32 個暫存器（4 欄 × 8 列，本 cycle 改變的標黃）、C 原始碼窗格（D065：`檔案:行號` 加上目前行前後各 2 行，目前行加底色；ELF 沒有 `-g` 或找不到原始檔時顯示原因），下方顯示 L1 表格（M3.4）。原始碼路徑相對於編譯時的專案根目錄，所以 UI 要在專案根目錄啟動。
-- **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格（M3.4）、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
+- **數值與高亮（M2.5，D068）：**
+  - `H` 切換暫存器與 L1 資料的 16 / 10 進位。10 進位為有號數（同 C 的 `int`）；放不進 8 個字元的值（多半是位址）維持 16 進位、加 `0x` 並用灰色。pc 與 line 位址永遠是 16 進位。
+  - **Cache miss：** Hart 等匯流排的整段時間，狀態寫成 `MISS`（line 不在 L1）或 `UPGRADE`（line 在，但沒有寫入權限）並顯示位址；L1 表格裡那一列整列紅底（line 被選中填入後才會出現在表格）。
+  - **Race（lost update）：** Hart A 讀了某個 word → Hart B 寫了它 → Hart A 又寫它，就判定 B 的更新被蓋掉。這個 word 在 L1 表格裡的數字標紅底，直到下一次有人寫它；標題列顯示最新一次「RACE #n @cycle: Hart A overwrote Hart B's write to 變數名」，直到重設。偵測在 `ui/race_watch.py`，只讀 System 狀態。
+- **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格（M3.4）、`H` 切換 16 / 10 進位、`V` 切換 L1 表格列出全部 / 只列有效 line（M2.5）、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
 - **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
 
 ---
@@ -402,6 +407,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | #30（draft） | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。依賴已合併的 #27 與 #28 |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
+| M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 進行中 | 楊凱鈞 | | 2026-12-15 | | | D068、D069；`ui/race_watch.py`。疊在 #31 上 |
 | M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
