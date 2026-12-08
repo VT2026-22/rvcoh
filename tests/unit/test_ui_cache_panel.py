@@ -1,4 +1,4 @@
-"""Check the L1 table: which lines are listed, what changed, names and scrolling (D064)."""
+"""Check the L1 table: every line is listed, what changed, names and scrolling (D067)."""
 
 import os
 
@@ -13,7 +13,15 @@ from rvcoh.config import Config  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFSegment  # noqa: E402
 from rvcoh.memory import DMEM_BASE  # noqa: E402
 from ui.app import App  # noqa: E402
-from ui.cache_panel import CachePanel, filling_address, snapshot, table_rows  # noqa: E402
+from ui.cache_panel import (  # noqa: E402
+    CachePanel,
+    Row,
+    _data_text,
+    filling_address,
+    scroll_note,
+    snapshot,
+    table_rows,
+)
 from ui.theme import WINDOW_SIZE, Fonts  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +54,11 @@ def two_hart_app(hart_0, hart_1, symbols=None):
     return app
 
 
+def used(rows):
+    """The rows that hold (or just lost) a line; every other row is an empty way."""
+    return [row for row in rows if not row.empty]
+
+
 def run_until(app, condition, limit=200):
     for _ in range(limit):
         if condition():
@@ -54,16 +67,21 @@ def run_until(app, condition, limit=200):
     raise AssertionError("condition never became true")
 
 
-def test_only_valid_lines_are_listed():
+def test_every_way_of_every_set_is_listed_in_order():
     app = two_hart_app([LUI_S0, LW, SPIN], [SPIN])
     cache = app.system.caches[0]
-    assert table_rows(cache, snapshot(cache)) == []
+    rows = table_rows(cache, snapshot(cache))
+    assert [(row.index, row.way) for row in rows] == [
+        (index, way) for index in range(cache.num_sets) for way in range(cache.assoc)
+    ]
+    assert all(row.empty and not row.changed for row in rows)
+    assert used(rows) == []
     run_until(app, lambda: cache.state_of(DMEM_BASE) == "S")  # filled when the bus selects it
-    rows = table_rows(cache, app.previous_caches[0])
+    rows = used(table_rows(cache, app.previous_caches[0]))
     assert [(row.address, row.state) for row in rows] == [(DMEM_BASE, "S")]
     assert rows[0].changed and not rows[0].invalidated
     app.step()  # waiting for the bus: the line stays, but nothing changed this cycle
-    assert not table_rows(cache, app.previous_caches[0])[0].changed
+    assert not used(table_rows(cache, app.previous_caches[0]))[0].changed
 
 
 def test_an_invalidated_line_is_listed_for_exactly_one_cycle():
@@ -72,12 +90,12 @@ def test_an_invalidated_line_is_listed_for_exactly_one_cycle():
     cache_1 = app.system.caches[1]
     run_until(app, lambda: cache_1.state_of(DMEM_BASE) == "S")
     run_until(app, lambda: cache_1.state_of(DMEM_BASE) == "I")
-    rows = table_rows(cache_1, app.previous_caches[1])
+    rows = used(table_rows(cache_1, app.previous_caches[1]))
     assert [(row.address, row.state, row.invalidated, row.changed) for row in rows] == [
         (DMEM_BASE, "I", True, True)
     ]
-    app.step()
-    assert table_rows(cache_1, app.previous_caches[1]) == []
+    app.step()  # one cycle later the way is just empty again
+    assert used(table_rows(cache_1, app.previous_caches[1])) == []
 
 
 def test_the_line_a_hart_waits_for_is_marked_filling():
@@ -86,17 +104,17 @@ def test_the_line_a_hart_waits_for_is_marked_filling():
     run_until(app, lambda: hart.pending_request is not None)
     run_until(app, lambda: hart.pending_request.selected_cycle is not None)
     assert filling_address(hart) == DMEM_BASE
-    rows = table_rows(cache, None, filling_address(hart))
+    rows = used(table_rows(cache, None, filling_address(hart)))
     assert [(row.state, row.filling) for row in rows] == [("S", True)]
     run_until(app, lambda: hart.pending_request is None)  # retired: no longer filling
     assert filling_address(hart) is None
-    assert [row.filling for row in table_rows(cache, None, None)] == [False]
+    assert [row.filling for row in used(table_rows(cache, None, None))] == [False]
 
 
 def test_without_a_previous_snapshot_nothing_is_marked():
     app = two_hart_app([LUI_S0, LW, SPIN], [SPIN])
     run_until(app, lambda: app.system.harts[0].pc == 8)
-    rows = table_rows(app.system.caches[0], None)
+    rows = used(table_rows(app.system.caches[0], None))
     assert len(rows) == 1 and not rows[0].changed and not rows[0].invalidated
 
 
@@ -137,7 +155,7 @@ def test_a_long_table_draws_at_any_scroll(scroll, fonts):
         program.append(high << 25 | 2 << 15 | 2 << 12 | low << 7 | 0x23)
     app = two_hart_app(program + [SPIN], [SPIN])
     run_until(app, lambda: app.system.harts[0].pc == 4 * len(program))
-    assert len(table_rows(app.system.caches[0], None)) == 12
+    assert len(used(table_rows(app.system.caches[0], None))) == 12
     app.cache_scroll = scroll
     surface = pygame.Surface(WINDOW_SIZE)
     app.draw(surface, fonts)
@@ -147,3 +165,25 @@ def test_golden_model_has_no_l1_table(fonts):
     panel = CachePanel({}, 0, 0)
     surface = pygame.Surface(WINDOW_SIZE)
     panel.draw(surface, fonts, pygame.Rect(0, 0, 400, 200), None, None, 0)
+
+
+def row(index, changed=False, empty=True):
+    return Row(index, 0, 0x80000000 + 16 * index, "I", bytes(16), changed, False, False, empty)
+
+
+def test_scroll_note_counts_rows_and_changed_rows_out_of_view():
+    rows = [row(i, changed=i in (1, 9)) for i in range(10)]
+    assert scroll_note(rows, 0, 10) is None
+    expected = "0 above, 6 below  [PgUp/PgDn]   changed: 0 above, 1 below"
+    assert scroll_note(rows, 0, 4) == expected
+    assert scroll_note(rows, 2, 4) == "2 above, 4 below  [PgUp/PgDn]   changed: 1 above, 1 below"
+    assert scroll_note(rows, 1, 8) == "1 above, 1 below  [PgUp/PgDn]   changed: 0 above, 1 below"
+    assert scroll_note([row(i) for i in range(5)], 1, 2) == "1 above, 2 below  [PgUp/PgDn]"
+
+
+def test_an_empty_way_shows_dashes_not_stale_data():
+    stale = Row(3, 1, 0x80000030, "I", bytes(range(16)), False, False, False, True)
+    assert _data_text(stale, 4, 16) == "-------- -------- -------- --------"
+    assert _data_text(stale, 2, 16) == "-------- -------- …"
+    filled = Row(3, 1, 0x80000030, "S", bytes(range(16)), False, False, False, False)
+    assert _data_text(filled, 1, 16) == "03020100 …"

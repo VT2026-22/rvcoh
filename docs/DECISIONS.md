@@ -402,3 +402,10 @@
 - **決定：** 協作規則從 `CLAUDE.md` 移到 `AGENTS.md`，並更新反組譯指令與 golden model 說明；`CLAUDE.md` 只保留一行 `@AGENTS.md`。`AGENTS.md` 開頭註明它是人與各種 AI 工具共用的唯一規則檔，各工具自己的說明檔只引入它、不另寫規則。repo 內現行文件對規則檔的引用改為 `AGENTS.md`；DECISIONS 舊條目維持原文（`CLAUDE.md` 仍會引入新檔）。
 - **理由：** 協作者使用不同的 AI 工具。把規則集中在 `AGENTS.md`，可讓支援該檔的工具直接讀取，同時讓 Claude Code 透過既有的入口載入同一份內容。[Claude Code 的匯入語法](https://code.claude.com/docs/en/memory#import-additional-files)
 - **替代方案：** 只改名並依賴各版本直接載入 `AGENTS.md`；兩個檔案各放一份完整規則，需同步維護；讓每位協作者自行設定規則檔路徑。
+
+## D067 — 2026-12-08 — L1 表格列出全部 line（取代 D064 第 (2) 點）
+- **提出者：** 楊凱鈞
+- **決定：** L1 表格依 set、way 順序列出每一條 line（含 `INVALID`），用 `PgUp` / `PgDn` 捲動。`INVALID` 的 line 位址與資料顯示 `--------`（它的 tag 與資料已無意義）；本 cycle 剛變成 `INVALID` 的 line 仍顯示原本的位址並加黃框。有變化的列被捲到畫面外時，表格最後一行以黃字標出上下各有幾列剛變化。D064 其餘各點（版面、3～4 核一核詳細）不變。
+- **理由：** 位置固定，學生可以對照「位址 → set」的切法（cache_and_bus.md §2），看到 conflict 時同一個 set 的 way 被擠掉，也看得出 cache 有多少空位。只列有效 line 時，列的位置會隨 fill / evict 跳動，不容易對照。
+- **代價與補救：** 預設 64 條 line，2 核的 panel 一次只顯示約 7 列，常要捲動；為了不漏看變化，畫面外有變化的列會在最後一行提示。
+- **替代方案：** 維持 D064（只列有效 line + 剛 invalidate 的 line）。
