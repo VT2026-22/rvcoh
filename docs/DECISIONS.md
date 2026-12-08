@@ -396,3 +396,9 @@
 - **理由：** 學生寫的是 C，只看 pc 與反組譯很難對回程式；看得到「兩核同時停在 `counter++` 那行」，coherence 現象才接得上程式。自寫解析器與 D007「自寫 ELF loader 本身就是教材」一致，不多依賴、不多檔案，也不會像外部對照檔一樣忘了重產而對不上。`-g` 不改機器碼（已比對 `.text`），cycle 數與既有測試不受影響。
 - **替代方案：** 編譯時用 `addr2line` / `objdump -l` 產生行號對照檔與 ELF 一起 commit（Python 端最簡單，但多一個檔案與編譯步驟，可能過期）；用 pyelftools（程式最少，但等於推翻 D007 不用 pyelftools 的部分）。顯示方式另考慮過共用一個大原始碼欄（要重排 D064 的版面）與只顯示「檔名:行號」（看不到上下文）。
 - **限制：** `-O1` 下行號會跳動（迴圈、inline 函式），這是最佳化的正常現象，GUIDE 要提醒學生。
+
+## D066 — 2026-12-08 — 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它
+- **提出者：** 楊凱鈞
+- **決定：** 協作規則從 `CLAUDE.md` 移到 `AGENTS.md`（`git mv`），內容不變；`CLAUDE.md` 只保留一行 `@AGENTS.md`。`AGENTS.md` 開頭註明它是人與各種 AI 工具共用的唯一規則檔，各工具自己的說明檔只引入它、不另寫規則。repo 內現行文件對規則檔的引用改為 `AGENTS.md`；DECISIONS 舊條目維持原文（`CLAUDE.md` 仍會引入新檔）。
+- **理由：** 協作者使用不同的 AI 工具。Codex 等工具預設只讀 `AGENTS.md`，不讀 `CLAUDE.md`，因此用這些工具的協作者，其 AI 讀不到風格、架構與 Git 規則，也不知道要先讀 STATUS / DECISIONS。只保留一份內容，避免兩份規則改得不一致。
+- **替代方案：** 只改名、不保留 `CLAUDE.md`（Claude Code 只在沒有 `CLAUDE.md` 時讀 `AGENTS.md`，且需要較新版本，舊版會在沒有提示的情況下讀不到規則）；兩個檔案各放一份相同內容（遲早不一致）；請每位協作者在自己的工具設定加入 `CLAUDE.md`（例如 Codex 的 `project_doc_fallback_filenames`；靠個人設定，無法確認每個人都設了）。

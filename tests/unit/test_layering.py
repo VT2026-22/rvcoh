@@ -1,4 +1,4 @@
-"""Check the layering rules from CLAUDE.md by scanning import statements.
+"""Check the layering rules from AGENTS.md by scanning import statements.
 
 The simulator core (`rvcoh/`) must stay free of UI and plotting libraries so it
 can run headless in tests and experiments.

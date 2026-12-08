@@ -1,6 +1,6 @@
 # Cache 與匯流排設計
 
-> **狀態：定案**——CB-1～CB-10 已改寫成規格（§3，D034～D042）。之後要修改，照 CLAUDE.md 在同一個 PR 更新本文件並追加 DECISIONS。
+> **狀態：定案**——CB-1～CB-10 已改寫成規格（§3，D034～D042）。之後要修改，照 AGENTS.md 在同一個 PR 更新本文件並追加 DECISIONS。
 > **讀者：** 寫 `cache.py`、`bus.py`、`protocols/`、`checker.py`、`miss_classifier.py` 的人。
 > **上層文件：** PLAN §1.5、§2.1、§2.2、§2.6；D002（atomic bus）、D013（protocol 介面）。
 > 改了這裡描述的行為，要在同一個 PR 更新本文件。

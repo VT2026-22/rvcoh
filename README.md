@@ -4,7 +4,7 @@
 
 - 整體規劃：[docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - 目前進度：[docs/STATUS.md](docs/STATUS.md)
-- 協作規則（分支、PR、追蹤表）：[CLAUDE.md](CLAUDE.md)「Git 與協作規則」
+- 協作規則（分支、PR、追蹤表）：[AGENTS.md](AGENTS.md)「Git 與協作規則」
 
 ---
 

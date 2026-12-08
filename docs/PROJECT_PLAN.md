@@ -1,6 +1,6 @@
 # 專案計劃：RISC-V 多核心 L1 Cache Coherence 教學模擬器（rvcoh）
 
-> 本文件是專案的「藍圖」，不常變動；唯一經常更新的是 **§0 協作者名單** 與 **§6.1 進度追蹤表**（每個項目開工與完成時都要填，規則見 CLAUDE.md）。
+> 本文件是專案的「藍圖」，不常變動；唯一經常更新的是 **§0 協作者名單** 與 **§6.1 進度追蹤表**（每個項目開工與完成時都要填，規則見 AGENTS.md）。
 > 目前做到哪裡、下一步是什麼，請看 [STATUS.md](STATUS.md)。
 > 設計決策的理由記在 [DECISIONS.md](DECISIONS.md)。
 
@@ -227,7 +227,8 @@ bus:
 
 ```
 FP/
-├── CLAUDE.md                    # 協作規則（AI 每次新對話自動載入；人類協作者也要遵守）
+├── AGENTS.md                    # 協作規則：唯一規則檔，人與各種 AI 工具共用（D066）
+├── CLAUDE.md                    # 只有一行 @AGENTS.md，讓 Claude Code 載入規則；不在此寫規則
 ├── README.md                    # 給學生：安裝、執行 demo、按鍵說明
 ├── pyproject.toml               # 依賴：pygame-ce, pyyaml；實驗：matplotlib；開發：pytest, ruff
 ├── .gitignore
@@ -378,7 +379,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 ### 6.1 進度追蹤表
 **狀態**只用這五個值：`未開始`、`進行中`、`審查中`（PR 已送、等 review）、`完成`、`暫停`。日期格式 `YYYY-MM-DD`。
 **協作者**：除負責人外，有參與寫程式、review、提供測試的人。**PR**：填編號（如 `#12`）。
-開工與完成時怎麼填，見 CLAUDE.md「進度追蹤表規則」。
+開工與完成時怎麼填，見 AGENTS.md「進度追蹤表規則」。
 
 | 編號 | 項目 | 狀態 | 負責人 | 協作者 | 預計完成 | 實際完成 | PR | 備註 |
 |---|---|---|---|---|---|---|---|---|
@@ -390,12 +391,13 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成。含指令 cycle 的 YAML 格式（ISA-5，由 M0.8 移來，D059） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
+| M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 進行中 | 楊凱鈞 | | 2026-12-08 | | #29 | D066 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 CLAUDE.md 的 --disasm 寫法需統一 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 AGENTS.md 的 --disasm 寫法需統一 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
@@ -456,12 +458,12 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | 風險 | 對策 |
 |---|---|
 | GCC 產生意料外的指令或段（.sdata、memcpy 呼叫） | 固定編譯參數（§2.5）；runtime 提供 memset/memcpy；loader 遇到不認得的段明確報錯 |
-| 程式碼為了功能逐漸變得難讀 | §5 風格規則寫進 CLAUDE.md；每個里程碑結束檢查檔案行數 |
+| 程式碼為了功能逐漸變得難讀 | §5 風格規則寫進 AGENTS.md；每個里程碑結束檢查檔案行數 |
 | 畫面塞不下（核心多、cache 大） | 預設 2 核、小 cache；cache_panel 只列有效 line 並支援捲動；3～4 核時一核詳細 + 其他核摘要（D064） |
 | C 編譯器把共享變數最佳化掉，demo 看不到現象 | 共享變數一律 `volatile`；GUIDE 附上反組譯片段 |
-| AI 協作時上下文爆掉 | 見 CLAUDE.md 讀取規則與 `.claude/settings.json` |
+| AI 協作時上下文爆掉 | 見 AGENTS.md 讀取規則與 `.claude/settings.json` |
 | 多人同時做同一件事、或改同一個檔案 | 開工先在 §6.1 認領並開 draft PR；介面先寫進 `architecture.md` 再分工；PR 保持小 |
-| 合併衝突（尤其 `.elf`、STATUS、追蹤表） | 送 PR 前 rebase 到最新 `main`；`.elf` 衝突一律重編；規則見 CLAUDE.md |
+| 合併衝突（尤其 `.elf`、STATUS、追蹤表） | 送 PR 前 rebase 到最新 `main`；`.elf` 衝突一律重編；規則見 AGENTS.md |
 | Windows 換行（CRLF）造成整檔 diff | `.gitattributes` 統一 LF |
 | 有人做完但沒人知道 / 進度表過時 | PR 模板檢查清單含「已填追蹤表」；reviewer 沒看到就不核准 |
 | 簡化時序讓研究結論被質疑 | 只做相對比較；§1.4 限制寫進報告；延遲參數做一次敏感度測試（改變 memory latency 看結論是否不變） |
