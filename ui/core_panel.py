@@ -39,7 +39,7 @@ from ui.theme import (
 )
 
 REGISTER_ROWS = 8  # 32 registers = 4 columns x 8 rows; x0-x7 in the first column
-SOURCE_CONTEXT = 2  # C lines shown above and below the current one
+SOURCE_CONTEXT = 2  # at least this many C lines above and below the current one
 REGISTER_COLUMN_MAX = 170  # keep the 4 register columns together on a wide panel
 
 
@@ -93,10 +93,9 @@ class CorePanel:
         return None if self.line_table is None else self.line_table.lookup(hart.pc)
 
     def draw(
-        self, surface, fonts: Fonts, rect, hart, previous, display: Display, selected=False
-    ) -> int:
-        """Draw a detailed Hart and return the number of hidden L1 rows above the table."""
-        previous_regs, previous_cache = previous
+        self, surface, fonts: Fonts, rect, hart, previous_regs, display: Display, selected=False
+    ) -> None:
+        """Draw the Hart box with status, registers and source (D070)."""
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
         clip = surface.get_clip()
         surface.set_clip(clip.clip(rect.inflate(-4, -4)))
@@ -104,12 +103,22 @@ class CorePanel:
             x, y = rect.left + PADDING, rect.top + PADDING
             y = self._draw_title(surface, fonts, x, y, hart)
             y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs, display.decimal)
-            y = self._draw_source(surface, fonts, rect, y + PADDING, hart)
-            width = rect.width - 2 * PADDING
-            table = pygame.Rect(x, y + PADDING, width, rect.bottom - y - 2 * PADDING)
+            self._draw_source(surface, fonts, rect, y + PADDING, hart)
+        finally:
+            surface.set_clip(clip)
+
+    def draw_cache(
+        self, surface, fonts: Fonts, rect, hart, previous_cache, display: Display, selected=False
+    ) -> int:
+        """Draw the L1 box and return the clamped scroll position."""
+        draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
+        clip = surface.get_clip()
+        surface.set_clip(clip.clip(rect.inflate(-4, -4)))
+        try:
+            table = rect.inflate(-2 * PADDING, -2 * PADDING)
             request = waiting_request(hart)
             return self.cache_panel.draw(
-                surface, fonts, table, hart.l1, previous_cache, display, request
+                surface, fonts, table, hart.l1, previous_cache, display, request, hart.hart_id
             )
         finally:
             surface.set_clip(clip)
@@ -171,8 +180,10 @@ class CorePanel:
         if not 1 <= where.line <= len(lines):
             draw_text(surface, fonts.small, "C source: line outside file", (x, y), DIM_TEXT)
             return y + SMALL_LINE_HEIGHT
-        first = max(where.line - SOURCE_CONTEXT, 1)
-        for number in range(first, min(where.line + SOURCE_CONTEXT, len(lines)) + 1):
+        rows = (rect.bottom - PADDING - y) // SMALL_LINE_HEIGHT  # use the whole box height
+        context = max((rows - 1) // 2, SOURCE_CONTEXT)
+        first = max(where.line - context, 1)
+        for number in range(first, min(where.line + context, len(lines)) + 1):
             current = number == where.line
             if current:
                 bar = pygame.Rect(x - 4, y, rect.width - 2 * PADDING + 8, SMALL_LINE_HEIGHT)

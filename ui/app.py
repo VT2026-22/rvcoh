@@ -190,8 +190,12 @@ class App:
         actual_scroll = 0
         for hart_id, rect in layout.detailed:
             hart = self.system.harts[hart_id]
-            previous = (self.previous_regs[hart_id], self._previous_cache(hart_id))
-            scroll = self.core_panel.draw(
+            previous = self.previous_regs[hart_id]
+            self.core_panel.draw(surface, fonts, rect, hart, previous, self.display, marked)
+        for hart_id, rect in layout.caches:
+            hart = self.system.harts[hart_id]
+            previous = self._previous_cache(hart_id)
+            scroll = self.core_panel.draw_cache(
                 surface, fonts, rect, hart, previous, self.display, marked
             )
             actual_scroll = max(actual_scroll, scroll)

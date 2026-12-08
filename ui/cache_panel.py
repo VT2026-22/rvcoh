@@ -127,16 +127,16 @@ class CachePanel:
         return [name for start, name in self.variables if address <= start < address + size]
 
     def draw(
-        self, surface, fonts: Fonts, area, cache, previous, display: Display, request=None
+        self, surface, fonts: Fonts, area, cache, previous, display: Display, request=None, hart=0
     ) -> int:
-        """Fill `area` with the table; `request` = the bus request this Hart waits for."""
+        """Draw one Hart's L1 table and return its clamped scroll position."""
         x, y = area.left, area.top
         if cache is None:
             draw_text(surface, fonts.small, "L1 D$: none (golden model)", (x, y), DIM_TEXT)
             return 0
         rows = listed_rows(table_rows(cache, previous, request), display.valid_only)
         size = cache.num_sets * cache.assoc * cache.line_size
-        summary = f"L1 D$ {size}B, {cache.line_size}B lines, {cache.assoc}-way"
+        summary = f"H{hart} L1 D$ {size}B, {cache.line_size}B lines, {cache.assoc}-way"
         draw_text(surface, fonts.small, summary, (x, y), DIM_TEXT)
         valid = sum(not row.invalidated and not row.empty for row in rows)
         shown = "valid only" if display.valid_only else "all"
