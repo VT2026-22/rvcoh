@@ -47,7 +47,7 @@ main：讀取 config 與 ELF
 
 | 介面 | 目前行為 |
 |---|---|
-| `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（MESI / MOESI 尚未實作會報錯，D057），否則用暫時性 Bus；再 reset 所有 Hart。 |
+| `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（MSI、MESI 已實作；MOESI 尚未實作會報錯，D057），否則用暫時性 Bus；再 reset 所有 Hart。 |
 | `cycle` | 全域 cycle，初值為 0；元件不維護各自獨立的時鐘。 |
 | `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中（cache_and_bus.md §3.1；checker 與 events 尚未接上）。無 cache：依序更新 DMEM、Bus，再依 Hart ID 推進每核。每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
 | `debug_read(address, size) -> int` | 依 PF-8（D056）讀出程式此刻看到的值：dirty 的 L1 副本優先於 DMEM。不改任何狀態，給 UI、測試、golden model。 |

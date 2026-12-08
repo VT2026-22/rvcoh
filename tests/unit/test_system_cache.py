@@ -74,10 +74,13 @@ def test_default_protocol_is_msi_until_mesi_exists():
     assert type(make_protocol("MSI")).__name__ == "MSI"
 
 
-@pytest.mark.parametrize("name", ["MESI", "MOESI"])
-def test_unimplemented_protocol_is_reported(name):
+def test_mesi_is_available():
+    assert type(make_protocol("MESI")).__name__ == "MESI"
+
+
+def test_unimplemented_protocol_is_reported():
     with pytest.raises(ValueError, match="not implemented yet"):
-        make_protocol(name)
+        make_protocol("MOESI")
 
 
 def test_functional_step_is_refused_with_an_l1():
