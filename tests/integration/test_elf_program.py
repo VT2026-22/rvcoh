@@ -53,11 +53,11 @@ def test_harts_share_loaded_memory_but_have_separate_registers_and_stacks():
 
 @pytest.mark.parametrize("stop_early", [True, False])
 @pytest.mark.parametrize("use_cache", [True, False])
-def test_runner_waits_for_all_harts_and_skips_exited_harts(stop_early, use_cache):
+def test_runner_waits_for_all_harts_and_skips_exited_harts(stop_early, use_cache, image_with_word):
     config = Config.from_mapping({"system": {"num_cores": 2}})
     image = ELFLoader.from_file(ELF_PATH).parse()
+    image = image_with_word(image, image.symbols["results"] + 4, 9)
     system = System(config, image, use_cache=use_cache)
-    system.dmem.write(image.symbols["results"] + 4, 9, 4)  # Hart 1 提前失敗，Hart 0 繼續
     steps = EARLY_STOP[use_cache] if stop_early else 4096
     cycles = system.run(steps)
     harts = system.harts

@@ -17,7 +17,8 @@
 ### 1.1 目前實作（M4.1，D058）
 - **有 cache（預設）：** `Hart → L1（cache.py）→ SnoopBus（snoop_bus.py）→ DMEM`，依本文件 §3 實作：每 cycle 順序 §3.1、選中時一次生效 §3.2、重新存取 §3.3、延遲與抖動 §3.4、每核一格佇列與 round-robin §3.5、§3.6 的 snoop 回應檢查、§3.7 的 miss 流程。IMEM fetch 不經 cache。
 - **無 cache（`System(..., use_cache=False)`，golden model）：** 保留 D032 的暫時性 Bus：`Hart → Bus → DMEM`，可同時等待多筆、不仲裁。
-- `stats.py`、`miss_classifier.py`、`checker.py` 已完成但尚未接上，屬 M4.1 第二個 PR。
+- M4.1 第三部分已接上 `Stats`、每核 `MissClassifier` 與可關閉的 `Checker`：第一次 L1 access 計數及分類，fill / snoop invalidation 更新分類；真正讀寫資料時檢查 load / 記錄 store，每 cycle 第 4 步檢查 coherence。miss 重試不重複計數。
+- `system.check_invariants=false` 不建立 Checker、不複製影子記憶體，但照常統計與分類；無 cache 的 golden model 保持獨立，不建立這三種 cache 觀測元件。
 
 ## 2. 位址切分（規格）
 32-bit 位址直接切成三段，tag 用完整位址的高位（不先減掉 DMEM 起始位址，學生對照反組譯比較直觀）：

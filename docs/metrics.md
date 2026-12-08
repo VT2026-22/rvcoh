@@ -125,3 +125,12 @@
 8. 每核 `exit_cycle` = 該核各指令基本 cycles 總和 + `stall_queue_cycles` + `stall_bus_cycles`（MET-4、MET-9）。
 9. `finished` 時，所有核的 `stall_bus_cycles` 總和 = `busy_cycles`：每次選中的忙碌 cycles（含 `WriteBack` 段與抖動）只屬於被選中的那個請求方，匯流排沒有不屬於任何核的忙碌時間。
 10. `system.check_invariants` 開或關，所有指標完全相同（cache_and_bus.md §3.10）。
+
+## 4. System 整合與讀取統計
+
+- 有 cache 時，`System.stats` 已接收 Hart / SnoopBus 的事件；每個 `step()`（含拋錯）結尾更新 `cycles` 與在途 bus busy 快照。`run(steps)` 可暫停後續跑，快照不會重複累加 busy cycles；queue / bus stall 仍依 MET-9 在該段完成時才計入。
+- `system.stats.to_dict()` 讀系統／匯流排／總計，`hart_rows()` 讀各核，`check_consistency()` 回傳交叉檢查錯誤清單（空 list 表示通過）。CLI / CSV 匯出與正式 `run_headless()` 仍是後續工作，這裡不新增輸出格式。
+- `instructions` 在成功 write-back 時計數，含 ECALL exit；失敗的指令不 retire。ECALL write 的 debug read 不計為 load、不影響 miss 分類；eviction 的 `WriteBack` 與 snoop write-back 分開統計。
+- 關閉 Checker 仍保留 Stats / MissClassifier。無 cache 的 `use_cache=False` 僅作獨立功能 golden model，`stats=None`，不把直接 DMEM 存取偽記成 L1 hit / miss。
+- 初始測資應放入 ELFImage 再建立 System，確保 Checker 的影子記憶體包含初值；執行中直接改 `system.dmem` 不會同步 Checker。重新量測請建立新 System；單核 reset 不是整個 run 的 reset。
+- 整合測試覆蓋 §3 的交叉檢查、不同 cache 大小／line size／assoc、延遲抖動、Checker 開關、分段續跑與多 cycle 指令；golden 比對僅使用不依賴跨核交錯順序的案例。

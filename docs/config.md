@@ -17,6 +17,7 @@
 | `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 完成（M5.3）前預設 MSI；cache 模式選 MESI / MOESI 時 `System` 報「尚未實作」 |
 | `system.check_invariants` | 布林 | `true` | 必須是 `true` / `false`（不接受 `0` / `1`） | 實驗時可關閉以加速 |
 | `system.seed` | 整數 | 0 | ≥ 0 | 模擬器所有隨機選擇的種子；目前只用於 `bus.latency_jitter`（D043） |
+| `system.max_cycles` | 整數 / cycles 或 `null` | `null` | `null` 或 ≥ 1 的整數 | `null`（Python None）不設上限；達指定上限仍有 Hart 未 exit 時拋 TimeoutError（D061） |
 | `imem.size` | bytes | 16KiB | 2 的冪；放得下 `.text`（載入 ELF 時檢查） | |
 | `dmem.size` | bytes | 64KiB | 2 的冪；放得下資料段 + 所有 stack（載入 ELF 時檢查，CFG-4） | main memory |
 | `dmem.latency` | cycles | 20 | ≥ 1 | DMEM 讀取或寫回 |
@@ -56,8 +57,10 @@
 ### CFG-3 欄位的增減
 - **`bus` section（D036）：** 放匯流排傳輸的延遲。`bus.c2c_latency` 由 `l1d.c2c_latency` 移過來（它描述的是匯流排傳輸，不是 cache 本身），新增 `bus.upgrade_latency`；`dmem.latency` 留在 `dmem`。
 - **`system.seed`、`bus.latency_jitter`（D043）。**
-- **不提供 `system.max_cycles`（D059）：** 目前沒有這個欄位。CLI 以 `--steps` 限制 cycle 數，用完只回報暫停，不判定 deadlock（D027）。platform.md PF-2 的 deadlock 判定因此**尚未實作**；實作時（例如 M1.6 正式 headless 或 M7.0 `run_headless`）再決定上限放在 config 欄位或函式參數，並更新本表。
-- **狀態：** 定案（D036、D043、D059）
+- **取代的舊規則（D059）：** ~~不提供 `system.max_cycles`；上限放 config 或函式參數待實作時再定。~~
+- **新規格（D061）：** 上限放 config 的 `system.max_cycles`，預設 `null`（Python `None`），代表不設上限；啟用時填正整數，不使用浮點 `inf`。以 `System.cycle` 計算整次執行，分段呼叫 `run(steps)` 不重置上限；`step()` 也受限制。最後允許的 cycle 若全部 Hart exit，正常結束；否則立即拋 `TimeoutError`，不執行下一 cycle。這是 timeout，不證明 deadlock。
+- `--steps` / `run(steps)` 仍是本次執行的步數預算：未達全域上限時，用完只暫停；不另外提供函式的 max_cycles 參數。
+- **狀態：** 定案（D036、D043、D059、D061）
 
 ### CFG-4 驗證規則補完
 - **已定案（D025）：** 載入 ELF 前檢查所有 Hart 預留的 stack，與 ELF 資料段不得重疊；不符合就報 `ValueError`，不寫入任何 segment。

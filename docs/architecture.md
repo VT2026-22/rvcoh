@@ -13,12 +13,13 @@ main：讀取 config 與 ELF
        ├─ DMEM（所有 Hart 共用）
        ├─ L1 Cache 0 … N-1（use_cache=True，每核一份）
        ├─ SnoopBus（use_cache=True）或 Bus（use_cache=False，轉送至 DMEM）
+       ├─ Stats、每核 MissClassifier、可選 Checker（有 cache 時的觀測元件）
        ├─ Console（各 Hart 獨立緩衝，保存完成行）
        └─ Hart 0 … N-1（各自 registers、PC、exit / stall 狀態、自己的 L1）
             ↑
        System.run(steps) → System.step()
                             ├─ cycle += 1
-                            ├─ 有 cache：SnoopBus.complete → Hart.tick（依 ID）→ SnoopBus.select
+                            ├─ 有 cache：SnoopBus.complete → Hart.tick（依 ID）→ SnoopBus.select → Checker
                             └─ 無 cache：DMEM.tick → Bus.tick → Hart.tick（依 ID）
 ```
 
@@ -34,8 +35,9 @@ main：讀取 config 與 ELF
 - **Hart 控制流程（D030）：** `_run_instruction(cycle)` 是單條指令的 generator；`tick()` 首次用 `next()`、之後用 `send(cycle)` 恢復一次。基本執行用 `while remaining_cycles > 1` 配合 `yield`，Memory 等待用 `while not pending_request.done: yield`；完成以 `return Instruction` 結束，`tick()` 取回結果，不啟動下一條指令。
 - **Memory：** IMEM fetch 立即回應；DMEM 的 `request()` 排入交易，`tick(cycle)` 完成到期讀寫。底層同步 `read()` / `write()` 仍供 ELF 載入、檢視與功能測試使用，不計時。
 - **Memory 控制流程（D031）：** 每筆 request 建立自己的 `_run_request()` generator，以 `while cycle < request.ready_cycle: cycle = yield` 等待。入列時只推進到第一次 yield，不執行讀寫；每個 DMEM tick 按送出順序各 `send(cycle)` 一次，到期完成後移除。不同 request 可同時等待，不額外引入 cycle。
-- **MissClassifier（M3.3，不是硬體，尚未接入 System）：** `miss_classifier.py` 的 `MissClassifier(config.l1d)` 每核一份，依 [cache_and_bus.md](cache_and_bus.md) §3.9 把 miss 分成 coherence / cold / capacity / conflict。只接收三個事件：`record_access(address, is_miss)`（每條指令第一次存取 L1，hit / upgrade 也要報，miss 時回傳分類）、`record_fill(address)`、`record_invalidate(address)`（snoop 使 line 由非 `INVALID` 變 `INVALID` 時；evict 不算）。影子 cache 為全關聯 LRU、只存 line 位址，不跟著 invalidate。不改任何 cache 狀態或時序。M4.1 接線時由 Hart / Bus 在上述時點呼叫。
-- **Checker（M4.3，不是硬體，尚未接入 System）：** `checker.py` 的 `Checker(protocol, caches, dmem)` 全系統一份，依 [cache_and_bus.md](cache_and_bus.md) §3.10 檢查 invariant。建立時把 ELF 載入後的 DMEM 複製成 byte 影子記憶體。hit 路徑上（含 §3.3 的重新存取）store 呼叫 `record_store(address, size, value)`、load 呼叫 `check_load(hart_id, pc, address, size, value)`（`value` 為 sign extension 前的值）；第 4 步每 cycle 呼叫 `check_states(cycle)`。違規拋 `CoherenceViolation`（`RuntimeError` 的子類別，代表模擬器 bug，不是使用者輸入錯誤）。只讀 cache 狀態、不改任何東西；是否呼叫由 System 依 `system.check_invariants` 決定。
+- **Stats（M3.2，M4.1 已接入，不是硬體）：** `System.stats` 全系統一份。Hart 第一次存取 L1 時計 hit / miss / upgrade、入列時間；System 在指令成功 write-back 後記 retire / exit；SnoopBus 記選中、實際交易、snoop 回應與完成時間。每次 `step()` 結尾更新 cycle 與 bus busy 快照，分段 `run()` 不重複累加。詳見 [metrics.md §4](metrics.md#4-system-整合與讀取統計)。
+- **MissClassifier（M3.3，M4.1 已接入，不是硬體）：** `System.classifiers` 每核一份，依 [cache_and_bus.md](cache_and_bus.md) §3.9 把 miss 分成 coherence / cold / capacity / conflict。Hart 第一次 L1 access 呼叫 `record_access(address, is_miss)`（hit / upgrade 也更新 shadow LRU），miss 重試不再呼叫；SnoopBus 呼叫 `record_fill(address)`、`record_invalidate(address)`（只有 snoop 使有效 line 變 `INVALID`，evict 不算）。影子 cache 為全關聯 LRU、只存 line 位址，不跟著 invalidate。不改 cache 狀態或時序。
+- **Checker（M4.3，已接入，不是硬體）：** `System.checker` 在有 cache 且 `system.check_invariants=true` 時才建立，否則為 `None`。建立時複製 ELF 載入後的 DMEM 為 byte 影子記憶體。Hart 真正 hit 時（含 miss 後的重試），store 呼叫 `record_store()`、load 呼叫 `check_load()`（sign extension 前）；匯流排選中後，每 cycle 呼叫 `check_states()`。違規拋 `CoherenceViolation`，不回滾既有狀態。關閉不建立影子記憶體、不呼叫檢查，不影響統計、cache 狀態與時序。
 - **Cache（M3.1，M4.1 起接入 Hart / SnoopBus）：** `cache.py` 的 `Cache(config.l1d, protocol)` 是每核一份的 L1 D-cache 元件，依 [cache_and_bus.md](cache_and_bus.md) §2、§3.7、§3.8 實作 set / way、真正的 LRU、write-back + write-allocate。只透過 protocol 的 `INVALID`、`on_cpu`、`on_snoop`、`on_evict` 得知狀態意義，不寫死狀態名稱，也不直接存取 DMEM。
   - Hart 端：`access(address, op, size, value)` 回傳 `AccessResult`（`HIT` 當場改狀態、讀寫資料、設為 MRU；`UPGRADE` / `MISS` 不改任何東西，只回傳要排隊的 `bus_tx`）。單次存取不得跨越 line（跨越即 `ValueError`）。參數在改動任何狀態、資料或 LRU 前先檢查：`op` 只能是 `"read"` / `"write"`、`size` 必須是正整數、`write` 必須帶整數 `value`；不合法就報錯，cache 保持原狀。
   - 匯流排端（請求方）：`allocate(address)` 回傳 `(way, Eviction | None)`——line 在就沿用原 way；否則挑編號最小的 `INVALID` way，沒有才挑 LRU，有效 victim 先設為 `INVALID` 並回傳（`write_back` 來自 `on_evict`）。`fill(address, way, state, data)` 寫入 tag / 狀態並設為 MRU；`data=None` 表示不帶資料的交易（`BusUpgr`），line 必須已在。`line_data()` 取 line 內容。
@@ -49,15 +51,17 @@ main：讀取 config 與 ELF
 |---|---|
 | `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（MESI / MOESI 尚未實作會報錯，D057），否則用暫時性 Bus；再 reset 所有 Hart。 |
 | `cycle` | 全域 cycle，初值為 0；元件不維護各自獨立的時鐘。 |
-| `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中（cache_and_bus.md §3.1；checker 與 events 尚未接上）。無 cache：依序更新 DMEM、Bus，再依 Hart ID 推進每核。每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
+| `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中 → 可選 Checker（cache_and_bus.md §3.1；Event 尚未接上），結尾更新 Stats 快照。無 cache：依序更新 DMEM、Bus，再依 Hart ID 推進每核。每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
+| `stats` / `classifiers` / `checker` | 有 cache 時為統計、每核分類器、可選檢查器；無 cache 時分別為 `None`、`[]`、`None`，保留獨立 golden model 路徑。 |
 | `debug_read(address, size) -> int` | 依 PF-8（D056）讀出程式此刻看到的值：dirty 的 L1 副本優先於 DMEM。不改任何狀態，給 UI、測試、golden model。 |
-| `run(steps: int) -> int` | 最多執行指定額外 cycles，所有 Hart exit 即提前停止，回傳本次實際推進 cycles。0 不執行，負值報 ValueError。 |
+| `run(steps: int) -> int` | 最多執行指定額外 cycles，所有 Hart exit 即提前停止，回傳本次實際推進 cycles。0 不執行，負值報 ValueError；分段步數不重置 config 的全域 max_cycles。 |
 | `finished` | 所有 Hart 都 exit 時為 True。 |
 | `failed` | 任一已 exit Hart 的 code 非 0 時為 True，不要求全部已結束。 |
 
 再次呼叫 `run()` 會接續現有狀態，不清 memory、不 reset；已全部結束時回傳 0。
 非零結束碼不會阻止其他 Hart 繼續執行。一般執行錯誤直接向呼叫端拋出，停止本 cycle 後續 Hart；cycle 已前進，先前完成的 memory / Hart 變化不回滾。
-所有 Hart 都等待 DMEM 時，System 仍推進 memory；上限到達可續跑，不推定 deadlock。
+EBREAK 依 ISA-6 / D060 在 execute 立即拋 `RuntimeError`（含 Hart ID / PC）；不區分 UI / headless，不前進 PC、不 retire、不設定正常 exit。它是 breakpoint 中止，不等同於 `System.failed` 所表示的非零 exit code。
+所有 Hart 都等待 DMEM 時，System 仍推進 memory。本次 steps 用完且未達全域上限可續跑；`system.max_cycles` 預設 `None` 不設上限，指定正整數後，達上限而仍有 Hart 未 exit 則拋 `TimeoutError`，不是 deadlock 判定（D061）。上限由 `step()` 統一檢查，恰於最後允許的 cycle 全部 exit 不報錯；未完成則在更新 Stats 後報錯，不多跑一個 cycle，保留在途交易與狀態。既有指令例外不被 timeout 覆蓋。
 
 ```python
 config = load_config(config_path)
@@ -83,7 +87,8 @@ cycles = system.run(256)
 
 ## 4. 後續範圍
 
-- 尚無通用 Event / event queue 或 System reset / replay；`Cache` 已接入 Hart / SnoopBus，`Stats`、`MissClassifier`、`Checker` 元件尚未接入 System（M4.1 第三部分）。
+- 尚無通用 Event / event queue 或 System reset / replay；`Stats`、`MissClassifier`、`Checker` 已完成 System 整合（M4.1 第三部分）。一次量測對應一個 System；需要重新開始完整量測時，建立新的 System，不以單核 `Hart.reset()` 重設整體統計。
 - 原先「一次一筆＋round-robin」的後續目標已由 #20 的 `SnoopBus` 實作；暫時性 `Bus` 保留於無 cache 模式。CB-1～CB-10 見 [cache_and_bus.md](cache_and_bus.md) §3（D034～D042），cache 模式的 `System.step()` 已依 §3.1 更新順序。
 - 元件測試：`tests/unit/test_miss_classifier.py`、`tests/unit/test_checker.py`、`tests/unit/test_cache.py`、`tests/unit/test_bus.py`、`tests/unit/test_snoop_bus.py`、`tests/unit/test_config.py`。
 - 整合與時序測試：`tests/unit/test_system_cache.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_race_jitter.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`.
+- 觀測元件整合：`tests/integration/test_system_monitoring.py` 驗證計數、分類、Checker 接點與暫停續跑；`test_system_golden.py` 逐 cycle 比較 Checker 開／關的狀態、時序與統計，並對 two_harts / rv32im 比較有／無 cache 的完整邏輯記憶體、registers、exit code 與各核輸出。不要求兩種模型的 cycle 或跨核輸出順序相同，也不拿 data race 的最終值作 golden 比對。

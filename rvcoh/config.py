@@ -16,6 +16,7 @@ DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
 DEFAULT_PROTOCOL = "MSI"  # MESI once M5.3 is done (D057)
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
 DEFAULT_SEED = 0  # seed for every random choice the simulator makes
+DEFAULT_MAX_CYCLES = None  # no cycle limit unless configured
 STUB_INSTRUCTION_CYCLES = {  # 暫用逐指令 cycle 設定；正式 YAML 格式待定
     op: 1
     for op in (
@@ -89,17 +90,21 @@ class SystemConfig:
     protocol: str = DEFAULT_PROTOCOL
     check_invariants: bool = DEFAULT_CHECK_INVARIANTS
     seed: int = DEFAULT_SEED
+    max_cycles: int | None = DEFAULT_MAX_CYCLES
 
     @classmethod
     def from_mapping(cls, values: dict[str, object]) -> SystemConfig:
         """Merge one YAML section with the system defaults."""
-        _check_keys("system", values, {"num_cores", "protocol", "check_invariants", "seed"})
+        _check_keys(
+            "system", values, {"num_cores", "protocol", "check_invariants", "seed", "max_cycles"}
+        )
         defaults = cls()
         return cls(
             num_cores=values.get("num_cores", defaults.num_cores),
             protocol=values.get("protocol", defaults.protocol),
             check_invariants=values.get("check_invariants", defaults.check_invariants),
             seed=values.get("seed", defaults.seed),
+            max_cycles=values.get("max_cycles", defaults.max_cycles),
         )
 
     def validate(self) -> None:
@@ -112,6 +117,8 @@ class SystemConfig:
         if type(self.check_invariants) is not bool:
             raise TypeError("system.check_invariants must be a boolean")
         _require_int("system.seed", self.seed, 0)
+        if self.max_cycles is not None:
+            _require_int("system.max_cycles", self.max_cycles, 1)
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,9 @@
 - `main` 的回傳值由 `crt0` 當作結束碼呼叫 `exit`；程式中途也可呼叫 `hart_exit(code)`。
 - 任一核結束碼非 0 → headless 模式回報失敗（測試與實驗腳本用來判斷 workload 自我檢查是否通過）。
 - 「總 cycle 數」= 最後一核 exit 時的 cycle（metrics.md `cycles`）。
-- 超過 cycle 上限仍有 hart 未 exit → 視為 deadlock，停止並報錯。**尚未實作（D059）：** 目前沒有 `system.max_cycles`，CLI 的 `--steps` 用完只回報暫停（D027）；上限放 config 欄位或 `run_headless()` 參數，實作時再定（config.md CFG-3）。
+- **取代的舊規則：** ~~超過 cycle 上限仍有 hart 未 exit → 視為 deadlock，停止並報錯；上限放 config 或函式參數待定。~~
+- **執行上限（D061，已實作）：** `system.max_cycles` 預設 `null`（Python `None`）不設上限，指定正整數才啟用。全域 cycle 達上限時，若全部 Hart 已 exit 則正常結束，否則拋 `TimeoutError`，包含 cycle、上限及未結束的 Hart ID / PC；不執行下一 cycle，不回滾已完成的操作與統計，也不清除在途交易。此為 timeout，不等同 deadlock 偵測。
+- `run(steps)` 分段步進與 `step()` 共用這個全域上限；前者步數先用完且尚未達上限時仍只暫停。達上限後再次要求步進仍報錯；`run(0)` 不執行、只返回 0。
 
 ## 4. Stack——PF-5 定案（D018）
 - hart 0 的 stack 在 DMEM 最頂端；hart *i* 的 stack 頂端 = `0x8000_0000 + dmem.size − i × dmem.stack_size`，向下長 `stack_size` bytes。
@@ -87,13 +89,13 @@ volatile int y RVCOH_ALIGNED;
 - Loader 不預先 decode 整份 binary；是否支援指令由 Hart 執行時檢查。符號僅供觀察，不做 relocation。
 - main 讀取 Config 與 ELFImage，再交給 `System(config, image)` 建立共享 IMEM / DMEM；System 傳入 `num_cores × stack_size` 供 loader 檢查並載入一次，再依 §4 reset 各 Hart。重疊或 stack 容量不足時，在寫入 memory 與建立 Hart 前報錯（D025、D027）。
 - `run <ELF> --config <YAML> --steps N` 呼叫 `System.run(N)`，最多前進 N cycles；每 cycle 依 cache_and_bus.md §3.1 推進匯流排與各 Hart（有 L1，D058），全部 exit 時提前停止。指令使用逐條 1-cycle stub；DMEM、c2c、`BusUpgr` 延遲依 config。省略 `--config` 用 `Config()`，不自動搜尋情境設定；省略 `--steps` 為 0，只載入與初始化。
-- cycle 上限用完但仍有 Hart 未 exit，只回報暫停，不宣稱程式結束；輸出包含目前 `Cycle`。全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。任一已結束 Hart 的 code 非 0，或執行錯誤，CLI 回傳 1；尚未實作 CFG-3 的 deadlock 判定。
+- `--steps` 用完但未達 `system.max_cycles` 時只回報暫停，不宣稱程式結束；輸出包含目前 `Cycle`。全部 exit 才顯示 `Program exited` 與各 Hart 的結束碼。達全域上限而未完成時報 timeout、CLI 回傳 1；任一已結束 Hart 的 code 非 0 或執行錯誤也回傳 1。
 
 ```powershell
 python -m rvcoh run programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml --steps 4096
 ```
 
-目前 two_harts 產物於預設延遲下在 742 cycles 正常 exit，兩核 PC = `0x0000000c`、exit_code = 0；分別印出自己的 Hart ID，整合測試確認 `results = [12, 16]`。Cycle 上限不足時可暫停並續跑。
+目前 two_harts 產物於預設延遲下在 cache 模式 293 cycles、無 cache 模式 742 cycles 正常 exit，兩核 PC = `0x0000000c`、exit_code = 0；分別印出自己的 Hart ID，整合測試確認 `results = [12, 16]`。本次步數不足且未達全域上限時可暫停並續跑。
 測試見 `tests/unit/test_elf_loader.py`、`tests/unit/test_cli.py`、`tests/integration/test_elf_program.py`。
 
 僅查看組合語言，不載入 memory 或執行 Hart：
