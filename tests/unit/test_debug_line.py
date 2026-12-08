@@ -9,7 +9,7 @@ from rvcoh.elf_loader import ELFLoader
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "debug_line"
-NO_DEBUG_ELF = ROOT / "programs" / "scenarios" / "two_harts" / "main.elf"
+NO_DEBUG_ELF = FIXTURE / "main_nodebug.elf"  # the same program with debug info stripped
 
 
 def expected_lines():
