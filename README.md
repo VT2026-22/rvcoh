@@ -96,7 +96,7 @@ pygame 畫面（M2 進行中，目前只有版面骨架與按鍵）：
 python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml
 ```
 
-按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度、`Tab` / `1`～`4` 選核、`Esc` 離開。
+按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度（0.0001～100 倍，1 倍 = 每秒 30 cycles）、`Tab` / `1`～`4` 選核、`Esc` 離開。
 
 ## 5. 常見問題
 

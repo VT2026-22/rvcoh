@@ -8,6 +8,7 @@ import os
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
+from fractions import Fraction  # noqa: E402
 from itertools import combinations  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -17,7 +18,7 @@ import pytest  # noqa: E402
 from rvcoh.config import Config  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFLoader, ELFSegment  # noqa: E402
 from rvcoh.memory import DMEM_BASE  # noqa: E402
-from ui.app import SPEEDS, App, hart_status  # noqa: E402
+from ui.app import DEFAULT_SPEED, SPEEDS, App, hart_status  # noqa: E402
 from ui.layout import MAX_UI_HARTS, make_layout  # noqa: E402
 from ui.theme import WINDOW_SIZE, Fonts  # noqa: E402
 
@@ -134,7 +135,7 @@ def test_run_mode_steps_by_speed_and_stops_when_finished():
     app.handle_key(pygame.K_RETURN)
     assert app.running
     app.update()
-    assert app.system.cycle == SPEEDS[0]
+    assert SPEEDS[app.speed] == 1 and app.system.cycle == 1  # default: one cycle per frame
     app.change_speed(+100)
     assert app.speed == len(SPEEDS) - 1
     while app.running:
@@ -148,11 +149,45 @@ def test_run_mode_steps_by_speed_and_stops_when_finished():
 
 def test_speed_keys_stay_within_the_list():
     app = make_app([SPIN])
-    for _ in range(3):
+    assert app.speed == DEFAULT_SPEED
+    for _ in range(len(SPEEDS) + 1):
         app.handle_key(pygame.K_MINUS)
-    assert app.speed == 0
+    assert SPEEDS[app.speed] == Fraction(1, 10000)
     app.handle_key(pygame.K_EQUALS)
-    assert app.speed == 1
+    assert SPEEDS[app.speed] == Fraction(1, 100)
+
+
+@pytest.mark.parametrize(
+    "speed, frames, cycles",
+    [
+        (Fraction(1, 10), 10, 1),
+        (Fraction(1, 10), 25, 2),
+        (Fraction(1, 100), 99, 0),
+        (Fraction(1, 100), 100, 1),
+        (Fraction(1, 10000), 9999, 0),
+        (Fraction(1, 10000), 10000, 1),
+        (5, 3, 15),
+    ],
+)
+def test_slow_speeds_run_one_cycle_every_few_frames(speed, frames, cycles):
+    app = make_app([SPIN])
+    app.speed = SPEEDS.index(speed)
+    app.toggle_run()
+    for _ in range(frames):
+        app.update()
+    assert app.system.cycle == cycles
+
+
+def test_pausing_forgets_partly_earned_cycles():
+    app = make_app([SPIN])
+    app.speed = SPEEDS.index(Fraction(1, 10))
+    app.toggle_run()
+    for _ in range(9):
+        app.update()
+    app.toggle_run()  # pause after 0.9 of a cycle
+    app.toggle_run()  # run again: start counting from zero
+    app.update()
+    assert app.system.cycle == 0
 
 
 def test_simulator_error_is_shown_not_raised():

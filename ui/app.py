@@ -8,9 +8,14 @@ System's public methods.
 Keys: Space step one cycle, Enter run / pause, B back one cycle, R reset,
 + / - run faster / slower, Tab or 1-4 choose the detailed Hart, Esc quit.
 
+Run speed is cycles per frame (30 frames per second). Below 1, the cycles
+add up over frames: at x0.1 one cycle runs every 10 frames.
+
 "Back" builds a new System and runs it to cycle - 1 (D006): the simulation
 is deterministic, so this gives exactly the previous state.
 """
+
+from fractions import Fraction
 
 import pygame
 
@@ -34,7 +39,9 @@ from ui.theme import (
     draw_text,
 )
 
-SPEEDS = [1, 2, 5, 10, 20, 50, 100]  # cycles per frame in run mode
+# Cycles per frame in run mode. Fractions add up exactly: ten frames at 1/10 make 1.
+SPEEDS = [Fraction(1, 10000), Fraction(1, 100), Fraction(1, 10), 1, 2, 5, 10, 20, 50, 100]
+DEFAULT_SPEED = SPEEDS.index(1)
 KEY_HELP = "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart"
 MESSAGE_CHARS = 80  # an error longer than this is cut to fit the header
 
@@ -56,7 +63,8 @@ class App:
         self.image = image
         self.system = System(config, image)
         self.running = False  # run mode: step every frame until paused or finished
-        self.speed = 0  # index into SPEEDS
+        self.speed = DEFAULT_SPEED  # index into SPEEDS
+        self.credit = Fraction(0)  # cycles earned in run mode but not run yet
         self.selected = 0  # the Hart shown in detail when there are 3-4 Harts
         self.message = ""  # last simulator error, shown in the header
         make_layout(config.system.num_cores, 0)  # refuse more than 4 Harts early
@@ -92,6 +100,7 @@ class App:
     def toggle_run(self) -> None:
         """Switch between run mode and pause."""
         self.running = not self.running and not self.system.finished
+        self.credit = Fraction(0)
 
     def change_speed(self, delta: int) -> None:
         """Move to the next faster (+1) or slower (-1) run speed."""
@@ -126,11 +135,13 @@ class App:
         return True
 
     def update(self) -> None:
-        """Called once per frame: in run mode, advance SPEEDS[speed] cycles."""
-        for _ in range(SPEEDS[self.speed] if self.running else 0):
+        """Called once per frame: in run mode, earn SPEEDS[speed] cycles and run whole ones."""
+        if not self.running:
+            return
+        self.credit += SPEEDS[self.speed]
+        while self.credit >= 1 and self.running:
+            self.credit -= 1
             self.step()
-            if not self.running:
-                break
 
     # ---- Drawing ------------------------------------------------------------
 
@@ -150,7 +161,7 @@ class App:
         """Cycle number, protocol, run state and the key help (or the last error)."""
         draw_panel(surface, rect)
         mode = "finished" if self.system.finished else "running" if self.running else "paused"
-        speed = f"x{SPEEDS[self.speed]}"
+        speed = f"x{float(SPEEDS[self.speed]):g}"  # x0.0001 ... x100
         protocol = self.config.system.protocol
         left = f"Cycle {self.system.cycle:<6} {protocol:<5} {mode} {speed}"
         y = rect.top + PADDING
@@ -201,6 +212,9 @@ def run_window(app: App, title: str) -> None:
     pygame.init()
     surface = pygame.display.set_mode(WINDOW_SIZE)
     pygame.display.set_caption(title)
+    # Turn off text input, and with it the input method (IME) for this window:
+    # otherwise a Chinese IME takes Space / B / R for itself. Keys still arrive.
+    pygame.key.stop_text_input()
     fonts = Fonts()
     clock = pygame.time.Clock()
     window_open = True
