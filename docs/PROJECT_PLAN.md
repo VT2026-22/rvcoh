@@ -400,7 +400,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
 | M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
-| M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。疊在 #27 上並 merge 了 #28 |
+| M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | #30（draft） | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。疊在 #27 上並 merge 了 #28 |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
