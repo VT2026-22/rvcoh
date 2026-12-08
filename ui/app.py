@@ -16,21 +16,20 @@ is deterministic, so this gives exactly the previous state.
 """
 
 from fractions import Fraction
+from pathlib import Path
 
 import pygame
 
 from rvcoh.config import Config
 from rvcoh.elf_loader import ELFImage
 from rvcoh.system import System
+from ui.core_panel import CorePanel, SourceFiles
 from ui.layout import make_layout
 from ui.theme import (
     BACKGROUND,
-    BORDER,
     DIM_TEXT,
     ERROR_TEXT,
     FRAMES_PER_SECOND,
-    HART_STATUS_COLORS,
-    HIGHLIGHT,
     LINE_HEIGHT,
     PADDING,
     WINDOW_SIZE,
@@ -46,23 +45,18 @@ KEY_HELP = "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart"
 MESSAGE_CHARS = 80  # an error longer than this is cut to fit the header
 
 
-def hart_status(hart) -> str:
-    """One word for what a Hart is doing: running, WAIT_BUS or EXITED."""
-    if hart.exited:
-        return "EXITED"
-    if hart.stalled:
-        return "WAIT_BUS"
-    return "running"
-
-
 class App:
     """The UI's state: the System being shown plus run mode, speed and selection."""
 
-    def __init__(self, config: Config, image: ELFImage):
+    def __init__(self, config: Config, image: ELFImage, source_root: Path | None = None):
         make_layout(config.system.num_cores, 0)
         self.config = config
         self.image = image
         self.system = System(config, image)
+        # C file paths in the ELF are relative to where it was compiled (D065)
+        sources = SourceFiles(source_root if source_root is not None else Path.cwd())
+        self.core_panel = CorePanel(image.line_table, sources)
+        self.previous_regs = self._registers()  # to mark registers changed this cycle
         self.running = False  # run mode: step every frame until paused or finished
         self.speed = DEFAULT_SPEED  # index into SPEEDS
         self.credit = Fraction(0)  # cycles earned in run mode but not run yet
@@ -76,6 +70,7 @@ class App:
         if self.message or self.system.finished:
             self.running = False
             return
+        self.previous_regs = self._registers()
         try:
             self.system.step()
         except Exception as error:  # show any simulator error instead of closing the window
@@ -95,6 +90,7 @@ class App:
     def reset(self) -> None:
         """Start the program again from cycle 0."""
         self.system = System(self.config, self.image)
+        self.previous_regs = self._registers()
         self.running = False
         self.credit = Fraction(0)
         self.message = ""
@@ -136,6 +132,10 @@ class App:
             self.select(key - pygame.K_1)
         return True
 
+    def _registers(self) -> list[list[int]]:
+        """A copy of every Hart's registers right now."""
+        return [list(hart.regs) for hart in self.system.harts]
+
     def update(self) -> None:
         """Called once per frame: in run mode, earn SPEEDS[speed] cycles and run whole ones."""
         if not self.running:
@@ -152,10 +152,13 @@ class App:
         surface.fill(BACKGROUND)
         layout = make_layout(len(self.system.harts), self.selected)
         self._draw_header(surface, fonts, layout.header)
+        marked = len(self.system.harts) > 2  # 3-4 Harts: outline the one chosen with Tab
         for hart_id, rect in layout.detailed:
-            self._draw_hart(surface, fonts, rect, self.system.harts[hart_id])
+            hart = self.system.harts[hart_id]
+            previous = self.previous_regs[hart_id]
+            self.core_panel.draw(surface, fonts, rect, hart, previous, selected=marked)
         for hart_id, rect in layout.summaries:
-            self._draw_summary(surface, fonts, rect, self.system.harts[hart_id])
+            self.core_panel.draw_summary(surface, fonts, rect, self.system.harts[hart_id])
         self._draw_placeholder(surface, fonts, layout.bus, "BUS", "bus_panel: M4.4")
         self._draw_placeholder(surface, fonts, layout.memory, "DMEM", "memory_panel: M2.3")
 
@@ -173,33 +176,6 @@ class App:
             draw_text(surface, fonts.text, message, (rect.left + 420, y), ERROR_TEXT)
         else:
             draw_text(surface, fonts.text, KEY_HELP, (rect.left + 420, y), DIM_TEXT)
-
-    def _draw_hart(self, surface, fonts: Fonts, rect, hart) -> None:
-        """A detailed Hart panel; registers and the L1 table come in M2.2 / M3.4."""
-        multi = len(self.system.harts) > 2
-        draw_panel(surface, rect, HIGHLIGHT if multi else BORDER)  # 3-4 Harts: mark the chosen one
-        status = hart_status(hart)
-        x, y = rect.left + PADDING, rect.top + PADDING
-        draw_text(surface, fonts.title, f"HART {hart.hart_id}", (x, y))
-        draw_text(surface, fonts.title, status, (x + 110, y), HART_STATUS_COLORS[status])
-        draw_text(surface, fonts.text, f"pc 0x{hart.pc:08x}", (x, y + 2 * LINE_HEIGHT))
-        if hart.exited:
-            draw_text(surface, fonts.text, f"exit code {hart.exit_code}", (x, y + 3 * LINE_HEIGHT))
-        notes = ["registers: core_panel (M2.2)", "L1 table: cache_panel (M3.4)"]
-        for row, note in enumerate(notes):
-            y = rect.bottom - PADDING - (len(notes) - row) * LINE_HEIGHT
-            draw_text(surface, fonts.text, note, (x, y), DIM_TEXT)
-
-    def _draw_summary(self, surface, fonts: Fonts, rect, hart) -> None:
-        """One line for a Hart that is not shown in detail (3-4 Harts, D064)."""
-        draw_panel(surface, rect)
-        status = hart_status(hart)
-        x, y = rect.left + PADDING, rect.top + (rect.height - LINE_HEIGHT) // 2 + 2
-        draw_text(surface, fonts.text, f"H{hart.hart_id}", (x, y))
-        draw_text(surface, fonts.text, status, (x + 50, y), HART_STATUS_COLORS[status])
-        draw_text(surface, fonts.text, f"pc 0x{hart.pc:08x}", (x + 170, y))
-        hint = f"[{hart.hart_id + 1}] show"
-        draw_text(surface, fonts.text, hint, (rect.right - PADDING - 90, y), DIM_TEXT)
 
     def _draw_placeholder(self, surface, fonts: Fonts, rect, title: str, note: str) -> None:
         """A panel that a later milestone fills in."""

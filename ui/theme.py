@@ -13,7 +13,8 @@ FRAMES_PER_SECOND = 30
 BACKGROUND = (22, 24, 30)
 PANEL = (34, 37, 46)
 BORDER = (72, 77, 92)
-HIGHLIGHT = (250, 210, 80)  # outline of the selected Hart
+HIGHLIGHT = (250, 210, 80)  # selected Hart, changed registers, current instruction
+CURRENT_LINE = (52, 60, 82)  # background bar behind the current C line
 TEXT = (232, 232, 232)
 DIM_TEXT = (140, 145, 160)
 ERROR_TEXT = (255, 120, 120)
@@ -35,15 +36,18 @@ HART_STATUS_COLORS = {
 FONT_NAMES = "consolas,dejavusansmono,menlo,couriernew"  # first one installed wins
 FONT_SIZE = 18
 TITLE_FONT_SIZE = 20
+SMALL_FONT_SIZE = 15  # registers and C source, where space is tight
 LINE_HEIGHT = 22  # vertical distance between two lines of FONT_SIZE text
+SMALL_LINE_HEIGHT = 18  # the same for SMALL_FONT_SIZE
 PADDING = 8  # space between a panel's border and its text
 
 
 class Fonts:
-    """The two monospaced fonts the UI uses."""
+    """The three monospaced fonts the UI uses."""
 
     def __init__(self):
         self.text = pygame.font.SysFont(FONT_NAMES, FONT_SIZE)
+        self.small = pygame.font.SysFont(FONT_NAMES, SMALL_FONT_SIZE)
         self.title = pygame.font.SysFont(FONT_NAMES, TITLE_FONT_SIZE, bold=True)
 
 

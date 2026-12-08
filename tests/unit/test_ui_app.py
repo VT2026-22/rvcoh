@@ -18,7 +18,8 @@ import pytest  # noqa: E402
 from rvcoh.config import Config  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFLoader, ELFSegment  # noqa: E402
 from rvcoh.memory import DMEM_BASE  # noqa: E402
-from ui.app import DEFAULT_SPEED, SPEEDS, App, hart_status, run_window  # noqa: E402
+from ui.app import DEFAULT_SPEED, SPEEDS, App, run_window  # noqa: E402
+from ui.core_panel import hart_status  # noqa: E402
 from ui.layout import MAX_UI_HARTS, make_layout  # noqa: E402
 from ui.theme import WINDOW_SIZE, Fonts  # noqa: E402
 

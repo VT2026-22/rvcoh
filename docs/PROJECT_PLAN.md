@@ -335,6 +335,7 @@ FP/
 - 目標解析度 1280×720，字要大到投影機後排看得清楚。
 - **核心數與版面（D064）：** 上圖是 1～2 核：每核一個詳細 panel 並排。3～4 核時，選中的一核顯示詳細 panel，其他核各一列摘要（狀態、pc），按 `Tab` 或 `1`～`4` 切換。5 核以上只能 headless（D021），UI 啟動時報錯。
 - **L1 表格（D064，M3.4 實作）：** 只列狀態不是 `I` 的 line，加上本 cycle 剛變成 `I` 的 line（高亮）；放不下時用 `PgUp` / `PgDn` 捲動。
+- **Hart panel（M2.2）：** 由上到下：`HART n` 與狀態（running / WAIT_BUS / EXITED）、pc 與目前指令的反組譯、32 個暫存器（4 欄 × 8 列，本 cycle 改變的標黃）、C 原始碼窗格（D065：`檔案:行號` 加上目前行前後各 2 行，目前行加底色；ELF 沒有 `-g` 或找不到原始檔時顯示原因），剩下的空間留給 L1 表格（M3.4）。原始碼路徑相對於編譯時的專案根目錄，所以 UI 要在專案根目錄啟動。
 - **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
 - **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
 
@@ -399,7 +400,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
 | M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
-| M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
+| M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。疊在 #27 上並 merge 了 #28 |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
