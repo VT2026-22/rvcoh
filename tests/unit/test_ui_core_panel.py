@@ -16,7 +16,7 @@ from ui.app import App  # noqa: E402
 from ui.cache_panel import CachePanel  # noqa: E402
 from ui.core_panel import CorePanel, SourceFiles, current_instruction  # noqa: E402
 from ui.layout import make_layout  # noqa: E402
-from ui.theme import CURRENT_LINE, WINDOW_SIZE, Fonts  # noqa: E402
+from ui.theme import CURRENT_LINE, PADDING, SMALL_LINE_HEIGHT, WINDOW_SIZE, Fonts  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 WITH_DEBUG = ROOT / "tests/fixtures/debug_line/main.elf"  # built with -g
@@ -105,6 +105,23 @@ def test_source_line_comes_from_the_line_table():
     hart = app.system.harts[0]
     hart.pc = 0x14
     assert app.core_panel.source_line(hart) == SourceLine("tests/fixtures/debug_line/main.c", 15)
+
+
+@pytest.mark.parametrize(("current", "first"), [(1, 1), (8, 7), (15, 13)])
+def test_source_uses_available_rows_and_keeps_current_line_visible(
+    current, first, fonts, monkeypatch
+):
+    app = make_app([ADDI_X5_1])
+    panel = app.core_panel
+    monkeypatch.setattr(panel, "source_line", lambda _hart: SourceLine("example.c", current))
+    monkeypatch.setattr(panel.sources, "lines", lambda _path: ["int x;"] * 15)
+    rendered = []
+    monkeypatch.setattr("ui.core_panel.draw_text", lambda _s, _f, text, *_: rendered.append(text))
+    surface = pygame.Surface(WINDOW_SIZE)
+    rect = pygame.Rect(0, 0, 400, 4 * SMALL_LINE_HEIGHT + PADDING)
+    panel._draw_source(surface, fonts, rect, 0, app.system.harts[0])
+    assert [int(line[1:].split()[0]) for line in rendered[1:]] == list(range(first, first + 3))
+    assert any(line.startswith(f">{current:4} ") for line in rendered[1:])
 
 
 def test_elf_without_debug_info_has_no_source_line():

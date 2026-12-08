@@ -66,9 +66,24 @@ def test_every_panel_fits_and_none_overlap(num_harts):
         layout = make_layout(num_harts, selected)
         harts = layout.detailed + layout.summaries
         assert sorted(hart for hart, _ in harts) == list(range(num_harts))
-        rects = [layout.header, layout.bus, layout.memory] + [rect for _, rect in harts]
+        assert [hart for hart, _ in layout.caches] == [hart for hart, _ in layout.detailed]
+        boxes = harts + layout.caches
+        rects = [layout.header, layout.bus, layout.memory] + [rect for _, rect in boxes]
         assert all(window.contains(rect) and rect.width > 0 and rect.height > 0 for rect in rects)
         assert not any(a.colliderect(b) for a, b in combinations(rects, 2))
+
+
+@pytest.mark.parametrize("num_harts, stacked", [(1, False), (2, True), (3, False), (4, False)])
+def test_hart_and_l1_boxes_stack_only_in_narrow_columns(num_harts, stacked):
+    """D069: 2 Harts put the L1 box under the Hart box; wider columns put it beside."""
+    layout = make_layout(num_harts, 0)
+    for (_, hart_box), (_, cache_box) in zip(layout.detailed, layout.caches, strict=True):
+        if stacked:
+            assert cache_box.top > hart_box.bottom and cache_box.left == hart_box.left
+            assert cache_box.height >= 150  # room for a useful table
+        else:
+            assert cache_box.left > hart_box.right and cache_box.top == hart_box.top
+            assert cache_box.height == hart_box.height
 
 
 @pytest.mark.parametrize("num_harts", [1, 2])
