@@ -59,6 +59,7 @@ class App:
     """The UI's state: the System being shown plus run mode, speed and selection."""
 
     def __init__(self, config: Config, image: ELFImage):
+        make_layout(config.system.num_cores, 0)
         self.config = config
         self.image = image
         self.system = System(config, image)
@@ -67,19 +68,19 @@ class App:
         self.credit = Fraction(0)  # cycles earned in run mode but not run yet
         self.selected = 0  # the Hart shown in detail when there are 3-4 Harts
         self.message = ""  # last simulator error, shown in the header
-        make_layout(config.system.num_cores, 0)  # refuse more than 4 Harts early
 
     # ---- Controls -----------------------------------------------------------
 
     def step(self) -> None:
         """Advance one cycle; an error stops run mode and is shown, not raised."""
-        if self.system.finished:
+        if self.message or self.system.finished:
             self.running = False
             return
         try:
             self.system.step()
         except Exception as error:  # show any simulator error instead of closing the window
             self.message = f"{type(error).__name__}: {error}"
+        if self.message or self.system.finished:
             self.running = False
 
     def back(self) -> None:
@@ -95,11 +96,12 @@ class App:
         """Start the program again from cycle 0."""
         self.system = System(self.config, self.image)
         self.running = False
+        self.credit = Fraction(0)
         self.message = ""
 
     def toggle_run(self) -> None:
         """Switch between run mode and pause."""
-        self.running = not self.running and not self.system.finished
+        self.running = not self.running and not self.message and not self.system.finished
         self.credit = Fraction(0)
 
     def change_speed(self, delta: int) -> None:
@@ -210,22 +212,22 @@ class App:
 def run_window(app: App, title: str) -> None:
     """Open the window and run the main loop until it is closed."""
     pygame.init()
-    surface = pygame.display.set_mode(WINDOW_SIZE)
-    pygame.display.set_caption(title)
-    # Turn off text input, and with it the input method (IME) for this window:
-    # otherwise a Chinese IME takes Space / B / R for itself. Keys still arrive.
-    pygame.key.stop_text_input()
-    fonts = Fonts()
-    clock = pygame.time.Clock()
-    window_open = True
-    while window_open:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                window_open = False
-            elif event.type == pygame.KEYDOWN:
-                window_open = app.handle_key(event.key) and window_open
-        app.update()
-        app.draw(surface, fonts)
-        pygame.display.flip()
-        clock.tick(FRAMES_PER_SECOND)
-    pygame.quit()
+    try:
+        surface = pygame.display.set_mode(WINDOW_SIZE)
+        pygame.display.set_caption(title)
+        # Disable the window's IME so it does not consume shortcut keys.
+        pygame.key.stop_text_input()
+        fonts = Fonts()
+        clock = pygame.time.Clock()
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return
+                if event.type == pygame.KEYDOWN and not app.handle_key(event.key):
+                    return
+            app.update()
+            app.draw(surface, fonts)
+            pygame.display.flip()
+            clock.tick(FRAMES_PER_SECOND)
+    finally:
+        pygame.quit()

@@ -4,7 +4,7 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
 **最後更新：** 2026-12-08
-**目前里程碑：** M3 / M4 進行中。PR #23 的 System 監測與 PR #25 的 Hart 狀態機已合併，M5.3 MESI 在 PR #26。
+**目前里程碑：** M3 / M4 進行中。PR #23 的 System 監測、PR #25 的 Hart 狀態機與 PR #26 的 MESI 已合併。M2.1 UI 在 PR #27。
 
 ## 目前狀態
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
@@ -33,13 +33,14 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. 完成 PR #26 的 review、測試與追蹤表。切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
-2. M4.4 Event / bus panel、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
+1. **M2.1 UI（PR #27）**：`python -m ui` 提供單步、連續執行、後退、重設、速度與選核。模擬器報錯後，可後退或重設再繼續。
+2. M2.2 Hart 面板、M2.3 DMEM 面板、M3.4 L1 表格、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
+3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）；正式 run_headless 介面仍待完成。
 - M5 前：ISA-2～ISA-4、ISA-7（LR/SC、AMO）；PF-1b（mark ECALL 編號）、PF-3 / PF-4（lock / barrier）。
-- M7.0 前：MET-8 的 ROI；4 核 UI 版面在 M2 / M4.4 開工前定案。
+- M7.0 前：MET-8 的 ROI。
 - M2、M3.4、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。

@@ -18,7 +18,7 @@ import pytest  # noqa: E402
 from rvcoh.config import Config  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFLoader, ELFSegment  # noqa: E402
 from rvcoh.memory import DMEM_BASE  # noqa: E402
-from ui.app import DEFAULT_SPEED, SPEEDS, App, hart_status  # noqa: E402
+from ui.app import DEFAULT_SPEED, SPEEDS, App, hart_status, run_window  # noqa: E402
 from ui.layout import MAX_UI_HARTS, make_layout  # noqa: E402
 from ui.theme import WINDOW_SIZE, Fonts  # noqa: E402
 
@@ -196,6 +196,38 @@ def test_simulator_error_is_shown_not_raised():
     app.update()
     assert "ValueError" in app.message and "Hart 0" in app.message
     assert not app.running
+
+
+def test_step_and_run_keep_the_failure_cycle_until_recovery():
+    app = make_app([BAD])
+    app.step()
+    failure_cycle, message = app.system.cycle, app.message
+    app.handle_key(pygame.K_SPACE)
+    app.handle_key(pygame.K_RETURN)
+    app.update()
+    assert not app.running
+    assert (app.system.cycle, app.message) == (failure_cycle, message)
+
+
+def test_run_mode_pauses_on_the_frame_that_retires_exit():
+    app = make_app(EXIT)
+    app.toggle_run()
+    for _ in EXIT:
+        app.update()
+    assert app.system.finished and not app.running
+
+
+def test_window_close_ignores_later_events_in_the_same_frame(monkeypatch):
+    app = make_app([SPIN])
+    app.toggle_run()
+    events = [
+        pygame.event.Event(pygame.QUIT),
+        pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE),
+    ]
+    monkeypatch.setattr(pygame.event, "get", lambda: events)
+    run_window(app, "rvcoh test")
+    assert app.system.cycle == 0
+    assert not pygame.get_init()
 
 
 def test_back_after_an_error_replays_to_before_it():
