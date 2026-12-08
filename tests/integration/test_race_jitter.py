@@ -5,8 +5,8 @@ Without jitter both Harts stay in lockstep, so every increment of one Hart is
 lost and the counter ends at exactly INCREMENTS. The same seed always
 reproduces the same run.
 
-Without caches (direct Bus, no arbitration) the jitter reorders the loads and
-stores, so different seeds give different counters.
+The golden model (no caches) runs one whole instruction per Hart per round
+and takes no time, so jitter and seed change nothing there.
 
 With MSI caches the tight loop (RACE_WORDS) never lets the bus rest: every
 lw misses, every sw upgrades, and the other Hart is always already waiting
@@ -97,10 +97,9 @@ def test_same_seed_reproduces_counter_and_cycle_count(use_cache):
     assert _run_race(10, 3, use_cache=use_cache) == _run_race(10, 3, use_cache=use_cache)
 
 
-def test_different_seeds_change_the_race_outcome_without_caches():
-    counters = {_run_race(10, seed, use_cache=False)[0] for seed in range(10)}
-    assert len(counters) > 1
-    assert all(1 <= counter <= 2 * INCREMENTS for counter in counters)
+def test_golden_model_ignores_jitter_and_seed():
+    runs = {_run_race(jitter, seed, use_cache=False) for jitter in (0, 10) for seed in range(5)}
+    assert len(runs) == 1
 
 
 def test_round_robin_fixes_the_outcome_of_a_tight_loop_with_caches():

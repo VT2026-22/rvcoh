@@ -11,7 +11,7 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 CASE_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/hello_harts"
-FINISH_CYCLES = {False: 880, True: 313}  # direct DMEM vs. MSI L1s, dmem.latency 20
+FINISH_CYCLES = {False: 160, True: 313}  # golden model rounds vs. MSI L1s, dmem.latency 20
 
 
 def per_hart(lines):
@@ -50,8 +50,6 @@ def test_print_elf_exits_and_preserves_output_across_run_calls(latency, use_cach
     assert system.console.pending == {}
     if use_cache:
         assert system.bus.active is None and system.bus.queue == [None, None]
-    else:
-        assert not system.bus.pending and not system.dmem.pending
     assert capsys.readouterr().out == ""  # core 不直接 print
     if latency == 20:
         assert system.cycle == FINISH_CYCLES[use_cache]

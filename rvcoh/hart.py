@@ -1,10 +1,12 @@
-"""An RV32IM Hart with functional stages and non-pipelined cycle stepping.
+"""An RV32IM Hart: functional stages plus a small state machine for timing.
 
-L1 hits finish in the current cycle; misses/upgrades stall for the snooping
-bus, then retry (§3.3). Without an L1, loads/stores go through Bus to DMEM.
+tick() moves one cycle through the states IDLE -> EXECUTE -> (WAIT_BUS) ->
+IDLE, or EXITED after ECALL exit; docs/architecture.md has the full table.
+L1 hits finish in the current cycle; misses/upgrades wait for the snooping
+bus, then access the L1 again (§3.3). Without an L1 (the golden model),
+step() runs one whole instruction through the direct Bus and takes no time.
 """
 
-from collections.abc import Generator
 from dataclasses import dataclass
 
 from rvcoh.alu import ALU_OPS, WORD_MASK, execute_alu
@@ -16,7 +18,7 @@ from rvcoh.config import STUB_INSTRUCTION_CYCLES
 from rvcoh.console import Console
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
-from rvcoh.memory import DataMemory, InstructionMemory, Memory, MemoryRequest
+from rvcoh.memory import DataMemory, InstructionMemory, Memory
 from rvcoh.miss_classifier import MissClassifier
 from rvcoh.snoop_bus import BusRequest, SnoopBus
 from rvcoh.stats import Stats
@@ -32,6 +34,12 @@ SYSCALL_WRITE = 64  # 平台採用的 write 編號
 SYSCALL_EXIT = 93  # 平台採用的 exit 編號
 STDOUT_FD = 1  # 目前唯一支援的輸出 fd
 MEMORY_WIDTHS = {"LB": 1, "LBU": 1, "SB": 1, "LH": 2, "LHU": 2, "SH": 2, "LW": 4, "SW": 4}
+
+# Hart states for tick(); the transition table is in docs/architecture.md.
+IDLE = "IDLE"  # no instruction in flight; the next tick fetches one
+EXECUTE = "EXECUTE"  # counting down the instruction's base cycles
+WAIT_BUS = "WAIT_BUS"  # the L1 missed; waiting for the snooping bus
+EXITED = "EXITED"  # ECALL exit happened; the Hart never runs again
 
 
 @dataclass
@@ -71,14 +79,22 @@ class Hart:
         self.console = console if console is not None else Console()
         self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
         self.pc = imem.base_address  # 下一次 fetch 的位址
-        self.exited = False  # ECALL exit 後停止執行指令
-        self.exit_code: int | None = None  # 尚未 exit 時沒有結束碼
-        self.stalled = False  # 等待 DMEM 回應時暫停發出下一條指令
-        self.instruction_cycles = STUB_INSTRUCTION_CYCLES.copy()  # 各 Hart 的暫用時序設定
-        self.pending_result: ExecutionResult | None = None  # 尚未寫回的指令結果
-        self.pending_request: MemoryRequest | BusRequest | None = None  # 正在等待的 DMEM 交易
-        self.remaining_cycles = 0  # 目前指令剩餘的基本執行 cycles
-        self._execution: Generator[None, int, Instruction] | None = None  # 指令的暫停位置
+        self.state = IDLE  # where the current instruction is; see the state table
+        self.exit_code: int | None = None  # set by ECALL exit
+        self.instruction_cycles = STUB_INSTRUCTION_CYCLES.copy()  # base cycles per instruction
+        self.pending_result: ExecutionResult | None = None  # executed, not yet written back
+        self.pending_request: BusRequest | None = None  # the bus request in WAIT_BUS
+        self.remaining_cycles = 0  # base cycles left in EXECUTE, this tick included
+
+    @property
+    def exited(self) -> bool:
+        """True once ECALL exit has been written back (state EXITED)."""
+        return self.state == EXITED
+
+    @property
+    def stalled(self) -> bool:
+        """True while the Hart waits for the snooping bus (state WAIT_BUS)."""
+        return self.state == WAIT_BUS
 
     @property
     def dmem(self) -> DataMemory:
@@ -92,14 +108,10 @@ class Hart:
         self.write_reg(SP_REG, stack_pointer)
         self.write_reg(A0_REG, self.hart_id)
         self.write_reg(A1_REG, num_cores)
-        self.exited = False
+        self.state = IDLE
         self.exit_code = None
-        self.stalled = False
         if self.pending_request is not None:
             self.pending_request.cancelled = True
-        if self._execution is not None:
-            self._execution.close()
-        self._execution = None
         self.pending_result = None
         self.pending_request = None
         self.remaining_cycles = 0
@@ -175,7 +187,7 @@ class Hart:
             self.write_reg(A0_REG, len(result.output))
         if result.exit_code is not None:
             self.exit_code = result.exit_code
-            self.exited = True
+            self.state = EXITED
             self.console.flush(self.hart_id)
         self.pc = result.next_pc
 
@@ -199,11 +211,11 @@ class Hart:
             raise ValueError(self._context(f"unsupported syscall: a7={number}"))
 
     def step(self) -> Instruction | None:
-        """Execute one instruction, not one timed cycle; return it for inspection."""
-        if self.pending_result is not None:
-            raise ValueError(self._context("cannot use functional step during a timed instruction"))
-        if self.exited or self.stalled:
+        """Run one whole instruction with no timing (golden model); return it."""
+        if self.state == EXITED:
             return None
+        if self.state != IDLE:
+            raise ValueError(self._context("cannot use functional step during a timed instruction"))
         if self.l1 is not None:
             raise ValueError(self._context("functional step would bypass the L1; use tick()"))
         word = self.fetch()
@@ -214,23 +226,26 @@ class Hart:
         return instruction
 
     def tick(self, cycle: int) -> Instruction | None:
-        """Resume the instruction generator once for this System cycle."""
-        if self.exited or (self.stalled and self.pending_request is None):
-            return None
-        try:
-            if self._execution is None:
-                self._execution = self._run_instruction(cycle)
-                return next(self._execution)
-            return self._execution.send(cycle)
-        except StopIteration as completed:
-            self._execution = None
-            return completed.value
-        except Exception:
-            self._execution = None  # 拋錯後 generator 已結束，不保留失效的執行位置
-            raise
+        """Advance one cycle (state table in architecture.md); return a retired instruction."""
+        if self.state == IDLE:
+            self._start_instruction()  # fetch, decode, execute
+            self.state = EXECUTE  # a 1-cycle instruction also finishes in this tick
+        if self.state == EXECUTE:
+            if self.remaining_cycles > 1:
+                self.remaining_cycles -= 1
+                return None
+            self.remaining_cycles = 0
+            if self.pending_result.address is None:
+                return self._retire_pending()  # -> IDLE, or EXITED after ECALL exit
+            return self._access_l1(cycle)  # HIT -> IDLE; MISS / UPGRADE -> WAIT_BUS
+        if self.state == WAIT_BUS:
+            if not self.pending_request.done:
+                return None
+            return self._access_l1_again(cycle)  # always a HIT -> IDLE
+        return None  # EXITED
 
     def _start_instruction(self) -> None:
-        """Decode, validate timing and publish the instruction's pending state."""
+        """Fetch, decode and execute; record the result and its base cycles."""
         instruction = self.decode(self.fetch())
         duration = self.instruction_cycles[instruction.op]
         if type(duration) is not int or duration < 1:
@@ -238,53 +253,52 @@ class Hart:
         self.pending_result = self.execute(instruction)
         self.remaining_cycles = duration
 
-    def _run_instruction(self, cycle: int) -> Generator[None, int, Instruction]:
-        """Wait through base execution and DMEM, then commit exactly once."""
-        if self.pending_result is None:
-            self._start_instruction()
-        while self.remaining_cycles > 1:
-            self.remaining_cycles -= 1
-            cycle = yield  # 暫停至下個 tick，同時取得最新的全域 cycle
-        self.remaining_cycles = 0
-        if self.pending_result.address is None:
-            return self._retire_pending()
-        if self.l1 is not None:
-            return (yield from self._run_l1_access(cycle))
-        self._request_memory(cycle)
-        while not self.pending_request.done:
-            yield  # Memory 由 System 推進，Hart 只等待完成
-        return self._complete_memory()
-
-    def _run_l1_access(self, cycle: int) -> Generator[None, int, Instruction]:
-        """Access the L1; after a miss or upgrade, wait for the bus and access it again."""
+    def _access_l1(self, cycle: int) -> Instruction | None:
+        """First L1 access of a load/store: a hit retires, a miss or upgrade asks the bus."""
+        if self.l1 is None:
+            raise ValueError(self._context("a timed load/store needs an L1; use step() instead"))
         result = self.pending_result
-        op = "read" if result.instruction.rs2 is None else "write"
-        size = MEMORY_WIDTHS[result.instruction.op]
+        op, size, value = self._l1_operands(result)
         self._check_data_address(result.address, size)
-        value = result.value if op == "write" else None
         access = self.l1.access(result.address, op, size, value, cycle=cycle)
         if self.classifier is not None:
             kind = self.classifier.record_access(result.address, access.kind == MISS)
             self.stats.record_access(self.hart_id, access.kind, kind)
+        if access.kind == HIT:
+            return self._finish_l1_access(access.value)
+        self.pending_request = self.bus.enqueue(self.hart_id, result.address, op)
+        if self.stats is not None:
+            self.stats.record_queued(self.hart_id, cycle)
+        self.state = WAIT_BUS
+        return None
+
+    def _access_l1_again(self, cycle: int) -> Instruction:
+        """The bus has filled the line: access the L1 again; it must hit (§3.3)."""
+        result = self.pending_result
+        op, size, value = self._l1_operands(result)
+        access = self.l1.access(result.address, op, size, value, cycle=cycle)
         if access.kind != HIT:
-            self.pending_request = self.bus.enqueue(self.hart_id, result.address, op)
-            if self.stats is not None:
-                self.stats.record_queued(self.hart_id, cycle)
-            self.stalled = True
-            while not self.pending_request.done:
-                cycle = yield  # the bus is filling the line
-            self.pending_request = None
-            self.stalled = False
-            access = self.l1.access(result.address, op, size, value, cycle=cycle)
-            if access.kind != HIT:
-                raise RuntimeError(self._context("L1 access after the bus transaction missed"))
+            raise RuntimeError(self._context("L1 access after the bus transaction missed"))
+        instruction = self._finish_l1_access(access.value)
+        self.pending_request = None
+        return instruction
+
+    def _l1_operands(self, result: ExecutionResult) -> tuple[str, int, int | None]:
+        """Return the L1 operation, access size and store data of a load/store."""
+        op = "read" if result.instruction.rs2 is None else "write"
+        value = result.value if op == "write" else None
+        return op, MEMORY_WIDTHS[result.instruction.op], value
+
+    def _finish_l1_access(self, loaded: int | None) -> Instruction:
+        """Report the hit to the checker, keep a load's value, then retire."""
+        result = self.pending_result
+        op, size, value = self._l1_operands(result)
         if self.checker is not None:
             if op == "write":
                 self.checker.record_store(result.address, size, value)
             else:
-                self.checker.check_load(self.hart_id, self.pc, result.address, size, access.value)
+                self.checker.check_load(self.hart_id, self.pc, result.address, size, loaded)
         if op == "read":
-            loaded = access.value
             if result.instruction.op in ("LB", "LH"):
                 loaded = _signed(loaded, size * 8)
             result.value = loaded
@@ -296,37 +310,13 @@ class Hart:
         if address < self.dmem.base_address or address + size > self.dmem.end_address:
             raise IndexError(self._context(f"memory access out of range: 0x{address:08x}"))
 
-    def _request_memory(self, cycle: int) -> None:
-        """Issue memory once after the instruction's base execution cycles."""
-        result = self.pending_result
-        size = MEMORY_WIDTHS[result.instruction.op]
-        self._check_alignment(result.address, size)
-        value = result.value if result.instruction.rs2 is not None else None
-        try:
-            self.pending_request = self.bus.request(
-                self.hart_id, result.address, size, cycle, value
-            )
-        except IndexError as error:
-            raise IndexError(self._context(str(error))) from error
-        self.stalled = True
-
-    def _complete_memory(self) -> Instruction:
-        """Consume a completed response without fetching the next instruction."""
-        request = self.pending_request
-        if request.value is None:
-            value = request.result
-            if self.pending_result.instruction.op in ("LB", "LH"):
-                value = _signed(value, request.size * 8)
-            self.pending_result.value = value
-        self.pending_request = None
-        self.stalled = False
-        return self._retire_pending()
-
     def _retire_pending(self) -> Instruction:
-        """Commit a completed instruction and clear its timing state."""
+        """Write back the finished instruction and go back to IDLE (or stay EXITED)."""
         result = self.pending_result
-        self.write_back(result)
+        self.write_back(result)  # an ECALL exit moves the state to EXITED
         self.pending_result = None
+        if self.state != EXITED:
+            self.state = IDLE
         return result.instruction
 
     def _alu(self, instruction: Instruction) -> int:

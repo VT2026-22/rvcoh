@@ -40,7 +40,7 @@ def _branch(funct3, offset):
 
 def test_reset_initializes_registers_and_preserves_memory(hart):
     hart.write_reg(31, 99)
-    hart.exited, hart.stalled, hart.exit_code = True, True, 1
+    hart.state, hart.exit_code = "EXITED", 1
     hart.imem.write(0, 0x13, 4)
     hart.dmem.write(hart.dmem.base_address, 42, 4)
     hart.reset(16, 0x80000080, 8)
@@ -48,7 +48,7 @@ def test_reset_initializes_registers_and_preserves_memory(hart):
     expected[2], expected[10], expected[11] = 0x80000080, 2, 8
     assert hart.regs == expected
     assert hart.pc == 16
-    assert not hart.exited and not hart.stalled and hart.exit_code is None
+    assert hart.state == "IDLE" and not hart.exited and hart.exit_code is None
     assert hart.imem.read(0, 4) == 0x13
     assert hart.dmem.read(hart.dmem.base_address, 4) == 42
 
@@ -230,15 +230,19 @@ def test_execute_rejects_an_unsupported_operation(hart):
     assert hart.pc == 64
 
 
-@pytest.mark.parametrize("state", ["exited", "stalled"])
-def test_inactive_hart_does_not_fetch(hart, state):
-    if state == "exited":
-        hart.exited = True
-    else:
-        hart.stalled = True
+def test_exited_hart_does_not_fetch(hart):
+    hart.state = "EXITED"
     before = hart.regs.copy()
-    assert hart.step() is None
+    assert hart.step() is None and hart.tick(1) is None
     assert hart.regs == before and hart.pc == 64
+
+
+@pytest.mark.parametrize("state", ["EXECUTE", "WAIT_BUS"])
+def test_functional_step_refuses_a_timed_instruction_in_flight(hart, state):
+    hart.state = state
+    with pytest.raises(ValueError, match="functional step during a timed instruction"):
+        hart.step()
+    assert hart.pc == 64
 
 
 def test_pc_and_link_wrap_to_32_bits(hart):
