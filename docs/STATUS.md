@@ -41,6 +41,7 @@
 5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。
 6. **M2.2 Hart 面板（PR #30）**：顯示狀態、PC、反組譯、32 個暫存器與 C 原始碼。
 7. **M3.4 L1 表格（PR #31）**：依 D067 列出所有 set / way，標示本 cycle 的變化與畫面外的變化，並支援 PgUp / PgDn。
+8. **M2.5 數值切換與高亮（PR #33）**：H / V 切換、MISS / UPGRADE 與 lost update 提示（D068、D069）。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。

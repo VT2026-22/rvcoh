@@ -20,7 +20,7 @@ import pygame
 
 from rvcoh.debug_line import LineTable, SourceLine
 from rvcoh.decoder import REGISTER_NAMES, disassemble
-from ui.cache_panel import CachePanel, filling_address
+from ui.cache_panel import CachePanel, waiting_request
 from ui.theme import (
     BORDER,
     CURRENT_LINE,
@@ -31,9 +31,11 @@ from ui.theme import (
     PADDING,
     SMALL_LINE_HEIGHT,
     TEXT,
+    Display,
     Fonts,
     draw_panel,
     draw_text,
+    format_word,
 )
 
 REGISTER_ROWS = 8  # 32 registers = 4 columns x 8 rows; x0-x7 in the first column
@@ -42,12 +44,22 @@ REGISTER_COLUMN_MAX = 170  # keep the 4 register columns together on a wide pane
 
 
 def hart_status(hart) -> str:
-    """One word for what a Hart is doing: running, WAIT_BUS or EXITED."""
+    """One word for what a Hart is doing: running, MISS, UPGRADE or EXITED (D068)."""
     if hart.exited:
         return "EXITED"
     if hart.stalled:
-        return "WAIT_BUS"
+        return wait_reason(hart)
     return "running"
+
+
+def wait_reason(hart) -> str:
+    """MISS when the line was not in L1, UPGRADE when only write permission is missing."""
+    request = waiting_request(hart)
+    if request is None:
+        return "WAIT_BUS"
+    if request.bus_tx is not None:  # selected: the bus has decided the transaction
+        return "UPGRADE" if request.bus_tx == "BusUpgr" else "MISS"
+    return "UPGRADE" if hart.l1.find_way(request.address) is not None else "MISS"
 
 
 class SourceFiles:
@@ -80,7 +92,9 @@ class CorePanel:
         """The C line of the instruction at the Hart's pc, if the ELF has -g info."""
         return None if self.line_table is None else self.line_table.lookup(hart.pc)
 
-    def draw(self, surface, fonts: Fonts, rect, hart, previous, scroll=0, selected=False) -> int:
+    def draw(
+        self, surface, fonts: Fonts, rect, hart, previous, display: Display, selected=False
+    ) -> int:
         """Draw a detailed Hart and return the number of hidden L1 rows above the table."""
         previous_regs, previous_cache = previous
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
@@ -89,13 +103,13 @@ class CorePanel:
         try:
             x, y = rect.left + PADDING, rect.top + PADDING
             y = self._draw_title(surface, fonts, x, y, hart)
-            y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs)
+            y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs, display.decimal)
             y = self._draw_source(surface, fonts, rect, y + PADDING, hart)
             width = rect.width - 2 * PADDING
             table = pygame.Rect(x, y + PADDING, width, rect.bottom - y - 2 * PADDING)
-            filling = filling_address(hart)
+            request = waiting_request(hart)
             return self.cache_panel.draw(
-                surface, fonts, table, hart.l1, previous_cache, scroll, filling
+                surface, fonts, table, hart.l1, previous_cache, display, request
             )
         finally:
             surface.set_clip(clip)
@@ -121,20 +135,27 @@ class CorePanel:
         draw_text(surface, fonts.title, status, (x + 110, y), HART_STATUS_COLORS[status])
         if hart.exited:
             draw_text(surface, fonts.title, f"exit code {hart.exit_code}", (x + 260, y))
+        request = waiting_request(hart)
+        if hart.stalled and request is not None:  # which address the miss is for
+            where = f"0x{request.address:08x}"
+            draw_text(surface, fonts.title, where, (x + 230, y), HART_STATUS_COLORS[status])
         y += LINE_HEIGHT + 4
         draw_text(surface, fonts.text, f"pc 0x{hart.pc:08x}", (x, y))
         draw_text(surface, fonts.text, current_instruction(hart), (x + 150, y), HIGHLIGHT)
         return y + LINE_HEIGHT + 4
 
-    def _draw_registers(self, surface, fonts: Fonts, rect, y: int, hart, previous) -> int:
-        """x0-x31 with ABI names, 4 columns; a register changed this cycle is yellow."""
+    def _draw_registers(self, surface, fonts: Fonts, rect, y, hart, previous, decimal) -> int:
+        """x0-x31 with ABI names, 4 columns; yellow = changed this cycle, grey = kept hex."""
         column_width = min((rect.width - 2 * PADDING) // 4, REGISTER_COLUMN_MAX)
         for index, name in enumerate(REGISTER_NAMES):
             value = hart.read_reg(index)
-            color = HIGHLIGHT if previous is not None and previous[index] != value else TEXT
+            text, kept_hex = format_word(value, decimal)
+            color = DIM_TEXT if kept_hex else TEXT
+            if previous is not None and previous[index] != value:
+                color = HIGHLIGHT
             column, row = divmod(index, REGISTER_ROWS)
             position = (rect.left + PADDING + column * column_width, y + row * SMALL_LINE_HEIGHT)
-            draw_text(surface, fonts.small, f"{name:>4} {value:08x}", position, color)
+            draw_text(surface, fonts.small, f"{name:>4} {text}", position, color)
         return y + REGISTER_ROWS * SMALL_LINE_HEIGHT
 
     def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> int:

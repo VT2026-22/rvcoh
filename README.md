@@ -100,11 +100,13 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 要檢查原始碼窗格，可執行 `python -m ui tests/fixtures/debug_line/main.elf`，按 `Space` 單步到 PC `0x00000014`，確認窗格高亮 `main.c` 第 15 行。
 
-按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度（0.0001～100 倍，1 倍 = 每秒 30 cycles）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格、`Esc` 離開。
+按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度（0.0001～100 倍，1 倍 = 每秒 30 cycles）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格、`H` 切換 16 / 10 進位、`V` 切換 L1 表格列出全部 / 只列有效 line、`Esc` 離開。
 
 模擬器報錯時會停在出錯的 cycle。按 `B` 回到上一個 cycle，或按 `R` 重設。
 
 用上面的 two_harts 指令啟動後，可按 `PgDn` 捲動 L1 表格，捲到底後再按 `PgUp` 確認能往回捲動。按 `Space` 單步執行記憶體存取，確認變化的列有黃框，畫面外的變化會列在表格底部。
+
+按 `H` 確認暫存器與 L1 資料可切換進位，按 `V` 確認表格可切換列出全部或有效 line。單步遇到 L1 miss 時，Hart 標題會顯示 `MISS` 與等待的位址。
 
 ## 5. 常見問題
 

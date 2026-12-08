@@ -6,7 +6,12 @@ System's current state. It never changes simulator state except through
 System's public methods.
 
 Keys: Space step one cycle, Enter run / pause, B back one cycle, R reset,
-+ / - run faster / slower, Tab or 1-4 choose the detailed Hart, Esc quit.
++ / - run faster / slower, Tab or 1-4 choose the detailed Hart, PgUp / PgDn
+scroll the L1 tables, H switch hex / decimal, V list all L1 lines or only
+valid ones, Esc quit.
+
+After every cycle a RaceWatch looks for lost updates (D068); the header
+shows the latest one and how many there were since the last reset.
 
 Run speed is cycles per frame (30 frames per second). Below 1, the cycles
 add up over frames: at x0.1 one cycle runs every 10 frames.
@@ -26,6 +31,7 @@ from rvcoh.system import System
 from ui.cache_panel import CachePanel, snapshot
 from ui.core_panel import CorePanel, SourceFiles
 from ui.layout import make_layout
+from ui.race_watch import Before, Race, RaceWatch
 from ui.theme import (
     BACKGROUND,
     DIM_TEXT,
@@ -33,7 +39,9 @@ from ui.theme import (
     FRAMES_PER_SECOND,
     LINE_HEIGHT,
     PADDING,
+    RACE_TEXT,
     WINDOW_SIZE,
+    Display,
     Fonts,
     draw_panel,
     draw_text,
@@ -42,7 +50,9 @@ from ui.theme import (
 # Cycles per frame in run mode. Fractions add up exactly: ten frames at 1/10 make 1.
 SPEEDS = [Fraction(1, 10000), Fraction(1, 100), Fraction(1, 10), 1, 2, 5, 10, 20, 50, 100]
 DEFAULT_SPEED = SPEEDS.index(1)
-KEY_HELP = "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart [PgUp/Dn]L1"
+KEY_HELP = (
+    "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart [PgUp/Dn]L1 [H]hex/dec [V]lines"
+)
 SCROLL_ROWS = 4  # L1 table rows moved by one PgUp / PgDn
 MESSAGE_CHARS = 80  # an error longer than this is cut to fit the header
 
@@ -60,7 +70,8 @@ class App:
         dmem = self.system.dmem
         cache_panel = CachePanel(image.symbols, dmem.base_address, dmem.end_address)
         self.core_panel = CorePanel(image.line_table, sources, cache_panel)
-        self.cache_scroll = 0  # L1 table rows scrolled past (PgUp / PgDn)
+        self.display = Display()  # hex / decimal, L1 scroll and race marks
+        self._start_race_watch()
         self._remember_cycle()  # to mark registers and L1 lines changed this cycle
         self.running = False  # run mode: step every frame until paused or finished
         self.speed = DEFAULT_SPEED  # index into SPEEDS
@@ -76,12 +87,15 @@ class App:
             self.running = False
             return
         self._remember_cycle()
+        before = [Before(hart.pc, tuple(hart.regs)) for hart in self.system.harts]
         try:
             self.system.step()
         except Exception as error:  # show any simulator error instead of closing the window
             self.message = f"{type(error).__name__}: {error}"
         if self.message or self.system.finished:
             self.running = False
+        if not self.message:
+            self.race_watch.observe(self.system.cycle, before, self.system.harts)
 
     def back(self) -> None:
         """Go back one cycle by replaying a new System to cycle - 1."""
@@ -95,6 +109,7 @@ class App:
     def reset(self) -> None:
         """Start the program again from cycle 0."""
         self.system = System(self.config, self.image)
+        self._start_race_watch()
         self._remember_cycle()
         self.running = False
         self.credit = Fraction(0)
@@ -133,12 +148,22 @@ class App:
             self.change_speed(-1)
         elif key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
             step = SCROLL_ROWS if key == pygame.K_PAGEDOWN else -SCROLL_ROWS
-            self.cache_scroll = max(self.cache_scroll + step, 0)
+            self.display.scroll = max(self.display.scroll + step, 0)
+        elif key == pygame.K_h:
+            self.display.decimal = not self.display.decimal
+        elif key == pygame.K_v:
+            self.display.valid_only = not self.display.valid_only
+            self.display.scroll = 0  # the row count changes a lot: start from the top
         elif key == pygame.K_TAB:
             self.select((self.selected + 1) % len(self.system.harts))
         elif pygame.K_1 <= key <= pygame.K_4:
             self.select(key - pygame.K_1)
         return True
+
+    def _start_race_watch(self) -> None:
+        """A fresh RaceWatch; the panels read its marked words through `display`."""
+        self.race_watch = RaceWatch()
+        self.display.race_words = self.race_watch.marked_words
 
     def _remember_cycle(self) -> None:
         """Copy every Hart's registers and L1 now, to show what the next cycle changes."""
@@ -167,10 +192,10 @@ class App:
             hart = self.system.harts[hart_id]
             previous = (self.previous_regs[hart_id], self._previous_cache(hart_id))
             scroll = self.core_panel.draw(
-                surface, fonts, rect, hart, previous, self.cache_scroll, marked
+                surface, fonts, rect, hart, previous, self.display, marked
             )
             actual_scroll = max(actual_scroll, scroll)
-        self.cache_scroll = actual_scroll
+        self.display.scroll = actual_scroll
         for hart_id, rect in layout.summaries:
             self.core_panel.draw_summary(surface, fonts, rect, self.system.harts[hart_id])
         self._draw_placeholder(surface, fonts, layout.bus, "BUS", "bus_panel: M4.4")
@@ -186,14 +211,29 @@ class App:
         mode = "finished" if self.system.finished else "running" if self.running else "paused"
         speed = f"x{float(SPEEDS[self.speed]):g}"  # x0.0001 ... x100
         protocol = self.config.system.protocol
-        left = f"Cycle {self.system.cycle:<6} {protocol:<5} {mode} {speed}"
+        base = "dec" if self.display.decimal else "hex"
+        left = f"Cycle {self.system.cycle:<6} {protocol:<5} {mode} {speed} {base}"
         y = rect.top + PADDING
         draw_text(surface, fonts.title, left, (rect.left + PADDING, y))
+        x = rect.left + 470
         if self.message:
             message = self.message[:MESSAGE_CHARS]
-            draw_text(surface, fonts.text, message, (rect.left + 420, y), ERROR_TEXT)
+            draw_text(surface, fonts.text, message, (x, y), ERROR_TEXT)
+        elif self.race_watch.races:
+            draw_text(
+                surface, fonts.text, self.race_text(self.race_watch.races[-1]), (x, y), RACE_TEXT
+            )
         else:
-            draw_text(surface, fonts.text, KEY_HELP, (rect.left + 420, y), DIM_TEXT)
+            draw_text(surface, fonts.small, KEY_HELP, (x, y + 2), DIM_TEXT)
+
+    def race_text(self, race: Race) -> str:
+        """Describe the latest suspected lost update."""
+        names = self.core_panel.cache_panel.names_in(race.word, 4)
+        where = names[0] if names else f"0x{race.word:08x}"
+        return (
+            f"Possible race #{race.number} @{race.cycle}: "
+            f"H{race.winner} overwrote H{race.loser} at {where}"
+        )
 
     def _draw_placeholder(self, surface, fonts: Fonts, rect, title: str, note: str) -> None:
         """A panel that a later milestone fills in."""
