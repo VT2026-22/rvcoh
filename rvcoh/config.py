@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
-DEFAULT_PROTOCOL = "MSI"  # MESI once M5.3 is done (D057)
+DEFAULT_PROTOCOL = "MSI"  # MESI is available; switching the default replaces D057
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
 DEFAULT_SEED = 0  # seed for every random choice the simulator makes
 DEFAULT_MAX_CYCLES = None  # no cycle limit unless configured

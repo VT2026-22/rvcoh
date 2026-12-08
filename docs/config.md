@@ -14,7 +14,7 @@
 | 欄位 | 型別 / 單位 | 預設 | 驗證 | 說明 |
 |---|---|---|---|---|
 | `system.num_cores` | 整數 | 1 | ~~1–8~~ 1–256（D021） | 預設單核；UI 最多顯示 4 核；5–256 核只用於 headless |
-| `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 完成（M5.3）前預設 MSI；cache 模式選 MESI / MOESI 時 `System` 報「尚未實作」 |
+| `system.protocol` | 字串 | `MSI`（暫定，D057） | `MSI` / `MESI` / `MOESI` | MESI 已實作（M5.3），預設何時改回 MESI 見 STATUS；cache 模式選 MOESI 時 `System` 報「尚未實作」（M5.4） |
 | `system.check_invariants` | 布林 | `true` | 必須是 `true` / `false`（不接受 `0` / `1`） | 實驗時可關閉以加速 |
 | `system.seed` | 整數 | 0 | ≥ 0 | 模擬器所有隨機選擇的種子；目前只用於 `bus.latency_jitter`（D043） |
 | `system.max_cycles` | 整數 / cycles 或 `null` | `null` | `null` 或 ≥ 1 的整數 | `null`（Python None）不設上限；達指定上限仍有 Hart 未 exit 時拋 TimeoutError（D061） |

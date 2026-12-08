@@ -21,6 +21,7 @@ from rvcoh.elf_loader import ELFImage
 from rvcoh.hart import MEMORY_WIDTHS, Hart
 from rvcoh.memory import DataMemory, InstructionMemory
 from rvcoh.miss_classifier import MissClassifier
+from rvcoh.protocols.mesi import MESI
 from rvcoh.protocols.msi import MSI
 from rvcoh.snoop_bus import SnoopBus
 from rvcoh.stats import Stats
@@ -30,8 +31,10 @@ def make_protocol(name: str):
     """Return the protocol object named in system.protocol."""
     if name == "MSI":
         return MSI()
-    if name in ("MESI", "MOESI"):
-        raise ValueError(f"protocol {name} is not implemented yet (M5); use MSI")
+    if name == "MESI":
+        return MESI()
+    if name == "MOESI":
+        raise ValueError("protocol MOESI is not implemented yet (M5.4); use MSI or MESI")
     raise ValueError(f"unknown protocol {name!r}")
 
 

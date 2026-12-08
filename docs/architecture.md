@@ -48,7 +48,7 @@ main：讀取 config 與 ELF
 
 | 介面 | 目前行為 |
 |---|---|
-| `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（MESI / MOESI 尚未實作會報錯，D057），否則用直接 Bus（golden model）；再 reset 所有 Hart。 |
+| `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（支援 MSI、MESI；選 MOESI 會報尚未實作），否則用直接 Bus（golden model）；再 reset 所有 Hart。 |
 | `cycle` | 全域 cycle，初值為 0；元件不維護各自獨立的時鐘。 |
 | `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中 → 可選 Checker（cache_and_bus.md §3.1；Event 尚未接上），結尾更新 Stats 快照。無 cache：依 Hart ID 呼叫每核的 `step()`，各完成一整條指令，此時 cycle 只代表「第幾輪」（D062）。每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
 | `stats` / `classifiers` / `checker` | 有 cache 時為統計、每核分類器、可選檢查器；無 cache 時分別為 `None`、`[]`、`None`，保留獨立 golden model 路徑。 |

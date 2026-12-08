@@ -357,7 +357,7 @@ FP/
 | **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 未開始 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 進行中 | — | — |
 | **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 進行中 | — | — |
-| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 未開始 | — | — |
+| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 進行中 | — | — |
 | **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
 | **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README | 未開始 | — | — |
 | **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項 | — | 未開始 | — | — |
@@ -407,7 +407,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 進行中 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C） | 2026-12-10 | | #25（draft，疊在 #23 上） | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
-| M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 未開始 | | | | | | |
+| M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 進行中 | 楊凱鈞 | | 2026-12-10 | | #26（draft） | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改回 MESI 等 #23 合併後另做 |
 | M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
 | M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
 | M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | GUIDE 要寫明 padding 為 64 bytes（D014），line size > 64 時失效（config 不警告，D059） |
