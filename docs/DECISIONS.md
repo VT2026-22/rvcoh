@@ -399,6 +399,6 @@
 
 ## D066 — 2026-12-08 — 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它
 - **提出者：** 楊凱鈞
-- **決定：** 協作規則從 `CLAUDE.md` 移到 `AGENTS.md`（`git mv`），內容不變；`CLAUDE.md` 只保留一行 `@AGENTS.md`。`AGENTS.md` 開頭註明它是人與各種 AI 工具共用的唯一規則檔，各工具自己的說明檔只引入它、不另寫規則。repo 內現行文件對規則檔的引用改為 `AGENTS.md`；DECISIONS 舊條目維持原文（`CLAUDE.md` 仍會引入新檔）。
-- **理由：** 協作者使用不同的 AI 工具。Codex 等工具預設只讀 `AGENTS.md`，不讀 `CLAUDE.md`，因此用這些工具的協作者，其 AI 讀不到風格、架構與 Git 規則，也不知道要先讀 STATUS / DECISIONS。只保留一份內容，避免兩份規則改得不一致。
-- **替代方案：** 只改名、不保留 `CLAUDE.md`（Claude Code 只在沒有 `CLAUDE.md` 時讀 `AGENTS.md`，且需要較新版本，舊版會在沒有提示的情況下讀不到規則）；兩個檔案各放一份相同內容（遲早不一致）；請每位協作者在自己的工具設定加入 `CLAUDE.md`（例如 Codex 的 `project_doc_fallback_filenames`；靠個人設定，無法確認每個人都設了）。
+- **決定：** 協作規則從 `CLAUDE.md` 移到 `AGENTS.md`，並更新反組譯指令與 golden model 說明；`CLAUDE.md` 只保留一行 `@AGENTS.md`。`AGENTS.md` 開頭註明它是人與各種 AI 工具共用的唯一規則檔，各工具自己的說明檔只引入它、不另寫規則。repo 內現行文件對規則檔的引用改為 `AGENTS.md`；DECISIONS 舊條目維持原文（`CLAUDE.md` 仍會引入新檔）。
+- **理由：** 協作者使用不同的 AI 工具。把規則集中在 `AGENTS.md`，可讓支援該檔的工具直接讀取，同時讓 Claude Code 透過既有的入口載入同一份內容。[Claude Code 的匯入語法](https://code.claude.com/docs/en/memory#import-additional-files)
+- **替代方案：** 只改名並依賴各版本直接載入 `AGENTS.md`；兩個檔案各放一份完整規則，需同步維護；讓每位協作者自行設定規則檔路徑。

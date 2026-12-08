@@ -29,7 +29,7 @@
 | 寫研究報告 | `docs/report/` + 各 RQ 的 README 結論段落 |
 
 ## 不要讀
-- `*.elf`、`*.o` 等二進位檔：要看內容用 `riscv-none-elf-objdump -d` 或 `python -m rvcoh --disasm <檔案>`。
+- `*.elf`、`*.o` 等二進位檔：用 `riscv-none-elf-objdump -d <檔案>` 檢查。對本專案的 ELF，也可用 `python -m rvcoh disasm <檔案.elf>`。
 - `docs/references/**`：論文/規格 PDF。只有使用者指定某一份時才讀，且只讀需要的頁。
 - `results/**/*.csv` 不要整份讀：用 `head`，或寫幾行 Python 只取需要的欄位/彙總。圖片（`*.png`）只有在使用者要求檢查圖表時才看。
 - `.venv/`、`__pycache__/`、`*.egg-info/`、`.pytest_cache/`、`.ruff_cache/`
@@ -59,7 +59,7 @@ docs/           STATUS / PLAN / DECISIONS / architecture / protocols
 
 ## 架構硬規則
 - `rvcoh/` 不得 import `ui/` 或 pygame；`ui/` 只呼叫 `System` 的公開方法並讀取狀態。
-- 記憶體：IMEM `0x0000_0000`、DMEM `0x8000_0000`，實體分開。hart 只從 IMEM fetch（不經 cache、不上 bus）；load/store/AMO 只碰 DMEM，一律經過 L1。
+- 記憶體：IMEM `0x0000_0000`、DMEM `0x8000_0000`，實體分開。Hart 只從 IMEM fetch（不經 cache、不上 bus）。load/store/AMO 只碰 DMEM；一般模擬經 L1，功能式 golden model（`use_cache=False`，D062）直接存取 DMEM。
 - `l1d.size`、`imem.size`、`dmem.size`、line size、assoc、延遲一律來自 config，程式中不得有寫死的大小；相關測試要 parametrize 多組大小。
 - `cache.py` 不寫死任何 coherence 狀態名稱；protocol 邏輯只在 `rvcoh/protocols/`。
 - 模擬必須確定性（「後退一步」與實驗可重現都靠這點）。
