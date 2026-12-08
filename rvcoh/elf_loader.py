@@ -194,13 +194,17 @@ class ELFLoader:
 
     def _read_line_table(self, offset: int, count: int, names_index: int) -> LineTable | None:
         """Build the C line table from .debug_line; None when the ELF has no -g info."""
-        if count == 0 or names_index >= count:
+        if count == 0 or names_index == 0:
             return None
+        if names_index >= count:
+            raise ValueError("invalid ELF section name table index")
         sections = list(SECTION_HEADER.iter_unpack(self._read(offset, count * SECTION_HEADER.size)))
         names = self._read(sections[names_index][4], sections[names_index][5])
         found = {}
         for section in sections:
             end = names.find(b"\0", section[0])
+            if end < 0:
+                raise ValueError("invalid ELF section name")
             name = names[section[0] : end].decode("utf-8", errors="replace")
             if name in DEBUG_SECTIONS:
                 found[name] = self._read(section[4], section[5])

@@ -44,12 +44,15 @@ class ByteReader:
         self.data = data
         self.offset = offset
 
-    def unsigned(self, size: int) -> int:
-        if self.offset + size > len(self.data):
+    def take(self, size: int) -> bytes:
+        if size < 0 or self.offset + size > len(self.data):
             raise ValueError("truncated DWARF line table")
-        value = int.from_bytes(self.data[self.offset : self.offset + size], "little")
+        value = self.data[self.offset : self.offset + size]
         self.offset += size
         return value
+
+    def unsigned(self, size: int) -> int:
+        return int.from_bytes(self.take(size), "little")
 
     def signed_byte(self) -> int:
         value = self.unsigned(1)
@@ -125,7 +128,6 @@ def _used_rows(rows: list) -> list:
 class _Header:
     """The fixed fields of one unit's header that the line program needs."""
 
-    end: int  # file offset just after this unit
     min_length: int  # bytes per instruction step
     line_base: int
     line_range: int
@@ -133,31 +135,52 @@ class _Header:
     argument_counts: list[int]  # ULEB arguments of each standard opcode
     files: list[str]
 
+    def source_line(self, file: int, line: int) -> SourceLine:
+        if file >= len(self.files):
+            raise ValueError(f"invalid DWARF file index {file}")
+        return SourceLine(self.files[file], line)
 
-def _run_unit(reader: ByteReader, line_str: bytes, debug_str: bytes) -> list:
+
+def _run_unit(section: ByteReader, line_str: bytes, debug_str: bytes) -> list:
     """Read one unit's header, then run its line program."""
-    header = _read_header(reader, line_str, debug_str)
+    unit_length = section.unsigned(4)
+    if unit_length >= 0xFFFFFFF0:
+        raise ValueError("64-bit DWARF is not supported")
+    reader = ByteReader(section.take(unit_length))
+    version = reader.unsigned(2)
+    if version != 5:
+        raise ValueError(f"DWARF {version} line table; only DWARF 5 is supported (GCC >= 11)")
+    if reader.unsigned(1) != 4 or reader.unsigned(1) != 0:
+        raise ValueError("DWARF line tables require 32-bit addresses without segment selectors")
+    header_size = reader.unsigned(4)
+    header = _read_header(ByteReader(reader.take(header_size)), line_str, debug_str)
+    return _run_program(reader, header)
+
+
+def _run_program(reader: ByteReader, header: _Header) -> list:
+    """Run the instructions within one line program."""
     rows = []
     address, file, line = 0, 1, 1  # the state machine's registers
-    while reader.offset < header.end:
+    while reader.offset < len(reader.data):
         opcode = reader.unsigned(1)
         if opcode >= header.opcode_base:  # special opcode: advance both, then emit a row
             step = opcode - header.opcode_base
             address += (step // header.line_range) * header.min_length
             line += header.line_base + step % header.line_range
-            rows.append((address, SourceLine(header.files[file], line)))
+            rows.append((address, header.source_line(file, line)))
         elif opcode == 0:
             length = reader.uleb()
-            sub_end = reader.offset + length
-            sub_opcode = reader.unsigned(1)
+            payload = ByteReader(reader.take(length))
+            sub_opcode = payload.unsigned(1)
             if sub_opcode == DW_LNE_END_SEQUENCE:
                 rows.append((address, None))
                 address, file, line = 0, 1, 1
             elif sub_opcode == DW_LNE_SET_ADDRESS:
-                address = reader.unsigned(length - 1)
-            reader.offset = sub_end  # skip any other extended opcode
+                if length != 5:
+                    raise ValueError("DWARF set_address requires a 32-bit address")
+                address = payload.unsigned(4)
         elif opcode == DW_LNS_COPY:
-            rows.append((address, SourceLine(header.files[file], line)))
+            rows.append((address, header.source_line(file, line)))
         elif opcode == DW_LNS_ADVANCE_PC:
             address += reader.uleb() * header.min_length
         elif opcode == DW_LNS_ADVANCE_LINE:
@@ -171,36 +194,42 @@ def _run_unit(reader: ByteReader, line_str: bytes, debug_str: bytes) -> list:
         else:  # opcodes that only change columns or flags: skip their arguments
             for _ in range(header.argument_counts[opcode - 1]):
                 reader.uleb()
+    if rows and rows[-1][1] is not None:
+        raise ValueError("DWARF line sequence is missing end_sequence")
     return rows
 
 
 def _read_header(reader: ByteReader, line_str: bytes, debug_str: bytes) -> _Header:
     """Read a DWARF 5 line-program header (§6.2.4) up to the first opcode."""
-    unit_length = reader.unsigned(4)
-    if unit_length >= 0xFFFFFFF0:
-        raise ValueError("64-bit DWARF is not supported")
-    end = reader.offset + unit_length
-    version = reader.unsigned(2)
-    if version != 5:
-        raise ValueError(f"DWARF {version} line table; only DWARF 5 is supported (GCC >= 11)")
-    reader.unsigned(2)  # address size, segment selector size
-    program_start = reader.unsigned(4) + reader.offset
     min_length = reader.unsigned(1)
-    reader.unsigned(2)  # maximum operations per instruction, default is_stmt
+    if reader.unsigned(1) != 1:
+        raise ValueError("DWARF line tables require one operation per instruction")
+    reader.unsigned(1)  # default is_stmt
     line_base = reader.signed_byte()  # smallest line step of a special opcode
     line_range = reader.unsigned(1)  # how many line steps special opcodes cover
     opcode_base = reader.unsigned(1)  # number of the first special opcode
+    if not min_length or not line_range or not opcode_base:
+        raise ValueError("invalid DWARF line-program header")
     argument_counts = [reader.unsigned(1) for _ in range(opcode_base - 1)]
     strings = (line_str, debug_str)
-    directories = [entry[DW_LNCT_PATH] for entry in _read_entries(reader, strings)]
+    directories = [_entry_path(entry) for entry in _read_entries(reader, strings)]
     files = []
     for entry in _read_entries(reader, strings):
-        directory = directories[entry.get(DW_LNCT_DIRECTORY_INDEX, 0)]
-        if entry.get(DW_LNCT_DIRECTORY_INDEX, 0) != 0:
-            directory = posixpath.join(directories[0], directory)
-        files.append(posixpath.normpath(posixpath.join(directory, entry[DW_LNCT_PATH])))
-    reader.offset = program_start
-    return _Header(end, min_length, line_base, line_range, opcode_base, argument_counts, files)
+        index = entry.get(DW_LNCT_DIRECTORY_INDEX, 0)
+        if not isinstance(index, int) or index >= len(directories):
+            raise ValueError(f"invalid DWARF directory index {index!r}")
+        directory = posixpath.join(directories[0], directories[index]) if index else directories[0]
+        files.append(posixpath.normpath(posixpath.join(directory, _entry_path(entry))))
+    if reader.offset != len(reader.data):
+        raise ValueError("unexpected data in DWARF line-program header")
+    return _Header(min_length, line_base, line_range, opcode_base, argument_counts, files)
+
+
+def _entry_path(entry: dict[int, object]) -> str:
+    path = entry.get(DW_LNCT_PATH)
+    if not isinstance(path, str):
+        raise ValueError("DWARF directory or file entry is missing a path string")
+    return path
 
 
 def _read_entries(reader: ByteReader, strings: tuple[bytes, bytes]) -> list[dict[int, object]]:

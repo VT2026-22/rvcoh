@@ -162,3 +162,31 @@ def test_truncated_table_is_refused():
     data = unit(PROGRAM)
     with pytest.raises(ValueError, match="truncated"):
         LineTable.from_sections(data[: len(data) // 2])
+
+
+def test_line_header_cannot_extend_into_the_program():
+    data = bytearray(unit(PROGRAM))
+    header_length = int.from_bytes(data[8:12], "little")
+    data[8:12] = (header_length - 1).to_bytes(4, "little")
+    with pytest.raises(ValueError, match="truncated"):
+        LineTable.from_sections(data)
+
+
+@pytest.mark.parametrize(
+    ("program", "message"),
+    [
+        (b"\0\x02\x04", "truncated"),
+        (b"\x04\x02\x01" + END_SEQUENCE, "invalid DWARF file index"),
+        (b"\x01", "missing end_sequence"),
+    ],
+)
+def test_invalid_line_program_is_refused(program, message):
+    with pytest.raises(ValueError, match=message):
+        LineTable.from_sections(unit(program))
+
+
+def test_zero_line_range_is_refused():
+    data = bytearray(unit(PROGRAM))
+    data[16] = 0
+    with pytest.raises(ValueError, match="invalid DWARF line-program header"):
+        LineTable.from_sections(data)

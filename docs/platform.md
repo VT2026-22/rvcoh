@@ -82,7 +82,7 @@ volatile int y RVCOH_ALIGNED;
 格式依據：[ELF header](https://gabi.xinuos.com/elf/02-eheader.html)、[program header / PT_LOAD](https://gabi.xinuos.com/elf/07-pheader.html)、[symbol table](https://gabi.xinuos.com/elf/05-symtab.html) 與 [RISC-V psABI](https://riscv-non-isa.github.io/riscv-elf-psabi-doc/)。
 
 - `ELFLoader.from_file(path).parse()` 回傳 `ELFImage`：`entry_point`、`segments`、`symbols`、`line_table`。也可用 `ELFLoader(data)` 直接解析 bytes。
-- `line_table`：ELF 有 `.debug_line` 時由 `rvcoh/debug_line.py` 建立（D065），`line_table.lookup(pc)` 回傳 `SourceLine(path, line)` 或 `None`；同一位址有多列時取最後一列，與 `addr2line` 相同。沒有 `-g` 時為 `None`。只支援 DWARF 5、32-bit DWARF；格式錯誤以 `ValueError` 報錯。路徑相對於編譯時的專案根目錄（`-fdebug-prefix-map`）。
+- `line_table`：ELF 有 `.debug_line` 時由 `rvcoh/debug_line.py` 建立（D065），`line_table.lookup(pc)` 回傳 `SourceLine(path, line)` 或 `None`；同一位址有多列時取最後一列，與 `addr2line` 相同。沒有 `.debug_line` 時為 `None`。支援 RV32 的 32-bit DWARF 5 行號表（32 位元位址、無 segment selector、每指令一個 operation）。截斷或格式錯誤以 `ValueError` 報錯。路徑相對於編譯時的專案根目錄（`-fdebug-prefix-map`）。
 - `ELFSegment` 保存 `address`（`p_vaddr`）、`memory_size`（`p_memsz`）、`flags`、`data`（`p_filesz` 個原始 binary bytes）。不另外輸出 `.bin`，也不把 ELF header 當成指令載入。
 - `image.load_into(imem, dmem, stack_bytes=...)` 先確認所有 segment 的容量、目的區域與 stack 空間，再寫入。`stack_bytes` 是所有 Hart 預留的總容量，必須明確傳入；無 stack 的純載入測試可傳 0。帶 `PF_X` 的 code 載入 IMEM；其餘資料（含唯讀 `.rodata`）載入 DMEM。使用 ELF 給定的絕對 `p_vaddr`，不加 memory base；`p_paddr` 不參與載入。
 - 每個 segment 尾端 `p_memsz - p_filesz` bytes 清零，包括純 `.bss` segment；不清除 segment 以外的 memory。
