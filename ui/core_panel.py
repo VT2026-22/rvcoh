@@ -39,7 +39,6 @@ from ui.theme import (
 )
 
 REGISTER_ROWS = 8  # 32 registers = 4 columns x 8 rows; x0-x7 in the first column
-SOURCE_CONTEXT = 2  # at least this many C lines above and below the current one
 REGISTER_COLUMN_MAX = 170  # keep the 4 register columns together on a wide panel
 
 
@@ -167,23 +166,24 @@ class CorePanel:
             draw_text(surface, fonts.small, f"{name:>4} {text}", position, color)
         return y + REGISTER_ROWS * SMALL_LINE_HEIGHT
 
-    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> int:
+    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> None:
         """The C line of this pc with a little context; explain when it is unknown."""
         x = rect.left + PADDING
         where = self.source_line(hart)
         lines = None if where is None else self.sources.lines(where.path)
         if where is None or lines is None:
             draw_text(surface, fonts.small, self._no_source_reason(where), (x, y), DIM_TEXT)
-            return y + SMALL_LINE_HEIGHT
+            return
         draw_text(surface, fonts.small, f"{where.path}:{where.line}", (x, y), DIM_TEXT)
         y += SMALL_LINE_HEIGHT
         if not 1 <= where.line <= len(lines):
             draw_text(surface, fonts.small, "C source: line outside file", (x, y), DIM_TEXT)
-            return y + SMALL_LINE_HEIGHT
-        rows = (rect.bottom - PADDING - y) // SMALL_LINE_HEIGHT  # use the whole box height
-        context = max((rows - 1) // 2, SOURCE_CONTEXT)
-        first = max(where.line - context, 1)
-        for number in range(first, min(where.line + context, len(lines)) + 1):
+            return
+        rows = min(len(lines), (rect.bottom - PADDING - y) // SMALL_LINE_HEIGHT)
+        if rows <= 0:
+            return
+        first = max(1, min(where.line - (rows - 1) // 2, len(lines) - rows + 1))
+        for number in range(first, first + rows):
             current = number == where.line
             if current:
                 bar = pygame.Rect(x - 4, y, rect.width - 2 * PADDING + 8, SMALL_LINE_HEIGHT)
@@ -192,7 +192,6 @@ class CorePanel:
             text = f"{marker}{number:4} {lines[number - 1]}"
             draw_text(surface, fonts.small, text, (x, y), TEXT if current else DIM_TEXT)
             y += SMALL_LINE_HEIGHT
-        return y
 
     def _no_source_reason(self, where: SourceLine | None) -> str:
         if self.line_table is None:

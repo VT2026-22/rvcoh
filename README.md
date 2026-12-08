@@ -108,6 +108,8 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 按 `H` 確認暫存器與 L1 資料可切換進位，按 `V` 確認表格可切換列出全部或有效 line。單步遇到 L1 miss 時，Hart 標題會顯示 `MISS` 與等待的位址。
 
+版面驗證：用 `two_harts` 的設定啟動，確認每核的 Hart 格在上方、L1 格在下方。用單核原始碼測資啟動時，兩格應左右排列，單步時目前的原始碼行仍會高亮。
+
 ## 5. 常見問題
 
 | 狀況 | 解法 |
