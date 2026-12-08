@@ -23,7 +23,7 @@ SPIN = 0x0000006F  # jal zero, 0: loop here forever
 EXIT = [0x00000513, 0x05D00893, 0x00000073]  # a0 = 0; a7 = 93; ecall
 
 
-def make_system(words, latency=20, cores=1, use_cache=True):
+def make_system(words, latency=20, cores=1, use_cache=True, data=b""):
     config = Config.from_mapping(
         {
             "system": {"num_cores": cores},
@@ -32,7 +32,8 @@ def make_system(words, latency=20, cores=1, use_cache=True):
         }
     )
     code = b"".join(word.to_bytes(4, "little") for word in words)
-    image = ELFImage(0, (ELFSegment(0, len(code), 5, code),), {})
+    segments = (ELFSegment(0, len(code), 5, code), ELFSegment(DMEM_BASE, len(data), 6, data))
+    image = ELFImage(0, segments, {})
     system = System(config, image, use_cache=use_cache)
     for hart in system.harts:
         hart.write_reg(1, DMEM_BASE)
@@ -94,9 +95,8 @@ def test_functional_step_is_refused_with_an_l1():
 
 @pytest.mark.parametrize("latency", [1, 3, 20])
 def test_miss_takes_base_plus_latency_and_the_next_hit_one_cycle(latency):
-    system = make_system([LW_X5, LW_X6, NOP], latency)
-    system.dmem.write(DMEM_BASE, 0x55, 4)
-    system.dmem.write(DMEM_BASE + 4, 0x66, 4)
+    data = (0x55).to_bytes(4, "little") + (0x66).to_bytes(4, "little")
+    system = make_system([LW_X5, LW_X6, NOP], latency, data=data)
     assert run_until_retired(system, 0, 3) == [1 + latency, 2 + latency, 3 + latency]
     hart = system.harts[0]
     assert (hart.read_reg(5), hart.read_reg(6)) == (0x55, 0x66)

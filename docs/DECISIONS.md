@@ -362,3 +362,23 @@
 - **決定：** (1) config.md 的欄位表、預設值與驗證規則以 `config.py`（M1.1）為準，去掉「暫定」，並補上實作已有的型別規則（整數不接受 bool / 小數 / 字串、`check_invariants` 必須是 bool、根與 section 必須是 mapping）。(2) 不提供 `system.max_cycles`；platform.md PF-2 的 deadlock 判定標為尚未實作，上限放 config 欄位或 `run_headless()` 參數待實作時再定。(3) CFG-4 不做警告（`line_size` > 64、`c2c_latency` > `dmem.latency`），限制改寫在 S2 GUIDE 與 RQ1 README。(4) 指令 cycle 的 YAML 格式（ISA-5）移出 config.md，歸 M0.7。
 - **理由：** M1.1 已實作並 review，文件應描述實際行為；沒有人使用的欄位與警告先不加。`max_cycles` 在 PF-2、CFG-3、PLAN §2.6 三處說法不一，等真正需要 deadlock 判定（headless / 實驗）時再一次定清楚，避免先加一個沒人讀的欄位。實驗掃參數時警告只會造成雜訊；padding 失效是 S2 / RQ1 的實驗設計問題，寫在那裡比較會被看到。
 - **替代方案：** 現在新增 `system.max_cycles`（預設 1,000,000，符合 PF-2 原文，但目前沒有程式會用）；用 Python `warnings` 實作兩個警告；指令 cycle 格式留在 M0.8（M0.8 要等 ISA-5 才能完成）。
+
+## D060 — 2026-12-07 — EBREAK 一律停止並拋錯（ISA-6）
+- **提出者：** 吳宗喬
+- **決定：** 不分 UI / headless，Hart 執行 EBREAK 時立即拋出既有 `RuntimeError`，包含 Hart ID / PC。PC 保留在該指令、不修改 registers / memory、不設定正常 exit、不計 retire；System 讓例外向呼叫端傳遞，不回滾已發生的 cycle 與操作。
+- **理由：** 本專案的一般測資不以 breakpoint 作為正常控制流程，遇到時直接指出位置並中止，保持 emulator 簡單。不宣稱所有 EBREAK 都是 C 程式錯誤；這是本執行環境的政策。
+- **替代方案：** ISA-6 原建議「UI 暫停可續跑、headless 報錯」已否決，原文以刪除線保留；本次不加入 debugger 或 semihosting。
+
+## D061 — 2026-12-07 — 執行上限放 config，達上限未完成就報 timeout
+- **提出者：** 吳宗喬
+- **決定：** 新增 `system.max_cycles`（預設 `null` / Python `None` 不設上限，指定正整數才啟用），取代 D059 不提供此欄位及 PF-2 將超限視為 deadlock 的部分。`System.step()` 統一檢查：最後允許的 cycle 全部 Hart exit 就正常結束，否則拋既有 `TimeoutError`，包含全域 cycle、上限與未結束的 Hart ID / PC；不執行下一 cycle、不回滾狀態或統計。`run(steps)` 只管本次步進預算，分段執行不重置全域上限。
+- **理由：** 上限跟情境 config 一起保存、方便重現；timeout 不代表已證明 deadlock。保留既有分段步進供 UI / CLI 使用，也不新增自訂例外或額外控制狀態。
+- **替代方案：** 僅放執行函式參數（依使用者後續指示改為 config）；把每次 steps 用完都視為失敗（會破壞分段步進）。
+- **否決的預設提案：** ~~預設 1000000 cycles。~~ 使用者指定預設不設上限，採 `None`，不以浮點 `inf` 儲存。
+
+## D062 — 2026-12-08 — Hart 時序改為顯式狀態機；golden model 改為功能式（取代 D030、D031，修改 D058）
+- **提出者：** 楊凱鈞（issue #24 選項 C）；D030 / D031 的提出者 wdfw 在 issue 中表示 generator 只是為了方便記錄執行狀態，同意 C。
+- **決定：** (1) `Hart` 新增 `state`，值為 `IDLE`、`EXECUTE`、`WAIT_BUS`、`EXITED`；`tick()` 依 architecture.md §3.1 的狀態轉換表以 `if` 分支前進，不再使用 generator（取代 D030）。`exited`、`stalled` 改為由 `state` 推得的唯讀 property；`pending_result`、`remaining_cycles`、`pending_request` 保留，與 `state` 一起構成外部可直接讀取的完整執行狀態。(2) 無 cache 的 golden model 改為功能式：`System(use_cache=False)` 每個 cycle 依 Hart ID 呼叫 `step()`，每核跑完一整條指令；`Bus` 只剩立即讀寫 DMEM 的 `read` / `write` / `debug_read_bytes`，刪除 `MemoryRequest`、`DataMemory.request()` / `tick()`、Bus 的佇列與抖動（取代 D031；D029、D032 的直接 DMEM 時序不再存在）。(3) 沒有 L1 時 `tick()` 遇到 load / store 報錯，與有 L1 時 `step()` 報錯對稱。D058 其餘各點（SnoopBus、`use_cache` 參數、`step()` 有 L1 時報錯）不變，只是保留 `Bus` 的理由改為「golden model 的直接存取」，不再是「既有直接 DMEM 時序測試」。
+- **理由：** 「指令在哪個階段」原本藏在 generator 停在哪個 `yield`，讀者要從四個欄位反推；`next()` / `send()` / `yield from` / `StopIteration` 對大二學生比 decorator 還陌生；`hart.py` 已達 400 行，M5 的 AMO / LR/SC 要加在同一段。狀態機可以直接顯示在 UI（「Hart 1：WAIT_BUS」），對應數位邏輯課的 FSM，表格一列對應程式一個分支。golden model 只比對最終記憶體（PLAN §7），本來就不需要時序；去掉後 Hart 只剩一條 L1 時序路徑，整個 `rvcoh/` 不再有 generator。
+- **影響：** cache 模式的所有 cycle 數不變（two_harts 293、hello_harts 313）。golden model 的 cycle 只代表輪數（two_harts 122、hello_harts 160），`bus.latency_jitter` 與 `dmem.latency` 對它沒有作用；無 cache 時 seed 不再改變 race 結果，seed 影響 race 的測試只在 cache 模式（`test_race_jitter.py`）。原 D029～D032 的直接 DMEM 時序測試刪除，`test_timing.py` 改用 cache 模式驗證同樣的時間邊界。
+- **替代方案：** A. 維持 generator、只補註解（不用改，但上述問題都在）；B. 只把 Hart 改成狀態機、保留直接 DMEM 時序（Hart 要多一個 `WAIT_MEM` 狀態和第二條記憶體路徑）。

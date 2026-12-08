@@ -220,18 +220,19 @@ class Stats:
             raise ValueError(f"hart {hart} has no transaction on the bus")
         busy = cycle - self.selected_at[hart]
         self.harts[hart].stall_bus_cycles += busy
-        self.bus.busy_cycles += busy
+        self.bus.busy_cycles = sum(h.stall_bus_cycles for h in self.harts)
         self.queued_at[hart] = None
         self.selected_at[hart] = None
 
     def record_stop(self, cycle: int) -> None:
-        """The simulation stopped at `cycle` (all exited, or the cycle limit).
+        """Snapshot the run at `cycle`; repeated calls and later resumption are safe.
 
         A transaction still on the bus counts only the cycles that have
         passed, so busy_cycles <= cycles (MET-9). It is not added to the
         Hart's stall_bus_cycles, which counts completed transactions only.
         """
         self.cycles = cycle
+        self.bus.busy_cycles = sum(h.stall_bus_cycles for h in self.harts)
         for selected in self.selected_at:
             if selected is not None:
                 self.bus.busy_cycles += cycle - selected

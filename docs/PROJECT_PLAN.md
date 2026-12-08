@@ -216,7 +216,7 @@ bus:
 每個計數器的精確定義、CSV 欄位格式見 [metrics.md](metrics.md)；miss 分類的判斷順序與邊界情況（寫到 S 算不算 miss 等）見 [cache_and_bus.md](cache_and_bus.md) §3.9。
 
 ### 2.7 無畫面執行與實驗
-- `rvcoh.system.run_headless(config, elf_path, max_cycles) -> Stats`：不碰 pygame，給 pytest 與實驗共用。
+- `rvcoh.system.run_headless(config, elf_path) -> Stats`（待實作）：不碰 pygame，給 pytest 與實驗共用；上限統一讀 `config.system.max_cycles`（D061），不另設參數。
 - CLI：`python -m rvcoh run <scenario 或 elf> --config ... --headless` 印出統計。
 - 參數掃描在 `experiments/rqN_*/run.py` 用普通的 `for` 迴圈組合參數（不引入掃描框架），結果寫到 `results/rqN/*.csv`；`plot.py` 用 matplotlib 讀 CSV 畫圖到 `results/rqN/*.png`。
 - 報告要用的最終圖，從 `results/` 複製到 `docs/report/figures/` 並 commit（`results/` 本身 gitignore）。
@@ -262,7 +262,7 @@ FP/
 │   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
 │   ├── snoop_bus.py             # SnoopBus：請求佇列、round-robin、廣播 snoop（D058）
-│   ├── bus.py                   # 無 cache 模式（golden model）：直接轉送 DMEM
+│   ├── bus.py                   # 無 cache 模式（golden model）：立即轉送 DMEM、不計時間
 │   ├── console.py               # ECALL write 的逐 Hart 緩衝與完成行
 │   ├── alu.py                   # RV32 整數與 M 乘除法純運算
 │   ├── protocols/
@@ -387,8 +387,8 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。待補：EBREAK 執行（等 ISA-6 定案）；A 擴充屬 M5.1 |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System cycle、CLI `run --steps` / `disasm`、isa_tests/rv32im。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 CLAUDE.md 的 `--disasm` 寫法需統一 |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 CLAUDE.md 的 --disasm 寫法需統一 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
@@ -398,12 +398,13 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.3 | `miss_classifier.py`（影子 cache） | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #13 | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
 | M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-10） | 完成 | 楊凱鈞 | 謝旻晏（review、合併） | 2026-12-04 | 2026-12-03 | #14 | MET-2～MET-10 照提案建議定案（D045～D053，含新增 MET-8 量測範圍、MET-9 結束時間、MET-10 抖動重複執行），CFG-5 一併定案（D049）；MET-8 的 ROI 於 M7.0 前再議；M7 前定稿 |
-| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5） | 2026-12-10 | | #5、#20 | #5（吳宗喬，2026-11-30 合併）：暫時性 Bus 與多核 System。第二部分（楊凱鈞，分支 `feat/m4.1-snooping-bus`）：`SnoopBus`（一次一筆、round-robin、snoop / allocate / fill、§3.4 延遲與抖動）、Hart 走 L1、`System.step()` 依 §3.1、PF-8 debug read；`use_cache=False` 保留暫時性 Bus 給 golden model（D056～D058）。第三部分：接上 stats、miss classifier、checker（等 M3.2 / M4.3） |
+| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5） | 2026-12-10 | | #5、#20、#19、#23（第三部分，待 review） | #5（吳宗喬，2026-11-30 合併）：暫時性 Bus 與多核 System。#20（楊凱鈞，隨 #19 進 main）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8 debug read、無 cache golden model（D056～D058）。第三部分（吳宗喬，2026-12-07 提交 #23，`feat/m4.1-system-monitoring`）：接上 Stats / MissClassifier / Checker，修正統計快照續跑重複累加，補整合測試；含 EBREAK / 上限共 1645 tests 與 Ruff 通過，待 review / 合併後填完成日與 reviewer |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #12 | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
-| M4.3 | `checker.py` + golden model 整合測試 | 進行中 | 楊凱鈞 | | 2026-12-08 | | #21 | 先做元件與單元測試（`tests/unit/test_checker.py`，以 MOESI 形狀的假 protocol 驗證不寫死狀態名稱）；接入 System、開關 `check_invariants` 結果相同的測試、golden model 整合測試需等 M4.1 |
+| M4.3 | `checker.py` + golden model 整合測試 | 進行中 | 楊凱鈞 | 吳宗喬（System 整合、整合測試） | 2026-12-08 | | #21、#23（整合部分，待 review） | #21 元件與單元測試已進 main。2026-12-07 完成 System 接入並提交 #23：load / store 檢查與每 cycle coherence 檢查，`check_invariants` 真正控制建立／呼叫；逐 cycle 驗證開關不改狀態、時序、統計，two_harts / rv32im 有／無 cache 最終記憶體與 registers 相同（不比較 race 最終值）。待與 M4.1 第三部分 review / 合併後填完成日與 reviewer |
 | M4.4 | `events.py` + `ui/bus_panel.py` | 未開始 | | | | | | |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（review、合併） | 2026-12-03 | 2026-12-01 | #10 | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
 | M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
+| M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 進行中 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C） | 2026-12-10 | | #25（draft，疊在 #23 上） | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 進行中 | 楊凱鈞 | | 2026-12-10 | | #26（draft） | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改回 MESI 等 #23 合併後另做 |

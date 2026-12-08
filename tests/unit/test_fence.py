@@ -3,9 +3,12 @@
 import pytest
 
 from rvcoh.bus import Bus
+from rvcoh.config import Config
 from rvcoh.decoder import decode, disassemble
+from rvcoh.elf_loader import ELFImage, ELFSegment
 from rvcoh.hart import Hart
-from rvcoh.memory import DataMemory, InstructionMemory
+from rvcoh.memory import DMEM_BASE, DataMemory, InstructionMemory
+from rvcoh.system import System
 
 
 @pytest.mark.parametrize("pred", range(16))
@@ -24,7 +27,7 @@ def test_fence_ignores_reserved_registers_and_mode_for_execution(fm):
     hart.imem.write(0, word, 4)
     before = hart.regs.copy()
     assert hart.step().op == "FENCE"
-    assert hart.regs == before and hart.pc == 4 and not hart.bus.pending
+    assert hart.regs == before and hart.pc == 4
     assert decode(word).fm == fm
 
 
@@ -41,24 +44,26 @@ def test_fence_disassembly(word, expected):
     assert disassemble(decode(word)) == expected
 
 
+@pytest.mark.parametrize("latency", [3, 20])
 @pytest.mark.parametrize("duration", [1, 4])
-def test_fence_waits_for_prior_store_then_obeys_base_cycles(duration):
-    memory = DataMemory(16, latency=3)
-    bus = Bus(memory)
-    hart = Hart(0, InstructionMemory(16), bus)
-    for index, word in enumerate([0x0020A023, 0x0FF0000F, 0x0000A183]):
-        hart.imem.write(index * 4, word, 4)  # sw x2,0(x1); fence; lw x3,0(x1)
-    hart.write_reg(1, memory.base_address)
+def test_fence_waits_for_prior_store_then_obeys_base_cycles(latency, duration):
+    config = Config.from_mapping(
+        {"imem": {"size": "2^6"}, "dmem": {"size": "2^8", "stack_size": "2^4", "latency": latency}}
+    )
+    words = [0x0020A023, 0x0FF0000F, 0x0000A183]  # sw x2,0(x1); fence; lw x3,0(x1)
+    code = b"".join(word.to_bytes(4, "little") for word in words)
+    system = System(config, ELFImage(0, (ELFSegment(0, len(code), 5, code),), {}))
+    hart = system.harts[0]
+    hart.write_reg(1, DMEM_BASE)
     hart.write_reg(2, 42)
     hart.instruction_cycles["FENCE"] = duration
-    for cycle in range(1, 5):
-        memory.tick(cycle)
-        bus.tick(cycle)
-        hart.tick(cycle)
-    assert memory.read(memory.base_address, 4) == 42 and hart.pc == 4
-    for cycle in range(5, 4 + duration):
-        assert hart.tick(cycle) is None and hart.pc == 4
-    assert hart.tick(4 + duration).op == "FENCE" and hart.pc == 8
-    assert not bus.pending
-    hart.tick(5 + duration)
-    assert hart.pending_request.address == memory.base_address
+    system.run(latency)  # the store misses in cycle 1 and waits for the bus
+    assert hart.state == "WAIT_BUS" and hart.pc == 0
+    system.step()  # cycle 1 + latency: the line is filled, the store hits and retires
+    assert hart.pc == 4 and system.debug_read(DMEM_BASE, 4) == 42
+    system.run(duration - 1)
+    assert hart.pc == 4
+    system.step()  # FENCE retires after its own base cycles
+    assert hart.pc == 8 and system.cycle == 1 + latency + duration
+    system.step()  # the load hits the line the store brought in
+    assert hart.pc == 12 and hart.read_reg(3) == 42

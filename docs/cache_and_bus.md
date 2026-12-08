@@ -16,8 +16,9 @@
 
 ### 1.1 目前實作（M4.1，D058）
 - **有 cache（預設）：** `Hart → L1（cache.py）→ SnoopBus（snoop_bus.py）→ DMEM`，依本文件 §3 實作：每 cycle 順序 §3.1、選中時一次生效 §3.2、重新存取 §3.3、延遲與抖動 §3.4、每核一格佇列與 round-robin §3.5、§3.6 的 snoop 回應檢查、§3.7 的 miss 流程。IMEM fetch 不經 cache。
-- **無 cache（`System(..., use_cache=False)`，golden model）：** 保留 D032 的暫時性 Bus：`Hart → Bus → DMEM`，可同時等待多筆、不仲裁。
-- `stats.py`、`miss_classifier.py`、`checker.py` 已完成但尚未接上，屬 M4.1 第二個 PR。
+- **無 cache（`System(..., use_cache=False)`，golden model）：** `Hart.step()` → 直接 Bus → DMEM，每核每輪一整條指令、不計時間（D062）。
+- M4.1 第三部分已接上 `Stats`、每核 `MissClassifier` 與可關閉的 `Checker`：第一次 L1 access 計數及分類，fill / snoop invalidation 更新分類；真正讀寫資料時檢查 load / 記錄 store，每 cycle 第 4 步檢查 coherence。miss 重試不重複計數。
+- `system.check_invariants=false` 不建立 Checker、不複製影子記憶體，但照常統計與分類；無 cache 的 golden model 保持獨立，不建立這三種 cache 觀測元件。
 
 ## 2. 位址切分（規格）
 32-bit 位址直接切成三段，tag 用完整位址的高位（不先減掉 DMEM 起始位址，學生對照反組譯比較直觀）：
@@ -56,8 +57,8 @@ index_bits  = log2(num_sets)
 - 交易被選中的那個 cycle **一次完成**：snoop、其他 cache 的狀態改變與 flush、需要時的 `WriteBack`、請求方 line 的資料與新狀態（`on_fill`）；內部順序見 §3.7。
 - 之後請求方 stall 該交易的延遲（§3.4）。延遲期間匯流排**保持忙碌**，不選中新交易（atomic bus，D002）；延遲不再改變任何 cache 狀態，只代表「請求方在等、匯流排被佔用」。
 - 第 t cycle 被選中、延遲 L 的交易，在第 t + L cycle 的第 1 步完成。
-- DMEM 的延遲怎麼計時（例如沿用 D031 的 request generator）由實作決定：atomic bus 下只有匯流排會寫 DMEM，延遲期間 DMEM 不會改變，讀取時點不影響任何結果。
-- 關閉 cache 的路徑（golden model，PLAN §7）維持 [architecture.md](architecture.md) 的直接 DMEM 時序（D029～D032）。
+- DMEM 延遲只由匯流排算進忙碌 cycles（§3.4），SnoopBus 在選中時直接讀寫 DMEM：atomic bus 下只有匯流排會寫 DMEM，延遲期間 DMEM 不會改變，讀取時點不影響任何結果。
+- 關閉 cache 的路徑（golden model，PLAN §7）不計時間，見 [architecture.md](architecture.md) §3（D062）。
 - **UI：** 請求方的 line 在 stall 期間已經是新狀態，畫面標示「fill 中」。真實硬體這段期間有 transient state（例如 IS_D），本專案依 D002 省略。
 - **為什麼不是延遲結束才生效：** 真實 snooping bus 在請求廣播時就 snoop / invalidate，資料才晚到。延到結束才生效，會讓其他核多 hit L 個 cycle，coherence miss 與 cycle 數偏離真實行為，畫面上的因果也延後出現。
 
@@ -70,7 +71,7 @@ c30 ① 交易完成，hart 0 解除 stall
     ③ 匯流排已空閒，可在同一個 cycle 選中下一筆
 c31 hart 0 開始下一條指令
 ```
-一次 miss 共 C + L = 21 cycles，與 D029 的直接 DMEM 時序一致。
+一次 miss 共 C + L = 21 cycles。
 
 ### 3.3 Stall 結束後完成那條指令（CB-3，D035）
 - 指令開始時 fetch / decode / execute 只做一次，位址與 store 的值存在 `pending_result`；基本執行 cycles 結束的那個 cycle 才存取 L1。

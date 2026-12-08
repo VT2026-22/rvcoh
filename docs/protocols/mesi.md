@@ -84,7 +84,7 @@ hit 時回傳 `(新狀態, None)`；需要匯流排時回傳 `(None, 交易)`。
 | `I` | 否 |
 
 - `E` 與 DMEM 相同，直接丟掉。
-- `I` 這一列是給 checker 用的：checker 每 cycle 對所有 line（含 `I`）呼叫 `on_evict` 判斷誰是 dirty（§3.10），所以不能報錯。
+- `I` 回傳否，讓匯流排的 debug read 可用同一個介面判斷該 cache 是否有 dirty 副本。
 
 ## 6. 範例：S4（私有資料先讀後寫，之後另一核來讀寫）
 

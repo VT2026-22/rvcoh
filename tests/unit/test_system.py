@@ -81,12 +81,11 @@ def test_run_zero_and_resume_without_resetting(system, capsys):
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("state", ["exited", "stalled"])
-def test_step_skips_inactive_hart(system, monkeypatch, state):
+def test_step_skips_exited_hart(system, monkeypatch):
     def unexpected_step(cycle):
-        pytest.fail("inactive Hart must not be stepped")
+        pytest.fail("an exited Hart must not be stepped")
 
-    setattr(system.harts[0], state, True)
+    system.harts[0].state = "EXITED"
     monkeypatch.setattr(system.harts[0], "tick", unexpected_step)
     system.step()
     assert system.harts[0].pc == 16
@@ -94,7 +93,7 @@ def test_step_skips_inactive_hart(system, monkeypatch, state):
 
 
 def test_failed_does_not_stop_other_harts(system):
-    system.harts[0].exited = True
+    system.harts[0].state = "EXITED"
     system.harts[0].exit_code = 7
     assert system.failed and not system.finished
     assert system.run(64) == 4

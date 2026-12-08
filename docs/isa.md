@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：部分實作**——48 條非 atomic 指令已完成 Decode / 反組譯；Hart 完成 47 條（含 M、FENCE、ECALL exit / write）。EBREAK 執行行為依 ISA-6 待確認；A extension 本次不實作。
+> **狀態：部分實作**——48 條非 atomic 指令已完成 Decode / 反組譯與 Hart 處理（含 M、FENCE、ECALL exit / write、EBREAK 拋錯）。EBREAK 依 ISA-6 / D060 處理；A extension 本次不實作。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -23,7 +23,7 @@
 | Store | `SB` `SH` `SW` | 3 | |
 | 立即值運算 | `ADDI` `SLTI` `SLTIU` `XORI` `ORI` `ANDI` `SLLI` `SRLI` `SRAI` | 9 | |
 | 暫存器運算 | `ADD` `SUB` `SLL` `SLT` `SLTU` `XOR` `SRL` `SRA` `OR` `AND` | 10 | |
-| 系統 | `FENCE` `ECALL` `EBREAK` | 3 | `programs/isa_tests/rv32im/`（FENCE / ECALL）；EBREAK 執行待定 |
+| 系統 | `FENCE` `ECALL` `EBREAK` | 3 | `programs/isa_tests/rv32im/`（FENCE / ECALL）；`tests/unit/test_ebreak.py` |
 | M 乘除法 | `MUL` `MULH` `MULHSU` `MULHU` `DIV` `DIVU` `REM` `REMU` | 8 | `programs/isa_tests/rv32im/` |
 | A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | |
 
@@ -50,30 +50,31 @@
 ### 1.2 Hart 目前實作範圍
 
 `rvcoh/hart.py` 的 `Hart(hart_id, imem, bus, console=None)` 接收 IMEM、共享 Bus 與可選的 Console（未指定時建立獨立 Console），
-每個 Hart 各自保存 `regs[32]`、`pc`、`exited`、`exit_code`、`stalled`。
+每個 Hart 各自保存 `regs[32]`、`pc`、`state`、`exit_code`；`exited`、`stalled` 由 `state` 推得（`EXITED`、`WAIT_BUS`，architecture.md §3.1）。
 建構時 registers 為 0、PC 為 IMEM base；程式啟動時再呼叫 `reset()` 設定平台初值。
 
 | Method | 責任 |
 |---|---|
-| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，清除 exit / stall / pending 狀態並取消本核未完成的 DMEM request；不清 memory，不改 cycle 設定。 |
+| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，`state` 回到 `IDLE`、清除 pending 狀態並取消本核未完成的匯流排 request；不清 memory，不改 cycle 設定。 |
 | `read_reg(index)` / `write_reg(index, value)` | 集中 register 存取；x0 讀取為 0、寫入忽略，寫回截斷為 32 bits。外部要修改 registers 時也使用 `write_reg()`。 |
 | `fetch()` | 只從 IMEM 的 PC 位址讀取 4 bytes，不推進 PC。 |
 | `decode(word)` | 呼叫純 Decoder；解碼錯誤補上 Hart / PC。 |
 | `execute(instruction)` | 計算 ALU 結果、有效位址、store 資料與 next PC，回傳 `ExecutionResult`；不修改 registers、PC 或 memory。 |
 | `memory_access(result)` | load 從 DMEM 讀取並處理符號延伸，更新 `result.value`；store 將 execute 階段取得的資料寫入 DMEM。其他指令直接通過，回傳同一份 result。 |
 | `write_back(result)` | 有 rd 時經 `write_reg()` 寫回結果，之後更新 PC；store / branch 沒有 rd，只更新 PC。 |
-| `step()` | 保留無時序功能路徑，串起五階段並回傳本次 `Instruction`；已 exit 或 stalled 時回傳 `None`。有 timed instruction 未完成時報錯，避免混用。 |
-| `tick(cycle)` | System 的時序入口；恢復單條指令 generator 一次，`while ...: yield` 等待基本 cycles 或 DMEM。完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D030）。 |
+| `step()` | 無時序功能路徑（golden model），串起五階段並回傳本次 `Instruction`；已 exit 時回傳 `None`。`state` 不是 `IDLE`（有 timed instruction 未完成）或有 L1 時報錯。 |
+| `tick(cycle)` | cache 模式的時序入口；依 `state` 前進一個 cycle（architecture.md §3.1 狀態轉換表）。指令完成才寫回並回傳 `Instruction`，否則回傳 `None`；不在同 cycle 執行下一條指令（D062）。 |
 
-- 執行範圍為 47 條非 atomic 指令（EBREAK 行為待 ISA-6）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；無 cache 模式經 Bus 存取 DMEM，timed 路徑等待 `dmem.latency`，功能路徑同步轉送（D032）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
+- 執行範圍為 48 條非 atomic 指令（含 ISA-6 的 EBREAK 拋錯處理）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；沒有 L1 時只能用 `step()`，經直接 Bus 立即讀寫 DMEM，`tick()` 遇到 load / store 報錯（D062）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
 - `alu.py` 集中整數與 M 運算，Hart 保留取 operand 與 write-back。乘法使用完整精度後取高／低位；signed 除法只用整數、向零截斷，餘數符號跟隨被除數，最後寫回截斷 32 bits。M 與 FENCE 各有獨立 cycle 設定，stub 皆為 1；M 不額外送 memory request。
-- 時序控制改用 generator 後，仍保留 `pending_result`、`pending_request`、`remaining_cycles`、`stalled` 供外部觀察；reset 關閉 generator 並取消本核未完成交易，指令完成／錯誤後不重用已結束的 generator。
+- 時序控制是顯式狀態機（D062，取代 D030）：`state` 加上 `pending_result`、`pending_request`、`remaining_cycles` 就是完整的執行狀態，外部直接讀取；reset 取消本核未完成交易並回到 `IDLE`。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
-- 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 DMEM request 到期時更新。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
+- 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 L1 hit（或 miss 後的重新存取）時更新 L1。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。
 - JALR 先用原 rs1 計算目標並清除最低 bit，再寫入返回位址，支援 rd 與 rs1 相同。
 - 未對齊處理見 ISA-1；越界或錯誤區域存取拋出 `IndexError`，包含 Hart、PC、address。這些錯誤不更新 PC、目的 register 或 memory。
-- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`，PC 保留在 ECALL；64 驗證 fd 1 並讀取 a1 / a2 指定的 DMEM bytes，存到 `ExecutionResult.output`，write-back 發布到 Console、a0 回傳 byte 數、PC 前進 4。其他 a7 報含 Hart / PC / a7 的 `ValueError`。Write 僅計 ECALL 基本 cycles，不加 DMEM stall，完整規則見 platform.md PF-6（D033）。測試見 `test_ecall.py`、`test_ecall_write.py`；A 本次不實作，EBREAK 執行行為仍待確認。
+- ECALL 在 execute 檢查 a7：93 擷取 a0 的完整 32-bit 結束碼，write-back 才設定 `exited` / `exit_code`，PC 保留在 ECALL；64 驗證 fd 1 並讀取 a1 / a2 指定的 DMEM bytes，存到 `ExecutionResult.output`，write-back 發布到 Console、a0 回傳 byte 數、PC 前進 4。其他 a7 報含 Hart / PC / a7 的 `ValueError`。Write 僅計 ECALL 基本 cycles，不加 DMEM stall，完整規則見 platform.md PF-6（D033）。測試見 `test_ecall.py`、`test_ecall_write.py`；A 本次不實作。
+- EBREAK 在 execute 立即拋出含 Hart ID / PC 的 `RuntimeError`，不寫回、不 retire、不當成正常 exit；功能與 timed 路徑一致，詳見 ISA-6。測試見 `tests/unit/test_ebreak.py`。
 - 測試見 `tests/unit/test_hart.py`、`tests/unit/test_hart_memory.py`、`tests/unit/test_hart_stages.py`、`tests/integration/test_hart_program.py`。階段測試驗證各階段修改狀態的時機。
 - 整合測試直接將 little-endian 指令寫入 IMEM，再用 `Hart.step()` 執行；涵蓋逐步 PC / register / DMEM、不同寬度 load/store、branch loop、call/return 與 stack、錯誤前已完成的指令及錯誤後不再執行。新增案例使用兩組 memory 容量與非零 entry PC。
 - 手動指令測試以指定結束 PC 與步數上限控制執行，無限迴圈會讓測試失敗；保留獨立的 memory 指令序列與 ECALL exit 測試，不依賴情境 ELF。測試不含 cycle 模擬。執行指令：`python -m pytest tests/integration/test_hart_program.py -v`。
@@ -124,8 +125,11 @@
 - **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
 
 ### ISA-6 EBREAK 的行為
-- **建議：** UI 模式：暫停在該指令（當作斷點，學生可在 C 裡用 `__builtin_trap()` 或 inline asm 設斷點）；headless 模式：停止並報錯。
-- **狀態：** 待決定
+- **否決的原提案：** ~~UI 模式：暫停在該指令（當作斷點，學生可在 C 裡用 `__builtin_trap()` 或 inline asm 設斷點）；headless 模式：停止並報錯。~~
+- **決定：** 不分 UI / headless，執行 EBREAK 一律立即拋出既有的 `RuntimeError`，訊息為 `Hart N, PC=0x........: EBREAK: breakpoint encountered`（D060）。不提供 debugger 暫停／繼續或 semihosting 處理。
+- **狀態與時序：** 在 execute 拋錯，PC 保留在 EBREAK、不改 registers / memory、不設定 `exited` / `exit_code`、不計 retired instructions。Timed 路徑在開始執行該指令的 cycle 報錯，不等待額外基本 cycles；System 已推進的 cycle 與先前完成的操作不回滾，例外向呼叫端傳遞。
+- **語意：** EBREAK 是 breakpoint，不必然表示 C 程式有 bug；本專案將一般測資遇到 breakpoint 視為應中止的執行事件，與 ECALL 正常 exit 分開。
+- **狀態：** 已定案並實作（2026-12-07）；`tests/unit/test_ebreak.py` 覆蓋功能／timed、cache 開關、Checker 開關、統計與 CLI。
 
 ### ISA-7 Golden model 的 LR/SC
 - **問題：** golden model 關掉 cache（PLAN §7 第 5 點），但 LR/SC 仍需要 reservation。
@@ -134,10 +138,10 @@
 
 ## 4. 逐條指令實作狀態
 
-> 最後更新：2026-11-27。此表記錄實作進度，不代表已完成 review 或合併。
+> 最後更新：2026-12-07。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：48 / 59 條完成**，已含 M、FENCE、EBREAK，atomic 維持拒絕。
-- **Hart 執行：47 條完成**，含 M、FENCE 與 ECALL exit / write；EBREAK 執行待確認。`tests/unit/test_m_extension.py`、`test_fence.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能。
+- **Hart 處理：48 條完成**，含 M、FENCE、ECALL exit / write 與 EBREAK 拋錯（不 retire）。`tests/unit/test_m_extension.py`、`test_fence.py`、`test_ebreak.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能。
 - **反組譯：48 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 
@@ -182,7 +186,7 @@
 | 暫存器運算 | `AND` | 完成 | 完成 | 完成 |
 | 系統 | `FENCE` | 完成 | 完成：no-op | 完成 |
 | 系統 | `ECALL` | 完成 | 完成：exit / write | 完成 |
-| 系統 | `EBREAK` | 完成 | 待 ISA-6 確認 | 完成 |
+| 系統 | `EBREAK` | 完成 | 完成：拋 RuntimeError，不 retire | 完成 |
 | M 乘除法 | `MUL` | 完成 | 完成 | 完成 |
 | M 乘除法 | `MULH` | 完成 | 完成 | 完成 |
 | M 乘除法 | `MULHSU` | 完成 | 完成 | 完成 |

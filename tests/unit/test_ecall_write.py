@@ -33,7 +33,6 @@ def test_write_captures_bytes_and_commits_only_in_write_back(hart):
     assert hart.console.drain_lines() == [(2, b"hello")]
     assert hart.read_reg(10) == 6 and hart.pc == 4 and not hart.exited
     assert hart.regs[:10] + hart.regs[11:] == before[:10] + before[11:]
-    assert not hart.bus.pending and not hart.dmem.pending
     assert hart.step().op == "ADDI" and hart.read_reg(5) == 1
 
 
@@ -46,7 +45,6 @@ def test_write_waits_only_for_ecall_base_cycles(hart, duration):
     assert hart.tick(duration).op == "ECALL"
     assert hart.console.drain_lines() == [(2, b"hello")]
     assert hart.read_reg(10) == 6 and hart.pc == 4
-    assert not hart.bus.pending and not hart.dmem.pending
 
 
 @pytest.mark.parametrize("fd", [0, 2, 0xFFFFFFFF])

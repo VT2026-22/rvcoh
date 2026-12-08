@@ -48,7 +48,6 @@ def test_m_arithmetic_vectors(funct3, op, left, right, expected):
     hart.write_back(result)
     assert hart.read_reg(3) == expected[funct3] and hart.pc == 4
     assert hart.regs[:3] + hart.regs[4:] == before[:3] + before[4:]
-    assert not hart.bus.pending and not hart.dmem.pending
 
 
 @pytest.mark.parametrize("funct3,op", list(enumerate(OPS)))
@@ -69,7 +68,7 @@ def test_m_uses_its_own_cycles_and_commits_once(funct3, op, duration):
         assert hart.read_reg(3) == 0 and hart.pc == 0
     assert hart.tick(duration).op == op
     assert hart.read_reg(3) == VECTORS[0][2][funct3] and hart.pc == 4
-    assert hart.pending_result is None and not hart.bus.pending
+    assert hart.pending_result is None and hart.state == "IDLE"
     assert STUB_INSTRUCTION_CYCLES[op] == 1
 
 

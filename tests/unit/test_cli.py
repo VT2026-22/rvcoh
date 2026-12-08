@@ -134,11 +134,10 @@ def test_ecall_exits_successfully(monkeypatch, capsys):
     assert "Paused after" not in output.out
 
 
-def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys):
+def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys, image_with_word):
     def load_failed_case(config, image):
-        system = System(config, image)
-        system.dmem.write(image.symbols["results"], 9, 4)
-        return system
+        image = image_with_word(image, image.symbols["results"], 9)
+        return System(config, image)
 
     monkeypatch.setattr("rvcoh.__main__.System", load_failed_case)
     monkeypatch.setattr(
