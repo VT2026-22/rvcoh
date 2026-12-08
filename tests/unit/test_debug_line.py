@@ -36,6 +36,24 @@ def test_elf_without_debug_info_has_no_line_table():
     assert ELFLoader.from_file(NO_DEBUG_ELF).parse().line_table is None
 
 
+@pytest.mark.parametrize(
+    "directory",
+    ["scenarios/two_harts", "scenarios/hello_harts", "isa_tests/rv32im"],
+)
+def test_rebuilt_example_maps_main_to_repository_source(directory):
+    source_dir = f"programs/{directory}"
+    image = ELFLoader.from_file(ROOT / source_dir / "main.elf").parse()
+    table = image.line_table
+    assert table is not None
+    main_line = table.lookup(image.symbols["main"])
+    assert main_line is not None
+    assert main_line.path == f"{source_dir}/main.c"
+    for line in table.lines:
+        if line is not None:
+            assert line.path.startswith("programs/")
+            assert (ROOT / line.path).is_file()
+
+
 def test_debug_info_does_not_change_what_is_loaded():
     image = ELFLoader.from_file(FIXTURE / "main.elf").parse()
     assert image.symbols["main"] == 0x14 and image.entry_point == 0

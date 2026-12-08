@@ -97,7 +97,7 @@ volatile int y RVCOH_ALIGNED;
 python -m rvcoh run programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml --steps 4096
 ```
 
-目前 two_harts 產物於預設延遲下在 cache 模式 293 cycles、無 cache 模式 742 cycles 正常 exit，兩核 PC = `0x0000000c`、exit_code = 0；分別印出自己的 Hart ID，整合測試確認 `results = [12, 16]`。本次步數不足且未達全域上限時可暫停並續跑。
+目前 two_harts 產物於預設延遲下在 MSI L1 模式 295 cycles、無 cache 的功能式 golden model 124 輪 正常 exit，兩核 PC = `0x0000000c`、exit_code = 0；分別印出自己的 Hart ID，整合測試確認 `results = [12, 16]`。本次步數不足且未達全域上限時可暫停並續跑。
 測試見 `tests/unit/test_elf_loader.py`、`tests/unit/test_cli.py`、`tests/integration/test_elf_program.py`。
 
 僅查看組合語言，不載入 memory 或執行 Hart：
