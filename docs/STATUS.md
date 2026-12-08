@@ -36,6 +36,7 @@
 1. **M2.1 UI（PR #27）**：`python -m ui` 提供單步、連續執行、後退、重設、速度與選核。模擬器報錯後，可後退或重設再繼續。
 2. M2.2 Hart 面板、M2.3 DMEM 面板、M3.4 L1 表格、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
+4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。**請吳宗喬在 M0.3 用 xPack 重編情境 ELF 時加 `-g -fdebug-prefix-map=<專案根目錄>=.`**（參數寫法見 `tests/fixtures/debug_line/README.md`）；UI 的原始碼窗格在 M2.2 做。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。

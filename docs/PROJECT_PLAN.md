@@ -256,6 +256,7 @@ FP/
 ├── rvcoh/                       # 模擬器本體（扁平結構，一個檔案 ≈ 一個硬體元件）
 │   ├── __main__.py              # `python -m rvcoh <scenario>`：啟動 UI；`--headless` 只跑不畫
 │   ├── config.py                # YAML → dataclass + 驗證
+│   ├── debug_line.py            # DWARF 行號表：pc → C 原始碼的檔案與行號（D065）
 │   ├── elf_loader.py            # 精簡 ELF32 loader：載入 PT_LOAD 段、讀符號表
 │   ├── memory.py                # InstructionMemory, DataMemory
 │   ├── decoder.py               # 32-bit word → Instruction；disassemble() 給 UI 用
@@ -398,6 +399,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
+| M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-06 | 2026-12-04 | #17 | 計數元件與單元測試（`tests/unit/test_stats.py`）：`record_*` 依 cache_and_bus.md §3.1 的時點呼叫，`check_consistency()` 實作 metrics.md §3 交叉檢查 1～7、9；`to_dict()` / `hart_rows()` / `mark_rows()` 給 MET-6 的 CSV 用。接入 System 屬 M4.1 |

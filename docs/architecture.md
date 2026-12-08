@@ -24,7 +24,7 @@ main：讀取 config 與 ELF
 ```
 
 - **main：** 解析 CLI、讀取檔案、建立 System 並呼叫 `run()`；只讀取狀態顯示結果與轉換 process exit code，不建立 memory / Hart、不安排指令執行。
-- **ELFLoader / ELFImage：** 解析 entry、segments、binary、symbols；`load_into()` 檢查目的位址、容量與 stack 預留空間，再載入與清零 BSS。詳見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
+- **ELFLoader / ELFImage：** 解析 entry、segments、binary、symbols，以及 `-g` 編譯時的 C 行號表（`debug_line.py`，D065）；`load_into()` 檢查目的位址、容量與 stack 預留空間，再載入與清零 BSS。詳見 [platform.md §6.1](platform.md#61-elf-loader-與目前-cli)。
 - **System：** 持有 `config`、`image`、`imem`、`dmem`、`protocol`、`caches`、`bus`、`harts`、`use_cache` 與全域 `cycle`；不讀檔、不 print、不依賴 CLI / UI。建構時載入 ELF 一次並 reset 各 Hart，這些初始化不耗 cycle。
 - **SnoopBus（M4.1，D058）：** `snoop_bus.py`，有 cache 時全系統一份。`enqueue(hart_id, address, op)` 放進該核的一格佇列（一核最多一筆），回傳 `BusRequest`（`bus_tx`、`supplier`、`write_back`、`selected_cycle`、`ready_cycle`、`done`）。`select(cycle)`（第 3 步）在匯流排空閒時從上次選中的核 + 1 起 round-robin 選一筆，依 [cache_and_bus.md](cache_and_bus.md) §3.7 一次完成：用當下狀態呼叫 `on_cpu` 決定交易（變成 hit 即報錯）、`allocate` 並寫回 dirty victim、算 `shared`、依核編號 `snoop`、檢查 §3.6、填資料、`on_fill`；忙碌 cycles 依 §3.4 加上一次抖動。`complete(cycle)`（第 1 步）到期時標記 `done`。違反 §3.6 或狀態升級報 `RuntimeError`。`debug_read_bytes()` 依 PF-8（D056）。
 - **Bus（無 cache 的 golden model，D062）：** `bus.py`，只有 `read()` / `write()` / `debug_read_bytes()`，每次存取立即讀寫 DMEM：沒有佇列、延遲或抖動。`bus.latency_jitter`、`dmem.latency` 只對 SnoopBus 有效。
