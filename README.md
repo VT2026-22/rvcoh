@@ -98,6 +98,8 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 請在專案根目錄執行：ELF 裡的 C 原始碼路徑是相對於專案根目錄的（ELF 要用 `-g` 編譯才看得到 C 原始碼，見 `docs/platform.md`）。
 
+要檢查原始碼窗格，可執行 `python -m ui tests/fixtures/debug_line/main.elf`，按 `Space` 單步到 PC `0x00000014`，確認窗格高亮 `main.c` 第 15 行。
+
 按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度（0.0001～100 倍，1 倍 = 每秒 30 cycles）、`Tab` / `1`～`4` 選核、`Esc` 離開。
 
 模擬器報錯時會停在出錯的 cycle。按 `B` 回到上一個 cycle，或按 `R` 重設。

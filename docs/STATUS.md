@@ -38,8 +38,7 @@
 2. M2.2 Hart 面板、M2.3 DMEM 面板、M3.4 L1 表格、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。**請吳宗喬在 M0.3 用 xPack 重編情境 ELF 時加 `-g -fdebug-prefix-map=<專案根目錄>=.`**（參數寫法見 `tests/fixtures/debug_line/README.md`）；UI 的原始碼窗格在 M2.2 做。
-5. M0.9 合併後通知協作者，確認各自的工具已載入 `AGENTS.md`。
-
+5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。
 6. **M2.2 Hart 面板（PR #30）**：顯示狀態、PC、反組譯、32 個暫存器與 C 原始碼。
 
 ## 待決定

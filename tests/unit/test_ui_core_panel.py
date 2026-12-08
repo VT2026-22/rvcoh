@@ -69,6 +69,13 @@ def test_invalid_instruction_is_described(pc):
     assert current_instruction(app.system.harts[0]) == "(not a valid instruction)"
 
 
+def test_misaligned_pc_is_invalid_even_if_the_bytes_decode():
+    app = make_app([ADDI_X5_1 << 8, 0])
+    hart = app.system.harts[0]
+    hart.pc = 1
+    assert current_instruction(hart) == "(not a valid instruction)"
+
+
 def test_previous_registers_mark_what_one_cycle_changed():
     app = make_app([ADDI_X5_1, ADDI_X5_1])
     hart = app.system.harts[0]
@@ -144,8 +151,23 @@ def test_no_highlight_without_source(elf, root, fonts):
     assert current_line_pixels(app, fonts, 2) == 0
 
 
-def test_drawing_leaves_no_clip_behind(fonts):
+def test_source_line_outside_the_file_is_explained(tmp_path, fonts, monkeypatch):
+    app = app_for(WITH_DEBUG, root=tmp_path)
+    hart = app.system.harts[0]
+    hart.pc = 0x14
+    source = tmp_path / "tests/fixtures/debug_line/main.c"
+    source.parent.mkdir(parents=True)
+    source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    drawn = []
+    monkeypatch.setattr("ui.core_panel.draw_text", lambda _s, _f, text, *_: drawn.append(text))
+    app.draw(pygame.Surface(WINDOW_SIZE), fonts)
+    assert "C source: line outside file" in drawn
+
+
+def test_drawing_preserves_the_callers_clip(fonts):
     app = app_for(WITH_DEBUG, cores=3)
     surface = pygame.Surface(WINDOW_SIZE)
+    clip = pygame.Rect(10, 10, 100, 100)
+    surface.set_clip(clip)
     app.draw(surface, fonts)
-    assert surface.get_clip() == surface.get_rect()
+    assert surface.get_clip() == clip

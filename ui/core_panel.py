@@ -19,7 +19,7 @@ from pathlib import Path
 import pygame
 
 from rvcoh.debug_line import LineTable, SourceLine
-from rvcoh.decoder import REGISTER_NAMES, decode, disassemble
+from rvcoh.decoder import REGISTER_NAMES, disassemble
 from ui.theme import (
     BORDER,
     CURRENT_LINE,
@@ -81,14 +81,19 @@ class CorePanel:
     def draw(self, surface, fonts: Fonts, rect, hart, previous_regs, selected=False) -> None:
         """A detailed panel; `previous_regs` are the registers one cycle ago."""
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
-        surface.set_clip(rect.inflate(-4, -4))  # nothing drawn here spills into a neighbor
-        x, y = rect.left + PADDING, rect.top + PADDING
-        y = self._draw_title(surface, fonts, x, y, hart)
-        y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs)
-        y = self._draw_source(surface, fonts, rect, y + PADDING, hart)
-        note = "L1 table: cache_panel (M3.4)"
-        draw_text(surface, fonts.small, note, (x, rect.bottom - PADDING - LINE_HEIGHT), DIM_TEXT)
-        surface.set_clip(None)
+        clip = surface.get_clip()
+        surface.set_clip(clip.clip(rect.inflate(-4, -4)))
+        try:
+            x, y = rect.left + PADDING, rect.top + PADDING
+            y = self._draw_title(surface, fonts, x, y, hart)
+            y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs)
+            self._draw_source(surface, fonts, rect, y + PADDING, hart)
+            note = "L1 table: cache_panel (M3.4)"
+            draw_text(
+                surface, fonts.small, note, (x, rect.bottom - PADDING - LINE_HEIGHT), DIM_TEXT
+            )
+        finally:
+            surface.set_clip(clip)
 
     def draw_summary(self, surface, fonts: Fonts, rect, hart) -> None:
         """One line for a Hart that is not shown in detail (3-4 Harts, D064)."""
@@ -127,16 +132,19 @@ class CorePanel:
             draw_text(surface, fonts.small, f"{name:>4} {value:08x}", position, color)
         return y + REGISTER_ROWS * SMALL_LINE_HEIGHT
 
-    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> int:
+    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> None:
         """The C line of this pc with a little context; explain when it is unknown."""
         x = rect.left + PADDING
         where = self.source_line(hart)
         lines = None if where is None else self.sources.lines(where.path)
         if where is None or lines is None:
             draw_text(surface, fonts.small, self._no_source_reason(where), (x, y), DIM_TEXT)
-            return y + SMALL_LINE_HEIGHT
+            return
         draw_text(surface, fonts.small, f"{where.path}:{where.line}", (x, y), DIM_TEXT)
         y += SMALL_LINE_HEIGHT
+        if not 1 <= where.line <= len(lines):
+            draw_text(surface, fonts.small, "C source: line outside file", (x, y), DIM_TEXT)
+            return
         first = max(where.line - SOURCE_CONTEXT, 1)
         for number in range(first, min(where.line + SOURCE_CONTEXT, len(lines)) + 1):
             current = number == where.line
@@ -147,7 +155,6 @@ class CorePanel:
             text = f"{marker}{number:4} {lines[number - 1]}"
             draw_text(surface, fonts.small, text, (x, y), TEXT if current else DIM_TEXT)
             y += SMALL_LINE_HEIGHT
-        return y
 
     def _no_source_reason(self, where: SourceLine | None) -> str:
         if self.line_table is None:
@@ -160,6 +167,6 @@ class CorePanel:
 def current_instruction(hart) -> str:
     """Disassemble the word at pc; say so when it is not a valid instruction."""
     try:
-        return disassemble(decode(hart.imem.read(hart.pc, 4)))
+        return disassemble(hart.decode(hart.fetch()))
     except (ValueError, IndexError):
         return "(not a valid instruction)"
