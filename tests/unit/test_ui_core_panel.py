@@ -13,6 +13,7 @@ from rvcoh.config import Config  # noqa: E402
 from rvcoh.debug_line import SourceLine  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFLoader, ELFSegment  # noqa: E402
 from ui.app import App  # noqa: E402
+from ui.cache_panel import CachePanel  # noqa: E402
 from ui.core_panel import CorePanel, SourceFiles, current_instruction  # noqa: E402
 from ui.layout import make_layout  # noqa: E402
 from ui.theme import CURRENT_LINE, WINDOW_SIZE, Fonts  # noqa: E402
@@ -130,7 +131,8 @@ def test_source_files_are_read_once_and_missing_files_give_none(tmp_path):
 )
 def test_missing_source_is_explained(has_table, where, reason):
     image = ELFLoader.from_file(WITH_DEBUG).parse()
-    panel = CorePanel(image.line_table if has_table else None, SourceFiles(ROOT))
+    table = image.line_table if has_table else None
+    panel = CorePanel(table, SourceFiles(ROOT), CachePanel({}, 0, 0))
     assert reason in panel._no_source_reason(where)
 
 
