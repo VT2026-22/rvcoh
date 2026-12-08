@@ -40,7 +40,7 @@
 4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。**請吳宗喬在 M0.3 用 xPack 重編情境 ELF 時加 `-g -fdebug-prefix-map=<專案根目錄>=.`**（參數寫法見 `tests/fixtures/debug_line/README.md`）；UI 的原始碼窗格在 M2.2 做。
 5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。
 6. **M2.2 Hart 面板（PR #30）**：顯示狀態、PC、反組譯、32 個暫存器與 C 原始碼。
-7. **M3.4 cache_panel**（楊凱鈞，分支 `feat/m3.4-cache-panel`，疊在 #30 上）：L1 表格依 D064 只列有效 line 與本 cycle 剛 invalidate 的 line，變化加黃框、fill 中空心色塊、C 變數名稱、PgUp / PgDn 捲動。M3 的最後一項。
+7. **M3.4 cache_panel**（楊凱鈞，PR #31）：L1 表格依 D064 只列有效 line 與本 cycle 剛 invalidate 的 line，變化加黃框、fill 中空心色塊、C 變數名稱、PgUp / PgDn 捲動。M3 的最後一項。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。
