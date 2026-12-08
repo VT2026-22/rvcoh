@@ -148,8 +148,9 @@ class Hart:
 
 
 def access(watch, cycle, hart_id, op):
-    """Make one Hart retire `op` (LW or SW at DMEM_BASE) in `cycle`."""
-    hart = Hart(hart_id, {"LW": LW, "SW": SW}[op])
+    """Make one Hart retire a memory instruction at DMEM_BASE in `cycle`."""
+    byte_store = SW & ~0x7000
+    hart = Hart(hart_id, {"LW": LW, "SW": SW, "SB": byte_store}[op])
     regs = [0] * 32
     regs[8] = DMEM_BASE  # s0
     return watch.observe(cycle, [Before(0, tuple(regs))], [hart])
@@ -164,6 +165,8 @@ def access(watch, cycle, hart_id, op):
         ([(1, "SW"), (0, "LW"), (0, "SW")], 0),  # Hart 0 read Hart 1's value first
         ([(0, "LW"), (1, "SW"), (0, "SW"), (0, "SW")], 1),  # reported once, not again
         ([(0, "LW"), (1, "LW"), (0, "SW"), (1, "SW")], 1),  # both read, both write
+        ([(0, "LW"), (0, "SW"), (1, "SW"), (0, "SW")], 0),  # earlier load was consumed
+        ([(0, "LW"), (1, "SB"), (0, "SB")], 0),  # subword stores are outside this heuristic
     ],
 )
 def test_lost_update_rule(sequence, races):

@@ -12,6 +12,7 @@ import pytest  # noqa: E402
 from rvcoh.config import Config  # noqa: E402
 from rvcoh.elf_loader import ELFImage, ELFSegment  # noqa: E402
 from rvcoh.memory import DMEM_BASE  # noqa: E402
+from rvcoh.snoop_bus import BusRequest  # noqa: E402
 from ui.app import App  # noqa: E402
 from ui.cache_panel import (  # noqa: E402
     CachePanel,
@@ -125,7 +126,8 @@ def test_invalid_way_is_never_marked_as_filling():
     app = two_hart_app([SPIN], [SPIN])
     cache = app.system.caches[0]
     stale_address = cache.line_address(cache.sets[0][0].tag, 0)
-    assert not any(row.filling for row in table_rows(cache, None, stale_address))
+    request = BusRequest(0, stale_address, "read", selected_cycle=1)
+    assert not any(row.filling for row in table_rows(cache, None, request))
 
 
 def test_variable_names_skip_runtime_symbols_and_other_lines():
@@ -161,12 +163,12 @@ def test_page_up_responds_after_scrolling_past_the_end(fonts):
     for _ in range(100):
         app.handle_key(pygame.K_PAGEDOWN)
     app.draw(surface, fonts)
-    bottom = app.cache_scroll
+    bottom = app.display.scroll
     cache = app.system.caches[0]
     assert 0 < bottom < cache.num_sets * cache.assoc
     app.handle_key(pygame.K_PAGEUP)
     app.draw(surface, fonts)
-    assert app.cache_scroll == bottom - 4
+    assert app.display.scroll == bottom - 4
 
 
 @pytest.mark.parametrize("scroll", [0, 3, 1000])

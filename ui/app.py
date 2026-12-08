@@ -94,8 +94,8 @@ class App:
             self.message = f"{type(error).__name__}: {error}"
         if self.message or self.system.finished:
             self.running = False
-            return
-        self.race_watch.observe(self.system.cycle, before, self.system.harts)
+        if not self.message:
+            self.race_watch.observe(self.system.cycle, before, self.system.harts)
 
     def back(self) -> None:
         """Go back one cycle by replaying a new System to cycle - 1."""
@@ -192,7 +192,7 @@ class App:
             hart = self.system.harts[hart_id]
             previous = (self.previous_regs[hart_id], self._previous_cache(hart_id))
             scroll = self.core_panel.draw(
-                surface, fonts, rect, hart, previous, self.display.scroll, marked
+                surface, fonts, rect, hart, previous, self.display, marked
             )
             actual_scroll = max(actual_scroll, scroll)
         self.display.scroll = actual_scroll
@@ -227,12 +227,12 @@ class App:
             draw_text(surface, fonts.small, KEY_HELP, (x, y + 2), DIM_TEXT)
 
     def race_text(self, race: Race) -> str:
-        """e.g. "RACE #3 @412: Hart 1 overwrote Hart 0's write to counter"."""
+        """Describe the latest suspected lost update."""
         names = self.core_panel.cache_panel.names_in(race.word, 4)
         where = names[0] if names else f"0x{race.word:08x}"
         return (
-            f"RACE #{race.number} @{race.cycle}: "
-            f"Hart {race.winner} overwrote Hart {race.loser}'s write to {where}"
+            f"Possible race #{race.number} @{race.cycle}: "
+            f"H{race.winner} overwrote H{race.loser} at {where}"
         )
 
     def _draw_placeholder(self, surface, fonts: Fonts, rect, title: str, note: str) -> None:

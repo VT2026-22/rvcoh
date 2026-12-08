@@ -1,4 +1,4 @@
-"""Spot "lost updates", the race in an unlocked counter++ (D068). Not hardware.
+"""Flag possible lost updates in an unlocked counter++ (D068).
 
 A lost update on one 32-bit word looks like this:
 
@@ -6,10 +6,10 @@ A lost update on one 32-bit word looks like this:
     Hart B stores counter         (writes 6)
     Hart A stores counter         (writes 6 too: B's increment is lost)
 
-So when a Hart stores to a word, it is a lost update if another Hart
-stored to the same word after this Hart last loaded it. Only this pattern
-is reported: two Harts merely sharing a word, or false sharing of a line,
-is not a race.
+Report the pattern when a full-word store follows this Hart's load and
+another Hart's intervening full-word store. Each store consumes the
+writer's earlier load. This observes memory accesses without tracking
+whether the stored value actually depended on the load.
 
 The UI calls observe() after every cycle with what each Hart looked like
 before the cycle. A load or store retired when the Hart's pc moved on; its
@@ -28,7 +28,7 @@ STORES = {"SB", "SH", "SW"}
 
 @dataclass(frozen=True)
 class Race:
-    """One lost update."""
+    """One possible lost update."""
 
     number: int  # 1 for the first race since reset
     cycle: int
@@ -63,20 +63,25 @@ class RaceWatch:
                 continue
             op, word = access
             time = (cycle, hart.hart_id)  # Harts retire in id order within a cycle
-            if op in LOADS:
+            if op == "LW":
                 self.last_load[(hart.hart_id, word)] = time
-                continue
-            race = self._store(time, hart.hart_id, word)
-            if race is not None:
-                found.append(race)
+            elif op in STORES:
+                race = self._store(time, hart.hart_id, word, full_word=(op == "SW"))
+                if race is not None:
+                    found.append(race)
         return found
 
-    def _store(self, time: tuple[int, int], hart_id: int, word: int) -> Race | None:
-        """Record a store; report it if it overwrites another Hart's newer store."""
-        loaded = self.last_load.get((hart_id, word))
+    def _store(
+        self, time: tuple[int, int], hart_id: int, word: int, *, full_word: bool
+    ) -> Race | None:
+        """Consume the writer's load and track the latest full-word store."""
+        loaded = self.last_load.pop((hart_id, word), None)
+        self.marked_words.discard(word)
+        if not full_word:
+            self.last_store.pop(word, None)
+            return None
         previous = self.last_store.get(word)
         self.last_store[word] = (time, hart_id)
-        self.marked_words.discard(word)  # a new value: the old mark no longer applies
         if loaded is None or previous is None:
             return None
         stored_at, other = previous

@@ -92,7 +92,9 @@ class CorePanel:
         """The C line of the instruction at the Hart's pc, if the ELF has -g info."""
         return None if self.line_table is None else self.line_table.lookup(hart.pc)
 
-    def draw(self, surface, fonts: Fonts, rect, hart, previous, display: Display, selected=False) -> int:
+    def draw(
+        self, surface, fonts: Fonts, rect, hart, previous, display: Display, selected=False
+    ) -> int:
         """Draw a detailed Hart and return the number of hidden L1 rows above the table."""
         previous_regs, previous_cache = previous
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)

@@ -126,7 +126,9 @@ class CachePanel:
         """C variables that start inside [address, address + size)."""
         return [name for start, name in self.variables if address <= start < address + size]
 
-    def draw(self, surface, fonts: Fonts, area, cache, previous, display: Display, request=None) -> int:
+    def draw(
+        self, surface, fonts: Fonts, area, cache, previous, display: Display, request=None
+    ) -> int:
         """Fill `area` with the table; `request` = the bus request this Hart waits for."""
         x, y = area.left, area.top
         if cache is None:

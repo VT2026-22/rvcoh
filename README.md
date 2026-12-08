@@ -106,6 +106,8 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 用上面的 two_harts 指令啟動後，可按 `PgDn` 捲動 L1 表格，捲到底後再按 `PgUp` 確認能往回捲動。按 `Space` 單步執行記憶體存取，確認變化的列有黃框，畫面外的變化會列在表格底部。
 
+按 `H` 確認暫存器與 L1 資料可切換進位，按 `V` 確認表格可切換列出全部或有效 line。單步遇到 L1 miss 時，Hart 標題會顯示 `MISS` 與等待的位址。
+
 ## 5. 常見問題
 
 | 狀況 | 解法 |

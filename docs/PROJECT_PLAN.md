@@ -340,7 +340,7 @@ FP/
 - **數值與高亮（M2.5，D068）：**
   - `H` 切換暫存器與 L1 資料的 16 / 10 進位。10 進位為有號數（同 C 的 `int`）；放不進 8 個字元的值（多半是位址）維持 16 進位、加 `0x` 並用灰色。pc 與 line 位址永遠是 16 進位。
   - **Cache miss：** Hart 等匯流排的整段時間，狀態寫成 `MISS`（line 不在 L1）或 `UPGRADE`（line 在，但沒有寫入權限）並顯示位址；L1 表格裡那一列整列紅底（line 被選中填入後才會出現在表格）。
-  - **Race（lost update）：** Hart A 讀了某個 word → Hart B 寫了它 → Hart A 又寫它，就判定 B 的更新被蓋掉。這個 word 在 L1 表格裡的數字標紅底，直到下一次有人寫它；標題列顯示最新一次「RACE #n @cycle: Hart A overwrote Hart B's write to 變數名」，直到重設。偵測在 `ui/race_watch.py`，只讀 System 狀態。
+  - **可能的 lost update：** 同一個 word 若依序發生 Hart A 的 LW、Hart B 的 SW、Hart A 的 SW，UI 會提示可能覆蓋更新。相關數字標紅直到下次寫入；標題列顯示最新提示與累計次數。偵測依存取順序，無法判定資料相依性。
 - **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格（M3.4）、`H` 切換 16 / 10 進位、`V` 切換 L1 表格列出全部 / 只列有效 line（M2.5）、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
 - **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
 
