@@ -9,7 +9,7 @@ A detailed panel shows, top to bottom:
       15   for (int i = 0; ...)
     > 16       total += square(i)  the C line this pc came from (D065)
       17   }
-    (space left for the L1 table, M3.4)
+    L1 D$ table in the space left (cache_panel.py, M3.4)
 
 A summary row (3-4 Harts, D064) shows only status, pc and file:line.
 """
@@ -20,6 +20,7 @@ import pygame
 
 from rvcoh.debug_line import LineTable, SourceLine
 from rvcoh.decoder import REGISTER_NAMES, disassemble
+from ui.cache_panel import CachePanel, filling_address
 from ui.theme import (
     BORDER,
     CURRENT_LINE,
@@ -70,16 +71,18 @@ class SourceFiles:
 class CorePanel:
     """Draws Harts; knows the program's line table and where its C files are."""
 
-    def __init__(self, line_table: LineTable | None, sources: SourceFiles):
+    def __init__(self, line_table: LineTable | None, sources: SourceFiles, cache_panel: CachePanel):
         self.line_table = line_table
         self.sources = sources
+        self.cache_panel = cache_panel
 
     def source_line(self, hart) -> SourceLine | None:
         """The C line of the instruction at the Hart's pc, if the ELF has -g info."""
         return None if self.line_table is None else self.line_table.lookup(hart.pc)
 
-    def draw(self, surface, fonts: Fonts, rect, hart, previous_regs, selected=False) -> None:
-        """A detailed panel; `previous_regs` are the registers one cycle ago."""
+    def draw(self, surface, fonts: Fonts, rect, hart, previous, scroll=0, selected=False) -> int:
+        """Draw a detailed Hart and return the number of hidden L1 rows above the table."""
+        previous_regs, previous_cache = previous
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
         clip = surface.get_clip()
         surface.set_clip(clip.clip(rect.inflate(-4, -4)))
@@ -87,10 +90,12 @@ class CorePanel:
             x, y = rect.left + PADDING, rect.top + PADDING
             y = self._draw_title(surface, fonts, x, y, hart)
             y = self._draw_registers(surface, fonts, rect, y, hart, previous_regs)
-            self._draw_source(surface, fonts, rect, y + PADDING, hart)
-            note = "L1 table: cache_panel (M3.4)"
-            draw_text(
-                surface, fonts.small, note, (x, rect.bottom - PADDING - LINE_HEIGHT), DIM_TEXT
+            y = self._draw_source(surface, fonts, rect, y + PADDING, hart)
+            width = rect.width - 2 * PADDING
+            table = pygame.Rect(x, y + PADDING, width, rect.bottom - y - 2 * PADDING)
+            filling = filling_address(hart)
+            return self.cache_panel.draw(
+                surface, fonts, table, hart.l1, previous_cache, scroll, filling
             )
         finally:
             surface.set_clip(clip)
@@ -132,19 +137,19 @@ class CorePanel:
             draw_text(surface, fonts.small, f"{name:>4} {value:08x}", position, color)
         return y + REGISTER_ROWS * SMALL_LINE_HEIGHT
 
-    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> None:
+    def _draw_source(self, surface, fonts: Fonts, rect, y: int, hart) -> int:
         """The C line of this pc with a little context; explain when it is unknown."""
         x = rect.left + PADDING
         where = self.source_line(hart)
         lines = None if where is None else self.sources.lines(where.path)
         if where is None or lines is None:
             draw_text(surface, fonts.small, self._no_source_reason(where), (x, y), DIM_TEXT)
-            return
+            return y + SMALL_LINE_HEIGHT
         draw_text(surface, fonts.small, f"{where.path}:{where.line}", (x, y), DIM_TEXT)
         y += SMALL_LINE_HEIGHT
         if not 1 <= where.line <= len(lines):
             draw_text(surface, fonts.small, "C source: line outside file", (x, y), DIM_TEXT)
-            return
+            return y + SMALL_LINE_HEIGHT
         first = max(where.line - SOURCE_CONTEXT, 1)
         for number in range(first, min(where.line + SOURCE_CONTEXT, len(lines)) + 1):
             current = number == where.line
@@ -155,6 +160,7 @@ class CorePanel:
             text = f"{marker}{number:4} {lines[number - 1]}"
             draw_text(surface, fonts.small, text, (x, y), TEXT if current else DIM_TEXT)
             y += SMALL_LINE_HEIGHT
+        return y
 
     def _no_source_reason(self, where: SourceLine | None) -> str:
         if self.line_table is None:

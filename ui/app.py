@@ -23,6 +23,7 @@ import pygame
 from rvcoh.config import Config
 from rvcoh.elf_loader import ELFImage
 from rvcoh.system import System
+from ui.cache_panel import CachePanel, snapshot
 from ui.core_panel import CorePanel, SourceFiles
 from ui.layout import make_layout
 from ui.theme import (
@@ -41,7 +42,8 @@ from ui.theme import (
 # Cycles per frame in run mode. Fractions add up exactly: ten frames at 1/10 make 1.
 SPEEDS = [Fraction(1, 10000), Fraction(1, 100), Fraction(1, 10), 1, 2, 5, 10, 20, 50, 100]
 DEFAULT_SPEED = SPEEDS.index(1)
-KEY_HELP = "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart"
+KEY_HELP = "[Space]step [Enter]run [B]back [R]reset [+/-]speed [Tab]hart [PgUp/Dn]L1"
+SCROLL_ROWS = 4  # L1 table rows moved by one PgUp / PgDn
 MESSAGE_CHARS = 80  # an error longer than this is cut to fit the header
 
 
@@ -55,8 +57,11 @@ class App:
         self.system = System(config, image)
         # C file paths in the ELF are relative to where it was compiled (D065)
         sources = SourceFiles(source_root if source_root is not None else Path.cwd())
-        self.core_panel = CorePanel(image.line_table, sources)
-        self.previous_regs = self._registers()  # to mark registers changed this cycle
+        dmem = self.system.dmem
+        cache_panel = CachePanel(image.symbols, dmem.base_address, dmem.end_address)
+        self.core_panel = CorePanel(image.line_table, sources, cache_panel)
+        self.cache_scroll = 0  # L1 table rows scrolled past (PgUp / PgDn)
+        self._remember_cycle()  # to mark registers and L1 lines changed this cycle
         self.running = False  # run mode: step every frame until paused or finished
         self.speed = DEFAULT_SPEED  # index into SPEEDS
         self.credit = Fraction(0)  # cycles earned in run mode but not run yet
@@ -70,7 +75,7 @@ class App:
         if self.message or self.system.finished:
             self.running = False
             return
-        self.previous_regs = self._registers()
+        self._remember_cycle()
         try:
             self.system.step()
         except Exception as error:  # show any simulator error instead of closing the window
@@ -90,7 +95,7 @@ class App:
     def reset(self) -> None:
         """Start the program again from cycle 0."""
         self.system = System(self.config, self.image)
-        self.previous_regs = self._registers()
+        self._remember_cycle()
         self.running = False
         self.credit = Fraction(0)
         self.message = ""
@@ -126,15 +131,19 @@ class App:
             self.change_speed(+1)
         elif key in (pygame.K_MINUS, pygame.K_KP_MINUS):
             self.change_speed(-1)
+        elif key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
+            step = SCROLL_ROWS if key == pygame.K_PAGEDOWN else -SCROLL_ROWS
+            self.cache_scroll = max(self.cache_scroll + step, 0)
         elif key == pygame.K_TAB:
             self.select((self.selected + 1) % len(self.system.harts))
         elif pygame.K_1 <= key <= pygame.K_4:
             self.select(key - pygame.K_1)
         return True
 
-    def _registers(self) -> list[list[int]]:
-        """A copy of every Hart's registers right now."""
-        return [list(hart.regs) for hart in self.system.harts]
+    def _remember_cycle(self) -> None:
+        """Copy every Hart's registers and L1 now, to show what the next cycle changes."""
+        self.previous_regs = [list(hart.regs) for hart in self.system.harts]
+        self.previous_caches = [snapshot(cache) for cache in self.system.caches]
 
     def update(self) -> None:
         """Called once per frame: in run mode, earn SPEEDS[speed] cycles and run whole ones."""
@@ -153,14 +162,23 @@ class App:
         layout = make_layout(len(self.system.harts), self.selected)
         self._draw_header(surface, fonts, layout.header)
         marked = len(self.system.harts) > 2  # 3-4 Harts: outline the one chosen with Tab
+        actual_scroll = 0
         for hart_id, rect in layout.detailed:
             hart = self.system.harts[hart_id]
-            previous = self.previous_regs[hart_id]
-            self.core_panel.draw(surface, fonts, rect, hart, previous, selected=marked)
+            previous = (self.previous_regs[hart_id], self._previous_cache(hart_id))
+            scroll = self.core_panel.draw(
+                surface, fonts, rect, hart, previous, self.cache_scroll, marked
+            )
+            actual_scroll = max(actual_scroll, scroll)
+        self.cache_scroll = actual_scroll
         for hart_id, rect in layout.summaries:
             self.core_panel.draw_summary(surface, fonts, rect, self.system.harts[hart_id])
         self._draw_placeholder(surface, fonts, layout.bus, "BUS", "bus_panel: M4.4")
         self._draw_placeholder(surface, fonts, layout.memory, "DMEM", "memory_panel: M2.3")
+
+    def _previous_cache(self, hart_id: int):
+        """The L1 snapshot of one cycle ago; None without caches (golden model)."""
+        return self.previous_caches[hart_id] if self.previous_caches else None
 
     def _draw_header(self, surface, fonts: Fonts, rect) -> None:
         """Cycle number, protocol, run state and the key help (or the last error)."""

@@ -334,9 +334,9 @@ FP/
 - 本 cycle 有變化的 cache line 外框高亮；事件文字用完整句子（例："Hart 0 snooped BusRdX → M→I, flushed line to bus"）。
 - 目標解析度 1280×720，字要大到投影機後排看得清楚。
 - **核心數與版面（D064）：** 上圖是 1～2 核：每核一個詳細 panel 並排。3～4 核時，選中的一核顯示詳細 panel，其他核各一列摘要（狀態、pc），按 `Tab` 或 `1`～`4` 切換。5 核以上只能 headless（D021），UI 啟動時報錯。
-- **L1 表格（D064，M3.4 實作）：** 只列狀態不是 `I` 的 line，加上本 cycle 剛變成 `I` 的 line（高亮）；放不下時用 `PgUp` / `PgDn` 捲動。
-- **Hart panel（M2.2）：** 由上到下：`HART n` 與狀態（running / WAIT_BUS / EXITED）、pc 與目前指令的反組譯、32 個暫存器（4 欄 × 8 列，本 cycle 改變的標黃）、C 原始碼窗格（D065：`檔案:行號` 加上目前行前後各 2 行，目前行加底色；ELF 沒有 `-g` 或找不到原始檔時顯示原因），剩下的空間留給 L1 表格（M3.4）。原始碼路徑相對於編譯時的專案根目錄，所以 UI 要在專案根目錄啟動。
-- **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
+- **L1 表格（D067 取代 D064 第 (2) 點，M3.4）：** 依 set、way 順序列出**全部** line，用 `PgUp` / `PgDn` 捲動。`I` 的 line 沒有資料，位址與資料顯示 `--------`；本 cycle 剛變成 `I` 的 line 仍顯示原本的位址。有變化的列被捲到畫面外時，最後一行標出上下各有幾列剛變化（黃色）。每列：set、way、line 起始位址、狀態色塊、資料（32-bit word，欄寬不夠時只顯示前幾個並加「…」）、line 內的 C 全域變數（底線開頭的 linker 符號不列；欄寬不夠時省略）。本 cycle 狀態、tag 或資料有變的列加黃框；Hart 等待中、已被匯流排選中的那條 line 狀態色塊畫成空心，表示「fill 中」（cache_and_bus.md §3.2）。
+- **Hart panel（M2.2）：** 由上到下：`HART n` 與狀態（running / WAIT_BUS / EXITED）、pc 與目前指令的反組譯、32 個暫存器（4 欄 × 8 列，本 cycle 改變的標黃）、C 原始碼窗格（D065：`檔案:行號` 加上目前行前後各 2 行，目前行加底色；ELF 沒有 `-g` 或找不到原始檔時顯示原因），下方顯示 L1 表格（M3.4）。原始碼路徑相對於編譯時的專案根目錄，所以 UI 要在專案根目錄啟動。
+- **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格（M3.4）、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
 - **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
 
 ---
@@ -407,7 +407,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-06 | 2026-12-04 | #17 | 計數元件與單元測試（`tests/unit/test_stats.py`）：`record_*` 依 cache_and_bus.md §3.1 的時點呼叫，`check_consistency()` 實作 metrics.md §3 交叉檢查 1～7、9；`to_dict()` / `hart_rows()` / `mark_rows()` 給 MET-6 的 CSV 用。接入 System 屬 M4.1 |
 | M3.3 | `miss_classifier.py`（影子 cache） | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #13 | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
-| M3.4 | `ui/cache_panel.py` | 未開始 | | | | | | |
+| M3.4 | `ui/cache_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-15 | | #31（draft） | D067：列出全部 line、PgUp / PgDn 捲動、畫面外有變化的列另外標示；變化的列加黃框、fill 中的 line 空心色塊（§3.2）、C 變數名稱。依賴已合併的 #30 |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-10） | 完成 | 楊凱鈞 | 謝旻晏（review、合併） | 2026-12-04 | 2026-12-03 | #14 | MET-2～MET-10 照提案建議定案（D045～D053，含新增 MET-8 量測範圍、MET-9 結束時間、MET-10 抖動重複執行），CFG-5 一併定案（D049）；MET-8 的 ROI 於 M7.0 前再議；M7 前定稿 |
 | M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5） | 2026-12-10 | | #5、#20、#19、#23（第三部分，待 review） | #5（吳宗喬，2026-11-30 合併）：暫時性 Bus 與多核 System。#20（楊凱鈞，隨 #19 進 main）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8 debug read、無 cache golden model（D056～D058）。第三部分（吳宗喬，2026-12-07 提交 #23，`feat/m4.1-system-monitoring`）：接上 Stats / MissClassifier / Checker，修正統計快照續跑重複累加，補整合測試；含 EBREAK / 上限共 1645 tests 與 Ruff 通過，待 review / 合併後填完成日與 reviewer |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #12 | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
