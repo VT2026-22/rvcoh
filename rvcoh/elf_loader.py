@@ -1,9 +1,14 @@
-"""Read a static RISC-V ELF32 image and place its segments in IMEM and DMEM."""
+"""Read a static RISC-V ELF32 image and place its segments in IMEM and DMEM.
+
+An ELF compiled with -g also carries a DWARF line table; the loader hands it
+to rvcoh/debug_line.py so the UI can show which C line each Hart is on.
+"""
 
 from dataclasses import dataclass
 from pathlib import Path
 from struct import Struct
 
+from rvcoh.debug_line import LineTable
 from rvcoh.memory import DataMemory, InstructionMemory
 
 ELF_HEADER = Struct("<16sHHIIIIIHHHHHH")  # ELF32 file header
@@ -16,6 +21,7 @@ PF_X = 1  # segment 可執行
 PF_W = 2  # segment 可寫入
 SHT_SYMTAB = 2  # 靜態 symbol table
 SHT_STRTAB = 3  # symbol 名稱的 string table
+DEBUG_SECTIONS = (".debug_line", ".debug_line_str", ".debug_str")  # C 行號表需要的 sections
 ADDRESS_LIMIT = 1 << 32  # RV32 位址空間的結尾
 
 
@@ -40,6 +46,7 @@ class ELFImage:
     entry_point: int  # Hart reset 時的 PC
     segments: tuple[ELFSegment, ...]  # 要載入的 code 與 data
     symbols: dict[str, int]  # 已定義的 symbol 名稱與位址，可為空
+    line_table: LineTable | None = None  # address -> C source line; None without -g
 
     def load_into(self, imem: InstructionMemory, dmem: DataMemory, *, stack_bytes: int) -> None:
         """Validate every destination before copying bytes and zero-filling BSS."""
@@ -98,7 +105,8 @@ class ELFLoader:
         segments = self._read_segments(phoff, header[10])
         self._validate_segments(entry, segments)
         symbols = self._read_symbols(shoff, header[11], header[12])
-        return ELFImage(entry, tuple(segments), symbols)
+        line_table = self._read_line_table(shoff, header[12], header[13])
+        return ELFImage(entry, tuple(segments), symbols, line_table)
 
     def _read(self, offset: int, size: int) -> bytes:
         if offset < 0 or offset + size > len(self.data):
@@ -183,3 +191,21 @@ class ELFLoader:
             if info >> 4 != 0 or name not in symbols:
                 symbols[name] = value
         return symbols
+
+    def _read_line_table(self, offset: int, count: int, names_index: int) -> LineTable | None:
+        """Build the C line table from .debug_line; None when the ELF has no -g info."""
+        if count == 0 or names_index >= count:
+            return None
+        sections = list(SECTION_HEADER.iter_unpack(self._read(offset, count * SECTION_HEADER.size)))
+        names = self._read(sections[names_index][4], sections[names_index][5])
+        found = {}
+        for section in sections:
+            end = names.find(b"\0", section[0])
+            name = names[section[0] : end].decode("utf-8", errors="replace")
+            if name in DEBUG_SECTIONS:
+                found[name] = self._read(section[4], section[5])
+        if ".debug_line" not in found:
+            return None
+        return LineTable.from_sections(
+            found[".debug_line"], found.get(".debug_line_str", b""), found.get(".debug_str", b"")
+        )

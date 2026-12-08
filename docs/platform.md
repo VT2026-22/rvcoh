@@ -10,6 +10,7 @@
 ## 1. 總覽
 - **記憶體配置：** IMEM `0x0000_0000`（`.text`，只能 fetch）、DMEM `0x8000_0000`（`.rodata` `.data` `.bss`、各核 stack，load/store 一律經 L1）。越界或打錯區域 → 模擬器停止並報錯（hart、PC、位址）。
 - **編譯參數：** `-march=rv32ima -mabi=ilp32 -O1 -ffreestanding -nostdlib -msmall-data-limit=0 -mno-relax -T programs/runtime/link.ld`。
+- **除錯資訊（D065）：** 另加 `-g -fdebug-prefix-map=<專案根目錄>=.`，讓 UI 顯示每核執行到 C 的哪一行。`-g` 只多出 `.debug_*` sections，機器碼不變（已用 two_harts 比對 `.text`）；prefix map 把本機絕對路徑換成 `.`，commit 的 ELF 才不會帶個人電腦路徑。行號表必須是 DWARF 5（GCC ≥ 11 的預設）。既有情境 ELF 在 M0.3 改用 xPack 重編時一併加上；沒有 `-g` 的 ELF 照常執行，只是 UI 不顯示原始碼。
 - **開機：** reset 時每核 `pc = _start`、`a0 = hartid`、`a1 = num_cores`、`sp = 該核 stack 頂端`（§4）。
 - **程式進入點：** 所有核心跑同一個 ELF，`int main(int hartid, int num_cores)`；共享變數一律 `volatile`。
 - **Padding：** 要避免 false sharing 的資料一律對齊並補到 64 bytes（D014、§5）。
@@ -80,7 +81,8 @@ volatile int y RVCOH_ALIGNED;
 `rvcoh/elf_loader.py` 以 Python `struct` 解析靜態 ELF32 little-endian RISC-V executable（`ET_EXEC`、ILP32、`e_flags = 0`）。
 格式依據：[ELF header](https://gabi.xinuos.com/elf/02-eheader.html)、[program header / PT_LOAD](https://gabi.xinuos.com/elf/07-pheader.html)、[symbol table](https://gabi.xinuos.com/elf/05-symtab.html) 與 [RISC-V psABI](https://riscv-non-isa.github.io/riscv-elf-psabi-doc/)。
 
-- `ELFLoader.from_file(path).parse()` 回傳 `ELFImage`：`entry_point`、`segments`、`symbols`。也可用 `ELFLoader(data)` 直接解析 bytes。
+- `ELFLoader.from_file(path).parse()` 回傳 `ELFImage`：`entry_point`、`segments`、`symbols`、`line_table`。也可用 `ELFLoader(data)` 直接解析 bytes。
+- `line_table`：ELF 有 `.debug_line` 時由 `rvcoh/debug_line.py` 建立（D065），`line_table.lookup(pc)` 回傳 `SourceLine(path, line)` 或 `None`；同一位址有多列時取最後一列，與 `addr2line` 相同。沒有 `-g` 時為 `None`。只支援 DWARF 5、32-bit DWARF；格式錯誤以 `ValueError` 報錯。路徑相對於編譯時的專案根目錄（`-fdebug-prefix-map`）。
 - `ELFSegment` 保存 `address`（`p_vaddr`）、`memory_size`（`p_memsz`）、`flags`、`data`（`p_filesz` 個原始 binary bytes）。不另外輸出 `.bin`，也不把 ELF header 當成指令載入。
 - `image.load_into(imem, dmem, stack_bytes=...)` 先確認所有 segment 的容量、目的區域與 stack 空間，再寫入。`stack_bytes` 是所有 Hart 預留的總容量，必須明確傳入；無 stack 的純載入測試可傳 0。帶 `PF_X` 的 code 載入 IMEM；其餘資料（含唯讀 `.rodata`）載入 DMEM。使用 ELF 給定的絕對 `p_vaddr`，不加 memory base；`p_paddr` 不參與載入。
 - 每個 segment 尾端 `p_memsz - p_filesz` bytes 清零，包括純 `.bss` segment；不清除 segment 以外的 memory。
