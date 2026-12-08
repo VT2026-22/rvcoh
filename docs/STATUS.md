@@ -15,7 +15,7 @@
 - **cache 接入後的模型（#20 已合併至 #19，尚未進 main；main 仍是暫時性 Bus、無 cache）**：
   - 預設 `Hart → L1 → SnoopBus → DMEM`；`System.step()` 依 §3.1（匯流排完成 → hart 0…N−1 → 匯流排選中）；`SnoopBus` 一次一筆、round-robin，選中時依 §3.7 一次完成。
   - `System(..., use_cache=False)` 保留暫時性 Bus（直接 DMEM）給 golden model（D058）；讀最終記憶體一律用 `System.debug_read()`（dirty L1 優先，PF-8 / D056）。
-  - 預設 protocol 暫為 MSI（D057）；**MESI 已可選**（M5.3，分支 `feat/m5.3-mesi`），MOESI 選了會報「尚未實作」；`use_cache=False` 不使用 protocol。
+  - 預設 protocol 暫為 MSI（D057）；**MESI 已可選**（M5.3，draft PR #26），MOESI 選了會報「尚未實作」；`use_cache=False` 不使用 protocol。
   - two_harts：742 → 293 cycles；hello_harts 在 cache 模式下核之間的輸出交錯會隨時序改變。
 - **Workload 注意事項**：無鎖 `counter++` 若是緊迴圈，MSI + round-robin 下匯流排從不空閒、兩核嚴格輪流，開了抖動也是任何 seed 結果相同；共享存取之間放一段不碰記憶體的運算，且 `bus.latency_jitter` > 0，seed 才會改變結果（`test_race_jitter.py`）。**M6 race 情境與 RQ workload 要照做，並寫進 GUIDE。**
 
@@ -33,7 +33,7 @@
 1. **待 review／合併 #19。** #18、#21 已進 main；#20 與 #22 已合併至 #19，將隨 #19 進 main，不需再切換 #20 的 base。保留 D056～D059 與雙方追蹤資料。
 2. **通知吳宗喬**：已接手 M4.1 並列為共同負責人；#20 改到對方寫的 Hart / Bus / System，最好請對方 review。
 3. **M4.1 第三部分**（#19 合併後）：照 `stats.py` 檔頭時點呼叫 `record_*()`、接 `MissClassifier`、在第 4 步呼叫 `Checker.check_states()`，hit 路徑呼叫 `record_store()` / `check_load()`；加「`check_invariants` 開關結果完全相同」與 golden model 比對測試，完成後 M4.1、M4.3 改「完成」。
-4. **M5.3 MESI**（楊凱鈞，分支 `feat/m5.3-mesi`）：`mesi.md` + `mesi.py` + 讀表格的單元測試 + System 整合測試已完成。預設 protocol 仍是 MSI：改成 MESI 會讓 #23 的 `test_system_monitoring.py` 兩個手算測試失敗（它們假設讀完再寫要送 `BusUpgr`），所以等 #23 合併後再改預設（新增 DECISIONS 取代 D057，並把那兩個測試固定 `protocol: MSI` 或改數字）。之後做 M5.4 MOESI。
+4. **M5.3 MESI**（楊凱鈞，draft PR #26）：`mesi.md` + `mesi.py` + 讀表格的單元測試 + System 整合測試已完成。預設 protocol 仍是 MSI：改成 MESI 會讓 #23 的 `test_system_monitoring.py` 兩個手算測試失敗（它們假設讀完再寫要送 `BusUpgr`），所以等 #23 合併後再改預設（新增 DECISIONS 取代 D057，並把那兩個測試固定 `protocol: MSI` 或改數字）。之後做 M5.4 MOESI。
 5. `main` 不設分支保護（D015），合併前務必有一位其他協作者 review。
 
 ## 待決定
