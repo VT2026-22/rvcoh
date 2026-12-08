@@ -9,7 +9,7 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 ELF_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts/main.elf"
-FINISH_CYCLES = {False: 122, True: 242}  # golden rounds; cached: Hart 0 alone after Hart 1 fails
+FINISH_CYCLES = {False: 124, True: 242}  # golden rounds; cached: Hart 0 alone after Hart 1 fails
 EARLY_STOP = {False: 60, True: 100}  # Hart 1 has exited but Hart 0 has not
 
 

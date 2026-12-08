@@ -11,7 +11,7 @@ from rvcoh.elf_loader import ELFLoader
 from rvcoh.system import System
 
 CASE_PATH = Path(__file__).resolve().parents[2] / "programs/scenarios/hello_harts"
-FINISH_CYCLES = {False: 160, True: 313}  # golden model rounds vs. MSI L1s, dmem.latency 20
+FINISH_CYCLES = {False: 159, True: 312}  # golden model rounds vs. MSI L1s, dmem.latency 20
 
 
 def per_hart(lines):

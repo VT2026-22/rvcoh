@@ -18,7 +18,7 @@
 - **Hart 狀態機（M4.7，D062，#25）**：`Hart.state` = `IDLE` / `EXECUTE` / `WAIT_BUS` / `EXITED`，`tick()` 照 architecture.md §3.1 的表格前進，`exited` / `stalled` 由 `state` 推得。
 - **golden model**：`use_cache=False` 改為功能式（D062）：每 cycle 每核 `step()` 一整條指令、直接 Bus 立即讀寫 DMEM、不計時間，不建立 cache 觀測元件；以 `debug_read()` 比較完整邏輯記憶體（含 dirty L1），two_harts / rv32im 的 registers、記憶體、exit code 與各核輸出皆一致，不要求 cycle 或跨核輸出順序相同。
 - **執行邊界**：分段 `run()` / `step()` 可續跑，busy 快照不重複累加；一次量測對應一個 System，重新量測請建立新 System。初始資料隨 ELFImage 載入，直接改 DMEM 不會同步 Checker。
-- 預設 protocol 暫為 MSI（D057）；PR #26 已可選 MESI，MOESI 選了會報「尚未實作」。two_harts 仍為 cache 293 cycles；golden model 為 122 輪（無時間意義）。
+- 預設 protocol 暫為 MSI（D057）；PR #26 已可選 MESI，MOESI 選了會報「尚未實作」。two_harts 為 MSI L1 295 cycles、golden model 124 輪；hello_harts 為 312 cycles、159 輪。
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
@@ -28,7 +28,7 @@
 - **M5.3（PR #26）**：以內建 Checker 驗證 MESI，測試比較 MSI / MESI 的 `BusUpgr` 次數，並與功能式 golden model 比對。
 - 新測試：`test_system_monitoring.py` 覆蓋計數、分類、Checker 故障注入、分段續跑與多 cycle 指令；`test_system_golden.py` 覆蓋不同 cache 大小／line size／assoc、抖動、Checker 開關與無 cache golden 比對。
 - **M4.6 / M0.8 已進 main**：bus 的 c2c / upgrade latency 已由 SnoopBus 使用；config.md 依既有實作定案，不做 CFG-4 警告（D059）；不提供 max_cycles 的舊規則已由本地 D061 取代。
-- #5 待補（吳宗喬）：M0.3 GUIDE 改 xPack；以 xPack 15.2.0-1 重編 ELF 會改變既有 cycle 數（cache 模式與 golden model 輪數都要重算），需同步測試；本次未重編 ELF。
+- **M0.3（PR #32）**：用 xPack GCC 15.2.0-1 加除錯資訊重編兩個情境與 RV32IM 測資，更新 GUIDE 與測試。
 - **M1.5 EBREAK 本地補完**（ISA-6 / D060）：不分 UI / headless，一律拋含 Hart ID / PC 的 RuntimeError，PC 不前進、不 retire、不當正常 exit；原 UI 暫停提案以刪除線保留。功能／timed、cache / Checker 開關與 CLI 測試已補齊。
 - **執行上限本地完成**（D061）：config `system.max_cycles` 預設 null / None 不設上限；正整數啟用 timeout。run / step 共用全域上限，恰好於上限全部 exit 正常結束，否則拋 TimeoutError；不是 deadlock 判定。函式不新增上限參數。
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
