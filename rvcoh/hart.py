@@ -274,13 +274,14 @@ class Hart:
 
     def _access_l1_again(self, cycle: int) -> Instruction:
         """The bus has filled the line: access the L1 again; it must hit (§3.3)."""
-        self.pending_request = None
         result = self.pending_result
         op, size, value = self._l1_operands(result)
         access = self.l1.access(result.address, op, size, value, cycle=cycle)
         if access.kind != HIT:
             raise RuntimeError(self._context("L1 access after the bus transaction missed"))
-        return self._finish_l1_access(access.value)
+        instruction = self._finish_l1_access(access.value)
+        self.pending_request = None
+        return instruction
 
     def _l1_operands(self, result: ExecutionResult) -> tuple[str, int, int | None]:
         """Return the L1 operation, access size and store data of a load/store."""

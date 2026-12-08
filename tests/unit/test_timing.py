@@ -7,6 +7,7 @@ the test changes instruction_cycles.
 
 import pytest
 
+from rvcoh.checker import CoherenceViolation
 from rvcoh.config import STUB_INSTRUCTION_CYCLES, Config
 from rvcoh.elf_loader import ELFImage, ELFSegment
 from rvcoh.memory import DMEM_BASE
@@ -89,6 +90,24 @@ def test_store_becomes_visible_only_when_it_retires(funct3, size):
     system.step()
     assert system.debug_read(DMEM_BASE, 4) == 0xAABBCCDD & ((1 << (8 * size)) - 1)
     assert hart.pc == 4 and hart.state == "IDLE"
+
+
+def test_failed_post_bus_load_keeps_request_until_retirement():
+    system = make_system([LW_X5], latency=1)
+    hart = system.harts[0]
+    system.step()
+    request = hart.pending_request
+    system.checker.record_store(DMEM_BASE, 4, 1)
+
+    for _ in range(2):
+        with pytest.raises(CoherenceViolation, match="last write was 0x00000001"):
+            system.step()
+        assert request.done and hart.pending_request is request
+        assert hart.state == "WAIT_BUS" and hart.pc == 0
+
+    system.checker.record_store(DMEM_BASE, 4, 0)
+    system.step()
+    assert hart.state == "IDLE" and hart.pc == 4 and hart.pending_request is None
 
 
 def test_l1_is_accessed_once_after_the_base_cycles():
