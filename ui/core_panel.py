@@ -80,8 +80,8 @@ class CorePanel:
         """The C line of the instruction at the Hart's pc, if the ELF has -g info."""
         return None if self.line_table is None else self.line_table.lookup(hart.pc)
 
-    def draw(self, surface, fonts: Fonts, rect, hart, previous, scroll=0, selected=False) -> None:
-        """A detailed panel; `previous` = (registers, L1 snapshot) one cycle ago."""
+    def draw(self, surface, fonts: Fonts, rect, hart, previous, scroll=0, selected=False) -> int:
+        """Draw a detailed Hart and return the number of hidden L1 rows above the table."""
         previous_regs, previous_cache = previous
         draw_panel(surface, rect, HIGHLIGHT if selected else BORDER)
         clip = surface.get_clip()
@@ -94,7 +94,9 @@ class CorePanel:
             width = rect.width - 2 * PADDING
             table = pygame.Rect(x, y + PADDING, width, rect.bottom - y - 2 * PADDING)
             filling = filling_address(hart)
-            self.cache_panel.draw(surface, fonts, table, hart.l1, previous_cache, scroll, filling)
+            return self.cache_panel.draw(
+                surface, fonts, table, hart.l1, previous_cache, scroll, filling
+            )
         finally:
             surface.set_clip(clip)
 

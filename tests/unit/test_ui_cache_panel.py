@@ -118,6 +118,13 @@ def test_without_a_previous_snapshot_nothing_is_marked():
     assert len(rows) == 1 and not rows[0].changed and not rows[0].invalidated
 
 
+def test_invalid_way_is_never_marked_as_filling():
+    app = two_hart_app([SPIN], [SPIN])
+    cache = app.system.caches[0]
+    stale_address = cache.line_address(cache.sets[0][0].tag, 0)
+    assert not any(row.filling for row in table_rows(cache, None, stale_address))
+
+
 def test_variable_names_skip_runtime_symbols_and_other_lines():
     symbols = {"counter_a": DMEM_BASE, "counter_b": DMEM_BASE + 4, "far": DMEM_BASE + 64}
     symbols |= {"_end": DMEM_BASE + 8, "main": 0x40, ".L1": DMEM_BASE}
@@ -143,6 +150,20 @@ def test_page_keys_scroll_the_table_but_never_above_the_top():
     for _ in range(3):
         app.handle_key(pygame.K_PAGEUP)
     assert app.cache_scroll == 0
+
+
+def test_page_up_responds_after_scrolling_past_the_end(fonts):
+    app = two_hart_app([SPIN], [SPIN])
+    surface = pygame.Surface(WINDOW_SIZE)
+    for _ in range(100):
+        app.handle_key(pygame.K_PAGEDOWN)
+    app.draw(surface, fonts)
+    bottom = app.cache_scroll
+    cache = app.system.caches[0]
+    assert 0 < bottom < cache.num_sets * cache.assoc
+    app.handle_key(pygame.K_PAGEUP)
+    app.draw(surface, fonts)
+    assert app.cache_scroll == bottom - 4
 
 
 @pytest.mark.parametrize("scroll", [0, 3, 1000])
@@ -174,11 +195,11 @@ def row(index, changed=False, empty=True):
 def test_scroll_note_counts_rows_and_changed_rows_out_of_view():
     rows = [row(i, changed=i in (1, 9)) for i in range(10)]
     assert scroll_note(rows, 0, 10) is None
-    expected = "0 above, 6 below  [PgUp/PgDn]   changed: 0 above, 1 below"
+    expected = "0 above, 6 below  changed (↑/↓): 0/1"
     assert scroll_note(rows, 0, 4) == expected
-    assert scroll_note(rows, 2, 4) == "2 above, 4 below  [PgUp/PgDn]   changed: 1 above, 1 below"
-    assert scroll_note(rows, 1, 8) == "1 above, 1 below  [PgUp/PgDn]   changed: 0 above, 1 below"
-    assert scroll_note([row(i) for i in range(5)], 1, 2) == "1 above, 2 below  [PgUp/PgDn]"
+    assert scroll_note(rows, 2, 4) == "2 above, 4 below  changed (↑/↓): 1/1"
+    assert scroll_note(rows, 1, 8) == "1 above, 1 below  changed (↑/↓): 0/1"
+    assert scroll_note([row(i) for i in range(5)], 1, 2) == "1 above, 2 below"
 
 
 def test_an_empty_way_shows_dashes_not_stale_data():

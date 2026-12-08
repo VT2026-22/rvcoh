@@ -35,7 +35,7 @@
 
 ## 下一步
 1. **M2.1 UI（PR #27）**：`python -m ui` 提供單步、連續執行、後退、重設、速度與選核。模擬器報錯後，可後退或重設再繼續。
-2. M2.2 Hart 面板、M2.3 DMEM 面板、M3.4 L1 表格、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
+2. M2.3 DMEM 面板、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。**請吳宗喬在 M0.3 用 xPack 重編情境 ELF 時加 `-g -fdebug-prefix-map=<專案根目錄>=.`**（參數寫法見 `tests/fixtures/debug_line/README.md`）。情境 ELF 重編的分工已在 #28 詢問，待 M0.3 協調。
 5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。
@@ -48,4 +48,4 @@
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）；正式 run_headless 介面仍待完成。
 - M5 前：ISA-2～ISA-4、ISA-7（LR/SC、AMO）；PF-1b（mark ECALL 編號）、PF-3 / PF-4（lock / barrier）。
 - M7.0 前：MET-8 的 ROI。
-- M2、M3.4、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。
+- M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。

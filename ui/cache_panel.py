@@ -80,7 +80,11 @@ def table_rows(cache, previous, filling: int | None = None) -> list[Row]:
             empty = line.state == invalid and not invalidated
             address = cache.line_address(line.tag, index)
             changed = before is not None and before != now
-            fill = filling is not None and address <= filling < address + cache.line_size
+            fill = (
+                line.state != invalid
+                and filling is not None
+                and address <= filling < address + cache.line_size
+            )
             row = Row(index, way, address, line.state, now[2], changed, invalidated, fill, empty)
             rows.append(row)
     return rows
@@ -101,12 +105,12 @@ class CachePanel:
         """C variables that start inside the line [address, address + size)."""
         return [name for start, name in self.variables if address <= start < address + size]
 
-    def draw(self, surface, fonts: Fonts, area, cache, previous, scroll: int, filling=None) -> None:
-        """Fill `area` with the table; `scroll` skips rows; `filling` = address being filled."""
+    def draw(self, surface, fonts: Fonts, area, cache, previous, scroll: int, filling=None) -> int:
+        """Draw the table and return the number of rows actually scrolled past."""
         x, y = area.left, area.top
         if cache is None:
             draw_text(surface, fonts.small, "L1 D$: none (golden model)", (x, y), DIM_TEXT)
-            return
+            return 0
         rows = table_rows(cache, previous, filling)
         size = cache.num_sets * cache.assoc * cache.line_size
         summary = f"L1 D$  {size} B, {cache.line_size} B lines, {cache.assoc}-way"
@@ -131,6 +135,7 @@ class CachePanel:
             self._draw_row(surface, fonts, area, y, row, words, char, cache.line_size)
             y += SMALL_LINE_HEIGHT
         self._draw_scroll_note(surface, fonts, x, y, rows, scroll, visible)
+        return scroll
 
     def _draw_scroll_note(self, surface, fonts: Fonts, x, y, rows, scroll, visible) -> None:
         """How many rows are out of view; yellow when some of them changed this cycle."""
@@ -171,14 +176,14 @@ class CachePanel:
 
 
 def scroll_note(rows: list[Row], scroll: int, visible: int) -> str | None:
-    """e.g. "0 above, 52 below  [PgUp/PgDn]   changed: 0 above, 1 below"; None if all fit."""
+    """Report hidden rows and how many of them changed."""
     above, below = rows[:scroll], rows[scroll + visible :]
     if not above and not below:
         return None
-    note = f"{len(above)} above, {len(below)} below  [PgUp/PgDn]"
+    note = f"{len(above)} above, {len(below)} below"
     changed_above, changed_below = sum(r.changed for r in above), sum(r.changed for r in below)
     if changed_above or changed_below:
-        note += f"   changed: {changed_above} above, {changed_below} below"
+        note += f"  changed (↑/↓): {changed_above}/{changed_below}"
     return note
 
 

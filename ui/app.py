@@ -162,10 +162,15 @@ class App:
         layout = make_layout(len(self.system.harts), self.selected)
         self._draw_header(surface, fonts, layout.header)
         marked = len(self.system.harts) > 2  # 3-4 Harts: outline the one chosen with Tab
+        actual_scroll = 0
         for hart_id, rect in layout.detailed:
             hart = self.system.harts[hart_id]
             previous = (self.previous_regs[hart_id], self._previous_cache(hart_id))
-            self.core_panel.draw(surface, fonts, rect, hart, previous, self.cache_scroll, marked)
+            scroll = self.core_panel.draw(
+                surface, fonts, rect, hart, previous, self.cache_scroll, marked
+            )
+            actual_scroll = max(actual_scroll, scroll)
+        self.cache_scroll = actual_scroll
         for hart_id, rect in layout.summaries:
             self.core_panel.draw_summary(surface, fonts, rect, self.system.harts[hart_id])
         self._draw_placeholder(surface, fonts, layout.bus, "BUS", "bus_panel: M4.4")

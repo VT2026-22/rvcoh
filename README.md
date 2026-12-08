@@ -104,6 +104,8 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 模擬器報錯時會停在出錯的 cycle。按 `B` 回到上一個 cycle，或按 `R` 重設。
 
+用上面的 two_harts 指令啟動後，可按 `PgDn` 捲動 L1 表格，捲到底後再按 `PgUp` 確認能往回捲動。按 `Space` 單步執行記憶體存取，確認變化的列有黃框，畫面外的變化會列在表格底部。
+
 ## 5. 常見問題
 
 | 狀況 | 解法 |
