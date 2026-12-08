@@ -396,3 +396,9 @@
 - **理由：** 學生寫的是 C，只看 pc 與反組譯很難對回程式；看得到「兩核同時停在 `counter++` 那行」，coherence 現象才接得上程式。自寫解析器與 D007「自寫 ELF loader 本身就是教材」一致，不多依賴、不多檔案，也不會像外部對照檔一樣忘了重產而對不上。`-g` 不改機器碼（已比對 `.text`），cycle 數與既有測試不受影響。
 - **替代方案：** 編譯時用 `addr2line` / `objdump -l` 產生行號對照檔與 ELF 一起 commit（Python 端最簡單，但多一個檔案與編譯步驟，可能過期）；用 pyelftools（程式最少，但等於推翻 D007 不用 pyelftools 的部分）。顯示方式另考慮過共用一個大原始碼欄（要重排 D064 的版面）與只顯示「檔名:行號」（看不到上下文）。
 - **限制：** `-O1` 下行號會跳動（迴圈、inline 函式），這是最佳化的正常現象，GUIDE 要提醒學生。
+
+## D066 — 2026-12-08 — 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它
+- **提出者：** 楊凱鈞
+- **決定：** 協作規則從 `CLAUDE.md` 移到 `AGENTS.md`，並更新反組譯指令與 golden model 說明；`CLAUDE.md` 只保留一行 `@AGENTS.md`。`AGENTS.md` 開頭註明它是人與各種 AI 工具共用的唯一規則檔，各工具自己的說明檔只引入它、不另寫規則。repo 內現行文件對規則檔的引用改為 `AGENTS.md`；DECISIONS 舊條目維持原文（`CLAUDE.md` 仍會引入新檔）。
+- **理由：** 協作者使用不同的 AI 工具。把規則集中在 `AGENTS.md`，可讓支援該檔的工具直接讀取，同時讓 Claude Code 透過既有的入口載入同一份內容。[Claude Code 的匯入語法](https://code.claude.com/docs/en/memory#import-additional-files)
+- **替代方案：** 只改名並依賴各版本直接載入 `AGENTS.md`；兩個檔案各放一份完整規則，需同步維護；讓每位協作者自行設定規則檔路徑。
