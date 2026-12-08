@@ -407,7 +407,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | #30（draft） | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。依賴已合併的 #27 與 #28 |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
-| M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 進行中 | 楊凱鈞 | | 2026-12-15 | | | D068、D069；`ui/race_watch.py`。疊在 #31 上 |
+| M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 進行中 | 楊凱鈞 | | 2026-12-15 | | #33 | D068、D069；`ui/race_watch.py`。依賴已合併的 #31 |
 | M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
