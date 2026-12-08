@@ -88,7 +88,15 @@ python -m rvcoh run <檔案.elf> --config <config.yaml> --steps <cycle 上限>
 python -m rvcoh disasm <檔案.elf>
 ```
 
-範例程式與說明在 `programs/scenarios/<情境>/` 與 `programs/isa_tests/`，每個資料夾的 `GUIDE.md` 有執行指令與預期輸出。pygame 畫面尚未完成（M2）。
+範例程式與說明在 `programs/scenarios/<情境>/` 與 `programs/isa_tests/`，每個資料夾的 `GUIDE.md` 有執行指令與預期輸出。
+
+pygame 畫面（M2 進行中，目前只有版面骨架與按鍵）：
+
+```powershell
+python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml
+```
+
+按鍵：`Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle、`R` 重設、`+` / `-` 調速度、`Tab` / `1`～`4` 選核、`Esc` 離開。
 
 ## 5. 常見問題
 

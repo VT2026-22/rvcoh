@@ -276,8 +276,10 @@ FP/
 │   └── system.py                # 組裝所有元件；step()、reset()、run_until()、run_headless()
 │
 ├── ui/                          # pygame 介面（只呼叫 System 的公開方法、讀狀態）
+│   ├── __main__.py              # python -m ui <elf> --config <yaml>
 │   ├── app.py                   # 主迴圈：處理按鍵 → step → 畫面
-│   ├── theme.py                 # 顏色（每個 coherence 狀態一色）、字型、版面尺寸
+│   ├── layout.py                # 各 panel 的位置（1–2 核並排、3–4 核一詳細 + 摘要，D064）
+│   ├── theme.py                 # 顏色（每個 coherence 狀態一色）、字型、視窗大小
 │   ├── core_panel.py            # 暫存器、PC、目前指令反組譯
 │   ├── cache_panel.py           # L1 表格：set/way、tag、狀態色塊、資料、變數名
 │   ├── bus_panel.py             # 本 cycle 匯流排交易 + 最近事件紀錄
@@ -329,6 +331,10 @@ FP/
 - 狀態色：M 紅、O 橙、E 紫、S 綠、I 灰（在 `theme.py` 集中定義）。
 - 本 cycle 有變化的 cache line 外框高亮；事件文字用完整句子（例："Hart 0 snooped BusRdX → M→I, flushed line to bus"）。
 - 目標解析度 1280×720，字要大到投影機後排看得清楚。
+- **核心數與版面（D064）：** 上圖是 1～2 核：每核一個詳細 panel 並排。3～4 核時，選中的一核顯示詳細 panel，其他核各一列摘要（狀態、pc），按 `Tab` 或 `1`～`4` 切換。5 核以上只能 headless（D021），UI 啟動時報錯。
+- **L1 表格（D064，M3.4 實作）：** 只列狀態不是 `I` 的 line，加上本 cycle 剛變成 `I` 的 line（高亮）；放不下時用 `PgUp` / `PgDn` 捲動。
+- **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 1～100 cycles）、`Tab` / `1`～`4` 選核、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。
+- **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
 
 ---
 
@@ -389,7 +395,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
 | M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF；CLI 形式（子命令）與 CLAUDE.md 的 --disasm 寫法需統一 |
-| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 未開始 | | | | | | |
+| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 未開始 | | | | | | |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 未開始 | | | | | | |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
@@ -449,7 +455,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 |---|---|
 | GCC 產生意料外的指令或段（.sdata、memcpy 呼叫） | 固定編譯參數（§2.5）；runtime 提供 memset/memcpy；loader 遇到不認得的段明確報錯 |
 | 程式碼為了功能逐漸變得難讀 | §5 風格規則寫進 CLAUDE.md；每個里程碑結束檢查檔案行數 |
-| 畫面塞不下（核心多、cache 大） | 預設 2 核、小 cache；cache_panel 支援捲動；4 核時改精簡模式 |
+| 畫面塞不下（核心多、cache 大） | 預設 2 核、小 cache；cache_panel 只列有效 line 並支援捲動；3～4 核時一核詳細 + 其他核摘要（D064） |
 | C 編譯器把共享變數最佳化掉，demo 看不到現象 | 共享變數一律 `volatile`；GUIDE 附上反組譯片段 |
 | AI 協作時上下文爆掉 | 見 CLAUDE.md 讀取規則與 `.claude/settings.json` |
 | 多人同時做同一件事、或改同一個檔案 | 開工先在 §6.1 認領並開 draft PR；介面先寫進 `architecture.md` 再分工；PR 保持小 |
