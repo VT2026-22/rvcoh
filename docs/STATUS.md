@@ -4,7 +4,7 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
 **最後更新：** 2026-12-09
-**目前里程碑：** M3 / M4 進行中。PR #23 的 System 監測、PR #25 的 Hart 狀態機與 PR #26 的 MESI 已合併。M2.1 UI 在 PR #27。
+**目前里程碑：** M2 / M3 / M4 進行中。2026-12-08 合併 #27～#34：pygame UI（M2.1、M2.2、M2.4、M2.5、M2.6、M3.4）、AGENTS.md（M0.9）、情境 ELF 重編（M0.3 部分）。
 
 ## 目前狀態
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
@@ -22,7 +22,8 @@
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
-- **M0.9（PR #29）**：協作規則移到 `AGENTS.md`，`CLAUDE.md` 透過 `@AGENTS.md` 引入（D066）。
+- **UI 已進 main**：`python -m ui` 單步／連續／後退／重設、Hart 格（暫存器、反組譯、C 原始碼，D065）與 L1 表格（D067）分開排版（D070），H / V 切換與 MISS / race 高亮（D068、D069）。#27～#34 在 GitHub 上沒有 review 紀錄，由謝旻晏直接合併。
+- **待 review**：#35（張毓倫，M2.3 DMEM 面板 + M4.4 BUS 面板）、#36（張毓倫，matmul 情境 + `race.elf`）。合併前兩個都要補追蹤表；#36 的 `race.elf` 含本機絕對路徑，要重編。
 - **M4.1 / M4.3**：#23 已合併，整合 Stats、MissClassifier 和可選 Checker。
 - **#23 的 review 意見（楊凱鈞，2026-12-07）後續修正**：(1) Hart 只檢查 `classifier` 就呼叫 `stats.record_access()`，兩者只給一個會出錯或計數不一致；(2) `Hart.reset()` 取消排隊中的請求後，`Stats.queued_at` 沒清，下次 miss 會拋 ValueError（M2.1 UI 重設鍵會碰到）；(3) 全部 exit 後再呼叫 `step()` 仍會超過 `max_cycles`，與 D061 / CFG-3 文字不一致。
 - **M5.3（PR #26）**：以內建 Checker 驗證 MESI，測試比較 MSI / MESI 的 `BusUpgr` 次數，並與功能式 golden model 比對。
@@ -34,16 +35,10 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. **M2.1 UI（PR #27）**：`python -m ui` 提供單步、連續執行、後退、重設、速度與選核。模擬器報錯後，可後退或重設再繼續。
-2. **M2.3／M4.4（張毓倫，PR #35）**：已接上 pygame UI（DMEM 分開顯示儲存值與最新值並標示 C 變數名；BUS 顯示交易、排隊與最近選中紀錄；純記憶體模式顯示直接存取）。`events.py` 另拆為 M4.8。
+1. Review #35、#36：#35 要補 M2.3 / M4.4 的負責人與 PR、決定 M4.4 是否拆出 `events.py`；#36 要用 xPack 重編 `race.elf`（加 `-fdebug-prefix-map`），並在 §6.1 新增或對應 M6 項目。
+2. M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
-4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。情境 ELF 的 xPack 重編與路徑映射見 PR #32。
-5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。
-6. **M2.2 Hart 面板（PR #30）**：顯示狀態、PC、反組譯、32 個暫存器與 C 原始碼。
-7. **M3.4 L1 表格（PR #31）**：依 D067 列出所有 set / way，標示本 cycle 的變化與畫面外的變化，並支援 PgUp / PgDn。
-8. **M2.5 數值切換與高亮（PR #33）**：H / V 切換、MISS / UPGRADE 與 lost update 提示（D068、D069）。
-9. **M2.6 Hart 格與 L1 格分開（PR #34）**：2 核上下、1 核與 3～4 核左右（D070）。
-10. **M6.8 matmul 情境（張毓倫，PR #36）**：2×2 矩陣 false sharing 與獨立 `race.elf` 競態對照，以 xPack GCC 15.2.0-1 編譯並加入相對路徑 DWARF 測試。
+4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。
