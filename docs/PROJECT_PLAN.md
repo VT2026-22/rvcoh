@@ -278,7 +278,10 @@ FP/
 │   └── system.py                # 組裝所有元件；step()、reset()、run_until()、run_headless()
 │
 ├── ui/                          # pygame 介面（只呼叫 System 的公開方法、讀狀態）
-│   ├── __main__.py              # python -m ui <elf> --config <yaml>
+│   ├── __main__.py              # python -m ui（入口）或 python -m ui <elf> --config <yaml>
+│   ├── launcher.py              # tkinter 入口：選情境／C 檔／ELF、編譯、開始模擬（M2.7，D071）
+│   ├── config_form.py           # 入口的 config 表單與 YAML 讀寫
+│   ├── toolchain.py             # 呼叫 xPack GCC 把一個 C 檔編成 ELF
 │   ├── app.py                   # 主迴圈：處理按鍵 → step → 畫面
 │   ├── race_watch.py            # 偵測 lost update（race），給 UI 標紅（D068）
 │   ├── layout.py                # 各 panel 的位置（1–2 核並排、3–4 核一詳細 + 摘要，D064）
@@ -343,7 +346,8 @@ FP/
   - **Cache miss：** Hart 等匯流排的整段時間，狀態寫成 `MISS`（line 不在 L1）或 `UPGRADE`（line 在，但沒有寫入權限）並顯示位址；L1 表格裡那一列整列紅底（line 被選中填入後才會出現在表格）。
   - **可能的 lost update：** 同一個 word 若依序發生 Hart A 的 LW、Hart B 的 SW、Hart A 的 SW，UI 會提示可能覆蓋更新。相關數字標紅直到下次寫入；標題列顯示最新提示與累計次數。偵測依存取順序，無法判定資料相依性。
 - **按鍵（M2.1）：** `Space` 單步、`Enter` 連續執行／暫停、`B` 後退一個 cycle（重建 System 重跑到 cycle − 1，D006）、`R` 重設、`+` / `-` 連續執行的速度（每 frame 0.0001～100 cycles，每秒 30 frames；小於 1 時逐 frame 累積，例如 0.1 倍約每 0.33 秒一個 cycle、0.01 倍約 3.3 秒、0.0001 倍約 5.5 分鐘）、`Tab` / `1`～`4` 選核、`PgUp` / `PgDn` 捲動 L1 表格（M3.4）、`H` 切換 16 / 10 進位、`V` 切換 L1 表格列出全部 / 只列有效 line（M2.5）、`Esc` 離開。模擬器拋錯時顯示在標題列並暫停，不關閉視窗。開啟視窗時關閉這個視窗的輸入法（`pygame.key.stop_text_input()`），中文輸入法開著也不會吃掉按鍵；不影響其他視窗。
-- **啟動：** `python -m ui <program.elf> --config <config.yaml>`；`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
+- **啟動：** `python -m ui` 開啟入口（M2.7，D071）；`python -m ui <program.elf> --config <config.yaml>` 直接開模擬畫面。`rvcoh/` 不 import `ui/`，所以 UI 有自己的進入點。
+- **入口（M2.7，D071）：** tkinter 視窗。由上到下：情境下拉選單（帶入該情境的 `main.c` 與 `config.yaml`）、程式（`.c` 或現成 `.elf`）、GCC 路徑（空白 = 用 PATH）、config 表單（docs/config.md §1 每個欄位一格，可載入／另存 YAML、回到預設值）、訊息框（GCC 輸出，`error:` 紅、`warning:` 橙）、`Compile` 與 `Compile and run`。模擬時入口隱藏，關掉 pygame 視窗後回到入口，設定都保留。
 
 ---
 
@@ -411,7 +415,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-15 | 2026-12-08 | #33 | D068、D069；`ui/race_watch.py`。依賴已合併的 #31 |
 | M2.6 | 版面：Hart 格與 L1 格分開 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-15 | 2026-12-08 | #34 | D070；2 核上下、1 核與 3～4 核左右。 |
 | M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-12 | 2026-12-08 | #28 | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
-| M2.7 | UI 入口（`ui/launcher.py`）：選情境／C 檔／ELF、config 表單與讀寫 YAML、用 xPack GCC 編譯並顯示錯誤、設定 GCC 路徑、關掉模擬後回到入口 | 進行中 | 楊凱鈞 | | 2026-12-12 | | | tkinter；`python -m ui` 不帶參數時開啟。疊在 #37 上 |
+| M2.7 | UI 入口（`ui/launcher.py`）：選情境／C 檔／ELF、config 表單與讀寫 YAML、用 xPack GCC 編譯並顯示錯誤、設定 GCC 路徑、關掉模擬後回到入口 | 進行中 | 楊凱鈞 | | 2026-12-12 | | | D071；tkinter，`python -m ui` 不帶參數時開啟；編譯輸出 `build/`。疊在 #37 上 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-06 | 2026-12-04 | #17 | 計數元件與單元測試（`tests/unit/test_stats.py`）：`record_*` 依 cache_and_bus.md §3.1 的時點呼叫，`check_consistency()` 實作 metrics.md §3 交叉檢查 1～7、9；`to_dict()` / `hart_rows()` / `mark_rows()` 給 MET-6 的 CSV 用。接入 System 屬 M4.1 |
