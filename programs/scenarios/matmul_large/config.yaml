@@ -1,0 +1,10 @@
+system:
+  num_cores: 2
+  protocol: MSI
+  max_cycles: 50000
+l1d:
+  size: '2^10'
+  line_size: '2^4'
+  assoc: 2
+dmem:
+  latency: 6
