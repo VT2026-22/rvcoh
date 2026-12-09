@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時覆寫各節，舊紀錄交給 git。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
-**最後更新：** 2026-12-08
+**最後更新：** 2026-12-09
 **目前里程碑：** M3 / M4 進行中。PR #23 的 System 監測、PR #25 的 Hart 狀態機與 PR #26 的 MESI 已合併。M2.1 UI 在 PR #27。
 
 ## 目前狀態
@@ -35,7 +35,7 @@
 
 ## 下一步
 1. **M2.1 UI（PR #27）**：`python -m ui` 提供單步、連續執行、後退、重設、速度與選核。模擬器報錯後，可後退或重設再繼續。
-2. M2.3 DMEM 面板、M4.4 Bus 面板、M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
+2. **M2.3／M4.4（張毓倫，PR #35）**：已接上 pygame UI（DMEM 分開顯示儲存值與最新值並標示 C 變數名；BUS 顯示交易、排隊與最近選中紀錄；純記憶體模式顯示直接存取）。`events.py` 另拆為 M4.8。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. **M2.4 C 原始碼行號**（楊凱鈞，PR #28）：`rvcoh/debug_line.py` 解析 DWARF 5 行號表，`ELFImage.line_table.lookup(pc)` 回傳 C 檔與行號（D065）。情境 ELF 的 xPack 重編與路徑映射見 PR #32。
 5. 通知協作者確認各自的工具已載入 PR #29 合併的 `AGENTS.md`。

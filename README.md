@@ -110,6 +110,14 @@ python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/t
 
 版面驗證：用 `two_harts` 的設定啟動，確認每核的 Hart 格在上方、L1 格在下方。用單核原始碼測資啟動時，兩格應左右排列，單步時目前的原始碼行仍會高亮。
 
+### BUS 與 DMEM 面板
+
+- **BUS**：顯示目前交易及其位址、發起 Hart、資料來源、預計完成 cycle、下一輪排隊順序與最近六筆「交易開始」。若只有權限升級（BusUpgr）則不搬資料；快取供應寫成 `Hn L1 (snoop)`。這是交易摘要，不是每個 Hart 的完整 snoop 歷史。
+- 關閉 cache 的功能式參考模式直接存取 DMEM；BUS 不顯示虛構的 snoop 或等待。
+- **DMEM**：`Stored` 是主記憶體存的值；`Latest` 是考慮 dirty L1 的最新值，右側以 `image.symbols` 標示 C 全域變數名稱。兩者不同時，最新值顯示黃色。兩欄都只讀，不會產生 bus 交易或改變 LRU。
+- 啟動時自動跳到第一個 C 資料變數所在的頁；`[` / `]` 翻 DMEM 頁（每頁十二個 32-bit 字），`Home` 回到資料起始頁。原本的 `PgUp` / `PgDn` 仍只捲 L1；`H` 也會切換 DMEM 的數值進位，位址固定十六進位。
+- 用 `two_harts` 單步可看由 DMEM 或其他 Hart 提供資料；按 `B` 回上一步時，BUS 歷史一起重建，按 `R` 清空 BUS 歷史。
+
 ## 5. 常見問題
 
 | 狀況 | 解法 |
