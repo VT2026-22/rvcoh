@@ -2,6 +2,7 @@
 
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -14,9 +15,9 @@ from rvcoh.config import load_config  # noqa: E402
 from rvcoh.elf_loader import ELFLoader  # noqa: E402
 from rvcoh.system import System  # noqa: E402
 from ui.__main__ import main  # noqa: E402
-from ui.app import App  # noqa: E402
+from ui.app import KEY_HELP, App  # noqa: E402
 from ui.bus_panel import HISTORY_SIZE, BusPanel, queued_requests  # noqa: E402
-from ui.memory_panel import PAGE_WORDS, memory_words, page_count  # noqa: E402
+from ui.memory_panel import PAGE_WORDS, first_symbol_page, memory_words, page_count  # noqa: E402
 from ui.theme import WINDOW_SIZE, Fonts  # noqa: E402
 
 CASE = Path(__file__).resolve().parents[2] / "programs/scenarios/two_harts"
@@ -149,3 +150,53 @@ def test_ui_entrypoint_draws_real_frames_and_handles_events(monkeypatch):
     monkeypatch.setattr(pygame.display, "flip", flip)
     main()
     assert rendered_cycles == [(0, 0, False), (1, 1, True)]
+
+
+def test_bus_history_records_transfer_when_step_raises():
+    config = load_config(CASE / "config.yaml")
+    image = ELFLoader.from_file(CASE / "main.elf").parse()
+    probe = System(config, image)
+    first_select_cycle = None
+    for _ in range(295):
+        probe.step()
+        if probe.bus.active is not None and probe.bus.active.selected_cycle == probe.cycle:
+            first_select_cycle = probe.cycle
+            break
+    assert first_select_cycle is not None
+    limited = replace(config, system=replace(config.system, max_cycles=first_select_cycle))
+    app = App(limited, image)
+    for _ in range(first_select_cycle):
+        app.step()
+    assert app.message and "max_cycles" in app.message
+    assert app.system.bus.active is not None
+    assert app.bus_panel.recent
+    assert app.bus_panel.recent[0].selected == first_select_cycle
+    assert app.bus_panel.recent[0].address == app.system.bus.active.address
+
+
+def test_memory_starts_on_first_symbol_page_and_draws_variable_names(monkeypatch):
+    config = load_config(CASE / "config.yaml")
+    image = ELFLoader.from_file(CASE / "main.elf").parse()
+    probe = System(config, image)
+    dmem_base, dmem_end = probe.dmem.base_address, probe.dmem.end_address
+    shifted_addr = dmem_base + 3 * PAGE_WORDS * 4 + 8
+    shifted = replace(image, symbols={"_start": dmem_base, "late_var": shifted_addr})
+    assert first_symbol_page(shifted.symbols, dmem_base, dmem_end) == 3
+    app = App(config, shifted)
+    assert app.memory_page == 3
+    app.handle_key(pygame.K_LEFTBRACKET)
+    assert app.memory_page == 2
+    app.handle_key(pygame.K_HOME)
+    assert app.memory_page == 3
+    drawn = []
+    monkeypatch.setattr("ui.memory_panel.draw_text", lambda *args: drawn.append(args[2]))
+    pygame.font.init()
+    try:
+        app.draw(pygame.Surface(WINDOW_SIZE), Fonts())
+    finally:
+        pygame.font.quit()
+    assert "late_var" in drawn
+
+
+def test_key_help_lists_memory_paging_keys():
+    assert "[" in KEY_HELP and "]" in KEY_HELP and "Home" in KEY_HELP
