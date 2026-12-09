@@ -3,7 +3,7 @@
 > AI 每次新對話必讀。保持 ≤ 60 行：每次更新時覆寫各節，舊紀錄交給 git。
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
-**最後更新：** 2026-12-08
+**最後更新：** 2026-12-09
 **目前里程碑：** M3 / M4 進行中。PR #23 的 System 監測、PR #25 的 Hart 狀態機與 PR #26 的 MESI 已合併。M2.1 UI 在 PR #27。
 
 ## 目前狀態
@@ -43,6 +43,7 @@
 7. **M3.4 L1 表格（PR #31）**：依 D067 列出所有 set / way，標示本 cycle 的變化與畫面外的變化，並支援 PgUp / PgDn。
 8. **M2.5 數值切換與高亮（PR #33）**：H / V 切換、MISS / UPGRADE 與 lost update 提示（D068、D069）。
 9. **M2.6 Hart 格與 L1 格分開（PR #34）**：2 核上下、1 核與 3～4 核左右（D070）。
+10. **M6.8 matmul 情境（張毓倫，PR #36）**：2×2 矩陣 false sharing 與獨立 `race.elf` 競態對照，以 xPack GCC 15.2.0-1 編譯並加入相對路徑 DWARF 測試。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。

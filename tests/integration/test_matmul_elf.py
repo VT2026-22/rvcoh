@@ -25,7 +25,8 @@ def test_matmul_matches_golden_result():
             ("matrix_c", [19, 22, 43, 50]),
         ):
             base = image.symbols[symbol]
-            assert [system.debug_read(base + offset, 4) for offset in range(0, 16, 4)] == (expected)
+            words = [system.debug_read(base + i * 4, 4) for i in range(len(expected))]
+            assert words == expected
 
 
 def test_matmul_shows_replacement_and_output_line_snooping():
@@ -33,17 +34,19 @@ def test_matmul_shows_replacement_and_output_line_snooping():
     image = ELFLoader.from_file(CASE / "main.elf").parse()
     system = System(config, image)
     output = image.symbols["matrix_c"]
+    line_size = config.l1d.line_size
     output_handoff = False
     replaced_valid_line = False
     while not system.finished:
-        before = [live_tags(cache) for cache in system.caches]
+        before = [live_tags_by_set(cache) for cache in system.caches]
         system.step()
-        after = [live_tags(cache) for cache in system.caches]
-        for previous, current in zip(before, after, strict=True):
-            if len(previous) == len(current) == config.l1d.assoc and previous != current:
-                replaced_valid_line = True
+        after = [live_tags_by_set(cache) for cache in system.caches]
+        for prev_sets, curr_sets in zip(before, after, strict=True):
+            for previous, current in zip(prev_sets, curr_sets, strict=True):
+                if len(previous) == len(current) == config.l1d.assoc and previous != current:
+                    replaced_valid_line = True
         active = system.bus.active
-        if active and output <= active.address < output + 16 and active.supplier is not None:
+        if active and output <= active.address < output + line_size and active.supplier is not None:
             output_handoff = True
 
     assert system.stats.bus.tx_BusRd > 0
@@ -53,9 +56,9 @@ def test_matmul_shows_replacement_and_output_line_snooping():
     assert system.stats.check_consistency() == []
 
 
-def live_tags(cache):
-    # This demo's two ways are in a single set.
-    return {line.tag for line in cache.sets[0] if line.state != "I"}
+def live_tags_by_set(cache):
+    """Valid tags in every cache set so config changes cannot silently hide evictions."""
+    return tuple({line.tag for line in cache_set if line.state != "I"} for cache_set in cache.sets)
 
 
 def test_matmul_is_race_free_but_the_counter_lights_the_real_warning():

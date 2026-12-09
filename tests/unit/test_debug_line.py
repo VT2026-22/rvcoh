@@ -37,17 +37,23 @@ def test_elf_without_debug_info_has_no_line_table():
 
 
 @pytest.mark.parametrize(
-    "directory",
-    ["scenarios/two_harts", "scenarios/hello_harts", "isa_tests/rv32im"],
+    ("directory", "stem"),
+    [
+        ("scenarios/two_harts", "main"),
+        ("scenarios/hello_harts", "main"),
+        ("scenarios/matmul", "main"),
+        ("scenarios/matmul", "race"),
+        ("isa_tests/rv32im", "main"),
+    ],
 )
-def test_rebuilt_example_maps_main_to_repository_source(directory):
+def test_rebuilt_example_maps_main_to_repository_source(directory, stem):
     source_dir = f"programs/{directory}"
-    image = ELFLoader.from_file(ROOT / source_dir / "main.elf").parse()
+    image = ELFLoader.from_file(ROOT / source_dir / f"{stem}.elf").parse()
     table = image.line_table
     assert table is not None
     main_line = table.lookup(image.symbols["main"])
     assert main_line is not None
-    assert main_line.path == f"{source_dir}/main.c"
+    assert main_line.path == f"{source_dir}/{stem}.c"
     for line in table.lines:
         if line is not None:
             assert line.path.startswith("programs/")

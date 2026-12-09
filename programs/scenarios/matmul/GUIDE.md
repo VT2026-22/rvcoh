@@ -45,11 +45,14 @@ $flags = @(
   "-fdebug-prefix-map=$($PWD.Path.Replace('\', '/'))=."
 )
 riscv-none-elf-gcc @flags -Wall -Wextra -I programs/runtime -S "$d/main.c" -o "$d/main.s"
-riscv-none-elf-gcc @flags -Wl,--gc-sections -T programs/runtime/link.ld `
+riscv-none-elf-gcc @flags "-Wl,--gc-sections" -T programs/runtime/link.ld `
   programs/runtime/crt0.S programs/runtime/mini_lib.c "$d/main.s" -o "$d/main.elf"
+riscv-none-elf-gcc @flags -Wall -Wextra -I programs/runtime -S "$d/race.c" -o "$d/race.s"
+riscv-none-elf-gcc @flags "-Wl,--gc-sections" -T programs/runtime/link.ld `
+  programs/runtime/crt0.S "$d/race.s" -o "$d/race.elf"
 ```
 
-`-g` 讓 pygame 能顯示目前執行的 C 行。重編後重新驗證測試與表中的 cycle。
+`-g` 與 `-fdebug-prefix-map` 讓 pygame 能顯示目前執行的 C 行且不帶本機絕對路徑（D065）。重編後請用 `riscv-none-elf-objdump --dwarf=rawline` 與 `pytest` 重新驗證路徑與表中的 cycle。
 
 ## 上台顯示與競態對照
 - 32 B、16 B/line、2-way 是**報告專用**設定，不改預設 1024 B。兩個輸入加一個輸出共三條 line，所以一個 2-way set 已能在 46 拍出現容量替換；用大矩陣不會讓此觀察更清楚。
@@ -58,7 +61,6 @@ riscv-none-elf-gcc @flags -Wl,--gc-sections -T programs/runtime/link.ld `
 
 ```powershell
 python -m ui programs/scenarios/matmul/race.elf --config programs/scenarios/matmul/config.yaml
-wsl -d Ubuntu -- bash programs/scenarios/matmul/build-race.sh
 ```
 
-競態對照的附檔由 GNU `riscv64-unknown-elf-gcc` 以 RV32IMA/ILP32 編譯，含 DWARF。若重編不同版本，先重驗 cycle。
+兩支 ELF 皆以專案統一的 xPack `riscv-none-elf-gcc` 15.2.0-1 編譯（含相對路徑 DWARF 資訊）。若改版重編，請先重驗 cycle。
