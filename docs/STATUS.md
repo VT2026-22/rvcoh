@@ -43,6 +43,7 @@
 7. **M3.4 L1 表格（PR #31）**：依 D067 列出所有 set / way，標示本 cycle 的變化與畫面外的變化，並支援 PgUp / PgDn。
 8. **M2.5 數值切換與高亮（PR #33）**：H / V 切換、MISS / UPGRADE 與 lost update 提示（D068、D069）。
 9. **M2.6 Hart 格與 L1 格分開（PR #34）**：2 核上下、1 核與 3～4 核左右（D070）。
+10. **M6.8 matmul 情境（張毓倫，PR #36）**：2×2 矩陣 false sharing 與獨立 `race.elf` 競態對照，以 xPack GCC 15.2.0-1 編譯並加入相對路徑 DWARF 測試。
 
 ## 待決定
 - ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。

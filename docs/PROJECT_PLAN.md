@@ -436,6 +436,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M6.5 | S5 MESI vs. MOESI | 未開始 | | | | | | |
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
+| M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 審查中 | 張毓倫 | 楊凱鈞（review） | 2026-12-09 | | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
 | M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | RQ 前置 |
 | M7.1 | RQ1 False sharing | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
 | M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
