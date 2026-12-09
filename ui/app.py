@@ -8,7 +8,7 @@ System's public methods.
 Keys: Space step one cycle, Enter run / pause, B back one cycle, R reset,
 + / - run faster / slower, Tab or 1-4 choose the detailed Hart, PgUp / PgDn
 scroll the L1 tables, H switch hex / decimal, V list all L1 lines or only
-valid ones, Esc quit.
+valid ones, [ / ] page DMEM, Home first DMEM page, Esc quit.
 
 After every cycle a RaceWatch looks for lost updates (D068); the header
 shows the latest one and how many there were since the last reset.
@@ -28,16 +28,17 @@ import pygame
 from rvcoh.config import Config
 from rvcoh.elf_loader import ELFImage
 from rvcoh.system import System
+from ui.bus_panel import BusPanel
 from ui.cache_panel import CachePanel, snapshot
 from ui.core_panel import CorePanel, SourceFiles
 from ui.layout import make_layout
+from ui.memory_panel import draw_memory, page_count
 from ui.race_watch import Before, Race, RaceWatch
 from ui.theme import (
     BACKGROUND,
     DIM_TEXT,
     ERROR_TEXT,
     FRAMES_PER_SECOND,
-    LINE_HEIGHT,
     PADDING,
     RACE_TEXT,
     WINDOW_SIZE,
@@ -71,6 +72,8 @@ class App:
         cache_panel = CachePanel(image.symbols, dmem.base_address, dmem.end_address)
         self.core_panel = CorePanel(image.line_table, sources, cache_panel)
         self.display = Display()  # hex / decimal, L1 scroll and race marks
+        self.bus_panel = BusPanel()
+        self.memory_page = 0
         self._start_race_watch()
         self._remember_cycle()  # to mark registers and L1 lines changed this cycle
         self.running = False  # run mode: step every frame until paused or finished
@@ -95,6 +98,7 @@ class App:
         if self.message or self.system.finished:
             self.running = False
         if not self.message:
+            self.bus_panel.observe(self.system.bus, self.system.cycle)
             self.race_watch.observe(self.system.cycle, before, self.system.harts)
 
     def back(self) -> None:
@@ -109,6 +113,7 @@ class App:
     def reset(self) -> None:
         """Start the program again from cycle 0."""
         self.system = System(self.config, self.image)
+        self.bus_panel.recent.clear()
         self._start_race_watch()
         self._remember_cycle()
         self.running = False
@@ -149,6 +154,8 @@ class App:
         elif key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
             step = SCROLL_ROWS if key == pygame.K_PAGEDOWN else -SCROLL_ROWS
             self.display.scroll = max(self.display.scroll + step, 0)
+        elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_HOME):
+            self._page_memory(key)
         elif key == pygame.K_h:
             self.display.decimal = not self.display.decimal
         elif key == pygame.K_v:
@@ -159,6 +166,14 @@ class App:
         elif pygame.K_1 <= key <= pygame.K_4:
             self.select(key - pygame.K_1)
         return True
+
+    def _page_memory(self, key: int) -> None:
+        if key == pygame.K_HOME:
+            self.memory_page = 0
+        else:
+            step = 1 if key == pygame.K_RIGHTBRACKET else -1
+            last = page_count(self.system.dmem.size) - 1
+            self.memory_page = min(max(0, self.memory_page + step), last)
 
     def _start_race_watch(self) -> None:
         """A fresh RaceWatch; the panels read its marked words through `display`."""
@@ -202,8 +217,10 @@ class App:
         self.display.scroll = actual_scroll
         for hart_id, rect in layout.summaries:
             self.core_panel.draw_summary(surface, fonts, rect, self.system.harts[hart_id])
-        self._draw_placeholder(surface, fonts, layout.bus, "BUS", "bus_panel: M4.4")
-        self._draw_placeholder(surface, fonts, layout.memory, "DMEM", "memory_panel: M2.3")
+        self.bus_panel.draw(surface, fonts, layout.bus, self.system.bus, self.system.cycle)
+        draw_memory(
+            surface, fonts, layout.memory, self.system, self.memory_page, self.display.decimal
+        )
 
     def _previous_cache(self, hart_id: int):
         """The L1 snapshot of one cycle ago; None without caches (golden model)."""
@@ -238,13 +255,6 @@ class App:
             f"Possible race #{race.number} @{race.cycle}: "
             f"H{race.winner} overwrote H{race.loser} at {where}"
         )
-
-    def _draw_placeholder(self, surface, fonts: Fonts, rect, title: str, note: str) -> None:
-        """A panel that a later milestone fills in."""
-        draw_panel(surface, rect)
-        x, y = rect.left + PADDING, rect.top + PADDING
-        draw_text(surface, fonts.title, title, (x, y))
-        draw_text(surface, fonts.text, note, (x, y + 2 * LINE_HEIGHT), DIM_TEXT)
 
 
 def run_window(app: App, title: str) -> None:
