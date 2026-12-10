@@ -110,6 +110,7 @@ python -m ui
 - 把 `protocol` 改成 `MESI` 再跑一次，確認 L1 狀態出現 `E`。
 - 在 `main.c` 故意刪掉一個分號（記得改回來）→ `Compile`，確認訊息框出現紅色的 `error:` 行與行號。
 - 把 `l1d.size` 設為 `64 B`、`line_size` 設為 `64 B`（assoc 2）→ `Compile and run`，確認訊息框顯示 `l1d.size must hold at least one set`，不開 pygame。
+- 各按一次 Program 與 GCC 的 `Browse...`、`Load YAML...`、`Save YAML...`（存到 `build/`），確認對話框能開啟、選的檔案會填入或載入。
 - 關掉入口再執行 `python -m ui`，確認程式、GCC 路徑與表單的值都還在。
 
 ### 直接開 pygame 畫面
