@@ -75,6 +75,7 @@ volatile int y RVCOH_ALIGNED;
 
 - **`.bss` 由 ELF loader 清零**：program header 中 `p_memsz > p_filesz` 的部分填 0。`crt0` 不清 `.bss`，因為所有 hart 同時執行 `crt0`，各核一起清會互相覆蓋已開始使用的變數。
 - 編譯時要一起連結 `crt0.S`、`mini_lib.c` 與程式本身；指令見各測資的 `GUIDE.md`（M0.3）。
+- **UI 入口的編譯（M2.7，D071）：** `ui/toolchain.py` 用 §1 的參數加 `-g`、`-Wall -Wextra`、兩種寫法的 `-fdebug-prefix-map`，在專案根目錄以**一次** gcc 呼叫連結 `crt0.S`、`mini_lib.c` 與使用者的 C 檔（不產生 `.s`），輸出到 `build/<名稱>.elf`（git 忽略；`main.c` 以所在資料夾命名）。commit 的情境 ELF 仍照各 `GUIDE.md` 的兩步驟編譯。專案外的 C 檔在行號表中保留絕對路徑，只在編譯的那台電腦看得到原始碼。
 
 ### 6.1 ELF loader 與目前 CLI
 

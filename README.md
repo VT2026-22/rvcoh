@@ -90,7 +90,30 @@ python -m rvcoh disasm <檔案.elf>
 
 範例程式與說明在 `programs/scenarios/<情境>/` 與 `programs/isa_tests/`，每個資料夾的 `GUIDE.md` 有執行指令與預期輸出。
 
-pygame 畫面（M2 進行中，目前只有版面骨架與按鍵）：
+### UI 入口（建議從這裡開始）
+
+```powershell
+python -m ui
+```
+
+會開啟一個設定視窗：
+
+1. **Scenario**：選一個情境，會自動帶入它的 `main.c` 與 `config.yaml`。也可以在 **Program** 選任何 `.c` 檔，或直接選已編好的 `.elf`（不編譯）。
+2. **GCC**：留空就用 PATH 上的 `riscv-none-elf-gcc`；找不到時按 `Browse...` 選 `riscv-none-elf-gcc.exe`（例如 `C:\xpack\xpack-riscv-none-elf-gcc-15.2.0-1\bin\`）。
+3. **config 表單**：每個欄位對應 `docs/config.md` 的一列。`Load YAML...` 載入、`Save YAML...` 另存（寫出全部欄位）、`Defaults` 回到預設值。
+4. **Compile** 只編譯；**Compile and run** 編譯後開啟 pygame 畫面。GCC 的錯誤（紅）與警告（橙）顯示在下方訊息框，config 不合法時也會在這裡說明。關掉 pygame 視窗會回到入口，可以改設定再跑一次。
+
+編譯結果放在 `build/<名稱>.elf`；GCC 路徑、上次的程式與表單的值記在 `build/launcher.json`（都不進 git）。
+
+手動驗證入口：
+- 選 `two_harts` → `Compile and run`，確認 pygame 畫面出現兩個 Hart；關掉後入口重新出現，表單的值不變。
+- 把 `protocol` 改成 `MESI` 再跑一次，確認 L1 狀態出現 `E`。
+- 在 `main.c` 故意刪掉一個分號（記得改回來）→ `Compile`，確認訊息框出現紅色的 `error:` 行與行號。
+- 把 `l1d.size` 設為 `64 B`、`line_size` 設為 `64 B`（assoc 2）→ `Compile and run`，確認訊息框顯示 `l1d.size must hold at least one set`，不開 pygame。
+- 各按一次 Program 與 GCC 的 `Browse...`、`Load YAML...`、`Save YAML...`（存到 `build/`），確認對話框能開啟、選的檔案會填入或載入。
+- 關掉入口再執行 `python -m ui`，確認程式、GCC 路徑與表單的值都還在。
+
+### 直接開 pygame 畫面
 
 ```powershell
 python -m ui programs/scenarios/two_harts/main.elf --config programs/scenarios/two_harts/config.yaml
