@@ -512,6 +512,6 @@
   3. **判斷 bug 是否觸發**：mutant 在被改的列第一次被用到前與正確 protocol 完全相同，所以用正確 protocol 跑同一組設定與 seed 的涵蓋率來判斷。通過表分開列出「沒觸發」與「觸發了卻沒抓到」。
   4. 壓力測試的 L1 配置包含 32 與 64-byte line（D076 要求的 line size 掃描）；三個 protocol 使用同一批隨機程式。
   5. **不納入 #40 的 litmus 測試**（理由見 D076）。
-  6. 發現 checker 看不到「留在 cache 裡、從未被讀到的舊資料」（MOESI `O` 不供應的 mutant 有 1 次觸發後沒被抓到）。**本次不修改 checker**；是否加入「每條有效 line 都等於影子記憶體」的檢查，另行決定。
+  6. 發現 checker 看不到「留在 cache 裡、從未被讀到的舊資料」（MOESI `O` 不供應的 mutant 有 1 次觸發後沒被抓到）。**本次不修改 checker**，改在 VAL-7 壓力測試中（`experiments/` 內）每個 cycle 檢查「每條有效 line 都等於影子記憶體」：它抓得到那一次，而正確的 protocol 在 600 次、約 155 萬個 cycle 中都是 0。是否把它升級為 checker 的正式檢查，另行決定。
 - **理由：** (1) 不可能發生的列放進目標，涵蓋率永遠到不了 100%，數字會失去意義。(2) 只在 cache 與匯流排換掉 protocol、checker 保留正確的版本，會高估 checker 的能力，因為真實的 protocol bug 也會改變 checker 推導出的 invariant。(3) 若只看「抓到幾次」，沒觸發的執行會被誤當成 checker 漏看。(6) 加強 checker 會改變 cache_and_bus.md §3.10 的規格，屬於設計變更，需要另外討論。
 - **替代方案：** (a) 涵蓋率以全部列為目標，在報告中解釋差額。(b) checker 保留正確的 protocol（較容易抓到 bug，但不代表真實情況）。(c) 每個 mutant 只跑到第一次被抓到為止（較快，但看不出偵測率與漏看）。

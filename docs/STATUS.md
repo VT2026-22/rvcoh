@@ -44,5 +44,5 @@
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）。
 - S5 旗標同步可沿用 `producer_consumer` workload 的一般 load / store（SC）。
-- checker 是否加入「每條有效 cache line 都等於影子記憶體」的每 cycle 檢查（M7.8 發現的盲點，D079 第 6 點；要改 cache_and_bus.md §3.10）。
+- checker 是否加入「每條有效 cache line 都等於影子記憶體」的每 cycle 檢查（M7.8 發現的盲點，D079 第 6 點；要改 cache_and_bus.md §3.10）。目前只在 VAL-7 壓力測試中做，正確 protocol 下 0 次違反。
 - M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。
