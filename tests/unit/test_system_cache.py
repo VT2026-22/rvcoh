@@ -79,9 +79,13 @@ def test_mesi_is_available():
     assert type(make_protocol("MESI")).__name__ == "MESI"
 
 
-def test_unimplemented_protocol_is_reported():
-    with pytest.raises(ValueError, match="not implemented yet"):
-        make_protocol("MOESI")
+def test_moesi_is_available():
+    assert type(make_protocol("MOESI")).__name__ == "MOESI"
+
+
+def test_unknown_protocol_is_reported():
+    with pytest.raises(ValueError, match="unknown protocol"):
+        make_protocol("MOSI")
 
 
 def test_functional_step_is_refused_with_an_l1():
