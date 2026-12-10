@@ -36,7 +36,12 @@ from experiments.common import (
     write_csv,
 )
 from experiments.val_correctness.coverage import build_recorded, coverage_rows
-from experiments.val_correctness.mutants import mutant_jobs, run_mutant_job, summarize_mutants
+from experiments.val_correctness.mutants import (
+    mark_triggered,
+    mutant_jobs,
+    run_mutant_job,
+    summarize_mutants,
+)
 from experiments.val_correctness.stress import run_stress, stress_jobs
 from rvcoh.checker import CoherenceViolation
 from rvcoh.config import Config
@@ -296,10 +301,11 @@ def run_all(pool) -> tuple[list, list, list, list]:
     sweep_rows = add_counts(
         program_counts, pool.map(check_job, make_jobs()), lambda r: r["protocol"]
     )
-    stress_rows = add_counts(
-        stress_counts, pool.map(run_stress, stress_jobs()), lambda r: r["protocol"]
-    )
+    stress_results = pool.map(run_stress, stress_jobs())
+    stress_rows = add_counts(stress_counts, stress_results, lambda r: r["protocol"])
+    run_counts = {(r["protocol"], r["geometry"], r["seed"]): c for r, c in stress_results}
     mutant_rows = pool.map(run_mutant_job, mutant_jobs())
+    mark_triggered(mutant_rows, run_counts)
     coverage = []
     for protocol in PROTOCOLS:
         sources = {"stress": stress_counts[protocol], "programs": program_counts[protocol]}

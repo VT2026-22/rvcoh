@@ -6,7 +6,7 @@ from #40). Each changes exactly one row of a protocol table.
 
 import pytest
 
-from experiments.val_correctness.mutants import MUTANTS, run_mutant_job, which_check
+from experiments.val_correctness.mutants import MUTANTS, mark_triggered, run_mutant_job, which_check
 from experiments.val_correctness.stress import run_stress
 from rvcoh.checker import CoherenceViolation
 
@@ -35,3 +35,15 @@ def test_which_check_names_the_check():
     assert which_check(writer) == "state check: Single-Writer"
     assert which_check(owner) == "state check: single owner"
     assert which_check(ValueError("bus")).startswith("other: ValueError")
+
+
+def test_a_run_counts_as_triggered_only_if_the_real_protocol_used_the_row():
+    """The evict-M mutant on a one-set L1: the real MESI run evicts M lines."""
+    index = next(i for i, m in enumerate(MUTANTS) if m[1].__name__ == "MesiEvictDropsDirty")
+    row = run_mutant_job((index, SMALL, 0))
+    stress_row, counts = run_stress(("MESI", SMALL, 0))
+    key = (row["protocol"], row["geometry"], row["seed"])
+    mark_triggered([row], {key: counts})
+    assert row["row_ran"] and row["caught_by"]
+    mark_triggered([row], {key: {}})  # no eviction of M in this (made-up) run
+    assert not row["row_ran"]

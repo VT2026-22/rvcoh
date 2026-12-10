@@ -115,19 +115,25 @@ class MoesiEvictDropsOwned(MOESI):
         return super().on_evict(state)
 
 
-# (protocol name the workload runs under, mutant class, the one changed row)
+# (protocol the workload runs under, mutant class, the changed row, its coverage key)
+# A mutant behaves exactly like the real protocol until its changed row is
+# first used, so the real protocol's coverage of the same run tells whether
+# the bug was triggered at all (coverage.py keys).
 MUTANTS = (
-    ("MSI", MsiUpgradeKeepsShared, "snoop S BusUpgr -> S"),
-    ("MSI", MsiModifiedIgnoresRead, "snoop M BusRd -> M"),
-    ("MESI", MesiEvictDropsDirty, "evict M -> no write-back"),
-    ("MSI", MsiReadForgetsWriteBack, "snoop M BusRd -> S without write-back"),
-    ("MSI", MsiReadExclusiveNoSupply, "snoop M BusRdX -> I without supplying"),
-    ("MESI", MesiExclusiveIgnoresRead, "snoop E BusRd -> E"),
-    ("MESI", MesiFillIgnoresShared, "fill BusRd shared -> E"),
-    ("MOESI", MoesiOwnedNoSupply, "snoop O BusRd -> O without supplying"),
-    ("MOESI", MoesiOwnedIgnoresUpgrade, "snoop O BusUpgr -> O"),
-    ("MOESI", MoesiEvictDropsOwned, "evict O -> no write-back"),
-)
+    ("MSI", MsiUpgradeKeepsShared, "snoop S BusUpgr -> S", ("snoop", "S", "BusUpgr")),
+    ("MSI", MsiModifiedIgnoresRead, "snoop M BusRd -> M", ("snoop", "M", "BusRd")),
+    ("MESI", MesiEvictDropsDirty, "evict M -> no write-back", ("evict", "M")),
+    ("MSI", MsiReadForgetsWriteBack, "snoop M BusRd -> S without write-back",
+     ("snoop", "M", "BusRd")),
+    ("MSI", MsiReadExclusiveNoSupply, "snoop M BusRdX -> I without supplying",
+     ("snoop", "M", "BusRdX")),
+    ("MESI", MesiExclusiveIgnoresRead, "snoop E BusRd -> E", ("snoop", "E", "BusRd")),
+    ("MESI", MesiFillIgnoresShared, "fill BusRd shared -> E", ("fill", "BusRd", True)),
+    ("MOESI", MoesiOwnedNoSupply, "snoop O BusRd -> O without supplying",
+     ("snoop", "O", "BusRd")),
+    ("MOESI", MoesiOwnedIgnoresUpgrade, "snoop O BusUpgr -> O", ("snoop", "O", "BusUpgr")),
+    ("MOESI", MoesiEvictDropsOwned, "evict O -> no write-back", ("evict", "O")),
+)  # fmt: skip
 
 
 def which_check(error: Exception) -> str:
@@ -145,7 +151,7 @@ def which_check(error: Exception) -> str:
 def run_mutant_job(job: tuple[int, tuple[int, int, int], int]) -> dict:
     """Run the stress workload once with one mutant; report what caught it, if anything."""
     index, geometry, seed = job
-    protocol, mutant_class, changed_row = MUTANTS[index]
+    protocol, mutant_class, changed_row, _ = MUTANTS[index]
     programs = stress_programs(geometry, seed)
     with mock.patch("rvcoh.system.make_protocol", lambda _name: mutant_class()):
         system = build_system(programs, stress_mapping(protocol, geometry, seed))
@@ -179,18 +185,33 @@ def mutant_jobs() -> list[tuple[int, tuple[int, int, int], int]]:
     ]
 
 
+def mark_triggered(rows: list[dict], run_counts: dict) -> None:
+    """Add row_ran to each mutant run: did the real protocol use the changed row?
+
+    run_counts maps (protocol, geometry text, seed) to that stress run's coverage.
+    """
+    keys = {mutant_class.__name__: key for _, mutant_class, _, key in MUTANTS}
+    for row in rows:
+        counts = run_counts[(row["protocol"], row["geometry"], row["seed"])]
+        row["row_ran"] = counts.get(keys[row["mutant"]], 0) > 0
+
+
 def summarize_mutants(rows: list[dict]) -> list[dict]:
-    """One line per mutant: how many runs caught it, and by which check."""
+    """One line per mutant: runs, runs that triggered the bug, and what caught it."""
     table = []
-    for protocol, mutant_class, changed_row in MUTANTS:
+    for protocol, mutant_class, changed_row, _ in MUTANTS:
         mine = [r for r in rows if r["mutant"] == mutant_class.__name__]
+        triggered = [r for r in mine if r["row_ran"]]
         checks = Counter(r["caught_by"] for r in mine if r["caught_by"])
+        missed = [f"{r['geometry']} seed {r['seed']}" for r in triggered if not r["caught_by"]]
         table.append(
             {
                 "item": "VAL-6",
                 "program": f"{mutant_class.__name__} ({protocol}: {changed_row})",
                 "runs": len(mine),
+                "triggered_runs": len(triggered),
                 "caught_runs": sum(checks.values()),
+                "missed_after_trigger": "; ".join(missed),
                 "caught_by": "; ".join(f"{name} x{n}" for name, n in checks.most_common()),
             }
         )
