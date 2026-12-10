@@ -470,7 +470,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
 | M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
-| M7.0 | `run_headless`、`programs/workloads/` | 進行中 | 楊凱鈞 | | 2026-12-14 | | #42 | 驗證前置；只需支援 M7.1、M7.2、M7.5、M7.7 用到的參數（D072）。`run_headless`、CLI `--headless`、`experiments/common.py`（MET-6 輸出）、workload 參數慣例（D078）；MET-8 不加 ROI（D077）。各 workload 隨使用它的 RQ 一起加入 |
+| M7.0 | `run_headless`、`programs/workloads/` | 完成 | 楊凱鈞 | | 2026-12-14 | 2026-12-14 | #42 | 驗證前置；只需支援 M7.1、M7.2、M7.5、M7.7 用到的參數（D072）。`run_headless`、CLI `--headless`、`experiments/common.py`（MET-6 輸出）、workload 參數慣例（D078）；MET-8 不加 ROI（D077）。各 workload 隨使用它的 RQ 一起加入 |
 | M7.1 | RQ1 False sharing（趨勢驗證） | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
 | M7.2 | RQ2 Protocol 比較（趨勢驗證） | 未開始 | | | | | | 只用 S4、S5 的程式（D072）；MOESI 部分等 M5.4 |
 | M7.3 | RQ3 Lock 寫法 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |
