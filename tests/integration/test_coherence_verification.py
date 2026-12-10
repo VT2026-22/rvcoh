@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import random
 import time
 
@@ -31,10 +30,7 @@ from rvcoh.system import System
 LITMUS_GEOMETRIES = ((32, 16, 1), (64, 16, 2), (256, 16, 2))
 STRESS_GEOMETRIES = ((32, 16, 1), (64, 16, 2), (128, 32, 2))
 SEEDS = tuple(range(20))
-# MOESI arrives with M5.4 (#43); until this branch is rebased onto it, skip MOESI.
-HAS_MOESI = importlib.util.find_spec("rvcoh.protocols.moesi") is not None
-NEEDS_MOESI = pytest.mark.skipif(not HAS_MOESI, reason="MOESI is added by M5.4 (#43)")
-STRESS_PROTOCOLS = ("MSI", "MESI", pytest.param("MOESI", marks=NEEDS_MOESI))
+STRESS_PROTOCOLS = ("MSI", "MESI", "MOESI")
 
 
 # ---- Pillar 1: Classic Multi-Core Litmus Tests (MP, CoRR, SB) ---------------
@@ -227,7 +223,6 @@ def _owner_with_sharers(system: System) -> bool:
     return any(states.count("O") == 1 and states.count("S") >= 2 for states in holders.values())
 
 
-@NEEDS_MOESI
 @pytest.mark.parametrize("geometry", (*STRESS_GEOMETRIES, (128, 16, 4)))
 def test_moesi_four_core_stress_shares_owned_lines(geometry: tuple[int, int, int]) -> None:
     """MOESI's key case, one O plus several S copies, only happens with 3+ cores.

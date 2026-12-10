@@ -15,6 +15,7 @@ from rvcoh.memory import DMEM_BASE
 from rvcoh.system import System
 
 ADDI_X5_7 = 0x00700293  # addi x5, x0, 7
+ADDI_X5_9 = 0x00900293  # addi x5, x0, 9
 SW_X5 = 0x0050A023  # sw   x5, 0(x1)
 LW_X6 = 0x0000A303  # lw   x6, 0(x1)
 SPIN = 0x0000006F  # jal zero, 0: loop here forever
@@ -74,6 +75,26 @@ def test_evicting_an_owned_line_writes_it_back():
     assert system.caches[1].state_of(DMEM_BASE) == "S"
     assert system.dmem.read(DMEM_BASE, 4) == 7
     assert system.stats.total("writebacks_evict") == 1
+    assert system.stats.check_consistency() == []
+
+
+@pytest.mark.parametrize("writer", [0, 1], ids=["owner", "sharer"])
+def test_upgrade_of_an_owned_line_transfers_write_permission(writer):
+    """An owner or sharer can acquire M without writing the old value to DMEM."""
+    programs = [PRODUCER, CONSUMER]
+    delay = 24 if writer == 0 else 10  # both writers wait until the first read finishes
+    programs[writer] = programs[writer][:-1] + [NOP] * delay + [ADDI_X5_9, SW_X5, SPIN]
+    system = make_system("MOESI", programs)
+    system.run(100)
+
+    assert system.harts[1].read_reg(6) == 7
+    assert system.caches[writer].state_of(DMEM_BASE) == "M"
+    assert system.caches[1 - writer].state_of(DMEM_BASE) == "I"
+    assert system.stats.bus.tx_BusUpgr == 1
+    assert system.stats.bus.c2c_transfers == 1
+    assert system.stats.total("writebacks_snoop") == 0
+    assert system.dmem.read(DMEM_BASE, 4) == 0
+    assert system.debug_read(DMEM_BASE, 4) == 9
     assert system.stats.check_consistency() == []
 
 
