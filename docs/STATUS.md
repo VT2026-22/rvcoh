@@ -4,7 +4,7 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
 **最後更新：** 2026-12-10
-**目前里程碑：** M0、M1、M3 的結案已由 #41 合併；M2 的 M2.7 已由 #38 合併，里程碑待補登；M4、M5 進行中，M7.0 由 #42 送審。
+**目前里程碑：** M0、M1、M3 已結案；M2 的 M2.7 已由 #38 合併，里程碑待補登；M4 進行中；M5.4 已由 #43 合併；M7.0 已由 #42 合併，M7.1 由 #44 送審。
 
 ## 目前狀態
 - #39 的驗證範圍調整已隨 #41 合併。#42 提供 `run_headless()`、CLI `--headless`、MET-6 CSV 與 ELF workload 參數覆寫。
@@ -18,7 +18,7 @@
 - **Hart 狀態機（M4.7，D062，#25）**：`Hart.state` = `IDLE` / `EXECUTE` / `WAIT_BUS` / `EXITED`，`tick()` 照 architecture.md §3.1 的表格前進，`exited` / `stalled` 由 `state` 推得。
 - **golden model**：`use_cache=False` 改為功能式（D062）：每 cycle 每核 `step()` 一整條指令、直接 Bus 立即讀寫 DMEM、不計時間，不建立 cache 觀測元件；以 `debug_read()` 比較完整邏輯記憶體（含 dirty L1），two_harts / rv32im 的 registers、記憶體、exit code 與各核輸出皆一致，不要求 cycle 或跨核輸出順序相同。
 - **執行邊界**：分段 `run()` / `step()` 可續跑，busy 快照不重複累加；一次量測對應一個 System，重新量測請建立新 System。初始資料隨 ELFImage 載入，直接改 DMEM 不會同步 Checker。
-- 預設 protocol 為 MSI（D057）；可選 MESI（#26），#43 新增 MOESI（M5.4）。#42 的 headless 批次執行與 CSV 匯出已合併。
+- 預設 protocol 為 MSI（D057）；可選 MESI（#26）與 MOESI（#43）。#44 使用 #42 的 headless 批次執行與 CSV 匯出驗證 RQ1，掃描三種 protocol、16／32／64-byte line 與兩種計數器擺放。
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
@@ -33,7 +33,7 @@
 - 其餘：`ui/`、`programs/scenarios/` 若還有中文註解再整理（`rvcoh/` 已改完）。
 
 ## 下一步
-1. 驗證並審查 #43 的 MOESI 轉移表、所有權轉移與四核心壓力測試。#38 的 M2.7 與 M2 里程碑待補登。
+1. #44 的 pytest（2146 通過、4 跳過）、Ruff、RQ1 的 72 筆掃描與繪圖均已通過，待審查。#38 的 M2.7 與 M2 里程碑待補登。
 2. 各 workload 隨使用它的驗證項目加入。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
