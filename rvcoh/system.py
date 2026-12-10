@@ -22,6 +22,7 @@ from rvcoh.hart import MEMORY_WIDTHS, Hart
 from rvcoh.memory import DataMemory, InstructionMemory
 from rvcoh.miss_classifier import MissClassifier
 from rvcoh.protocols.mesi import MESI
+from rvcoh.protocols.moesi import MOESI
 from rvcoh.protocols.msi import MSI
 from rvcoh.snoop_bus import SnoopBus
 from rvcoh.stats import Stats
@@ -34,7 +35,7 @@ def make_protocol(name: str):
     if name == "MESI":
         return MESI()
     if name == "MOESI":
-        raise ValueError("protocol MOESI is not implemented yet (M5.4); use MSI or MESI")
+        return MOESI()
     raise ValueError(f"unknown protocol {name!r}")
 
 
