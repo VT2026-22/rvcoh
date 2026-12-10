@@ -38,7 +38,6 @@ class BusRequest:
     selected_cycle: int | None = None
     ready_cycle: int | None = None  # cycle in which the Hart may continue
     done: bool = False
-    cancelled: bool = False  # set by Hart.reset(); the bus then drops the request
 
 
 class SnoopBus:
@@ -103,8 +102,6 @@ class SnoopBus:
             if request is None:
                 continue
             self.queue[hart_id] = None
-            if request.cancelled:
-                continue
             self.last_selected = hart_id
             self._carry_out(request, cycle)
             self.active = request

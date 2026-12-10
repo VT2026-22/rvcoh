@@ -110,8 +110,9 @@ class System:
         return any(hart.exited and hart.exit_code != 0 for hart in self.harts)
 
     def step(self) -> None:
-        """Advance one cycle."""
-        self._check_cycle_limit()
+        """Advance one cycle; at system.max_cycles nothing more runs (D061)."""
+        if self._at_cycle_limit():
+            return  # every Hart exited by the limit: stay at this cycle
         self.cycle += 1
         try:
             if self.use_cache:
@@ -125,18 +126,21 @@ class System:
         finally:
             if self.stats is not None:
                 self.stats.record_stop(self.cycle)
-        self._check_cycle_limit()
+        self._at_cycle_limit()  # raises right away if this was the last cycle and work is left
 
-    def _check_cycle_limit(self) -> None:
-        """Stop an unfinished run at the configured global cycle limit."""
+    def _at_cycle_limit(self) -> bool:
+        """Return True at the configured limit; raise TimeoutError if a Hart still runs."""
         limit = self.config.system.max_cycles
-        if limit is not None and self.cycle >= limit and not self.finished:
+        if limit is None or self.cycle < limit:
+            return False
+        if not self.finished:
             pending = ", ".join(
                 f"Hart {h.hart_id} PC=0x{h.pc:08x}" for h in self.harts if not h.exited
             )
             raise TimeoutError(
                 f"cycle {self.cycle}: system.max_cycles={limit} reached; unfinished: {pending}"
             )
+        return True
 
     def _tick_harts(self) -> None:
         """Retire at most one instruction per Hart and count only successful write-backs."""

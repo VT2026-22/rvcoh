@@ -133,5 +133,5 @@
 - `system.stats.to_dict()` 讀系統／匯流排／總計，`hart_rows()` 讀各核，`check_consistency()` 回傳交叉檢查錯誤清單（空 list 表示通過）。`run_headless()` 與 CLI `--headless` 執行到結束並讀取這些結果；CSV 由 `experiments/common.py` 依 MET-6 輸出（M7.0）。
 - `instructions` 在成功 write-back 時計數，含 ECALL exit；失敗的指令不 retire。ECALL write 的 debug read 不計為 load、不影響 miss 分類；eviction 的 `WriteBack` 與 snoop write-back 分開統計。
 - 關閉 Checker 仍保留 Stats / MissClassifier。無 cache 的 `use_cache=False` 僅作獨立功能 golden model，`stats=None`，不把直接 DMEM 存取偽記成 L1 hit / miss。
-- 初始測資應放入 ELFImage 再建立 System，確保 Checker 的影子記憶體包含初值；執行中直接改 `system.dmem` 不會同步 Checker。重新量測請建立新 System；單核 reset 不是整個 run 的 reset。
+- 初始測資應放入 ELFImage 再建立 System，確保 Checker 的影子記憶體包含初值；執行中直接改 `system.dmem` 不會同步 Checker。重新量測請建立新 System；單核 reset 不是整個 run 的 reset。Hart 等匯流排時不能 reset（D081），所以 Stats 不會留下沒有後續的排隊紀錄。`Hart` 的 `stats` 與 `classifier` 必須一起給：miss 一定要帶分類（§3 交叉檢查 1、2）。
 - 整合測試覆蓋 §3 的交叉檢查、不同 cache 大小／line size／assoc、延遲抖動、Checker 開關、分段續跑與多 cycle 指令；golden 比對僅使用不依賴跨核交錯順序的案例。

@@ -49,7 +49,7 @@ def queued_requests(bus: SnoopBus) -> list[BusRequest]:
     for offset in range(1, count + 1):
         hart = (bus.last_selected + offset) % count
         request = bus.queue[hart]
-        if request is not None and not request.cancelled:
+        if request is not None:
             waiting.append(request)
     return waiting
 

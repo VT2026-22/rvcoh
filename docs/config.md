@@ -58,7 +58,7 @@
 - **`bus` section（D036）：** 放匯流排傳輸的延遲。`bus.c2c_latency` 由 `l1d.c2c_latency` 移過來（它描述的是匯流排傳輸，不是 cache 本身），新增 `bus.upgrade_latency`；`dmem.latency` 留在 `dmem`。
 - **`system.seed`、`bus.latency_jitter`（D043）。**
 - **取代的舊規則（D059）：** ~~不提供 `system.max_cycles`；上限放 config 或函式參數待實作時再定。~~
-- **新規格（D061）：** 上限放 config 的 `system.max_cycles`，預設 `null`（Python `None`），代表不設上限；啟用時填正整數，不使用浮點 `inf`。以 `System.cycle` 計算整次執行，分段呼叫 `run(steps)` 不重置上限；`step()` 也受限制。最後允許的 cycle 若全部 Hart exit，正常結束；否則立即拋 `TimeoutError`，不執行下一 cycle。這是 timeout，不證明 deadlock。
+- **新規格（D061）：** 上限放 config 的 `system.max_cycles`，預設 `null`（Python `None`），代表不設上限；啟用時填正整數，不使用浮點 `inf`。以 `System.cycle` 計算整次執行，分段呼叫 `run(steps)` 不重置上限；`step()` 也受限制，達上限後不再前進。最後允許的 cycle 若全部 Hart exit，正常結束，之後呼叫 `step()` 停在該 cycle；否則立即拋 `TimeoutError`，不執行下一 cycle。這是 timeout，不證明 deadlock。
 - `--steps` / `run(steps)` 仍是本次執行的步數預算：未達全域上限時，用完只暫停；不另外提供函式的 max_cycles 參數。
 - **狀態：** 定案（D036、D043、D059、D061）
 

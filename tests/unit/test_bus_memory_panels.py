@@ -51,15 +51,13 @@ def test_bus_history_tracks_transfers_and_rebuilds_after_back(app):
     assert not app.bus_panel.recent
 
 
-def test_queue_shows_next_request_first_and_skips_cancelled(app):
+def test_queue_shows_next_request_first(app):
     bus = app.system.bus
     h0 = bus.enqueue(0, app.system.dmem.base_address, "read")
     h1 = bus.enqueue(1, app.system.dmem.base_address + 4, "write")
     assert queued_requests(bus) == [h0, h1]
     bus.last_selected = 0
     assert queued_requests(bus) == [h1, h0]
-    h1.cancelled = True
-    assert queued_requests(bus) == [h0]
 
 
 def test_memory_pages_cover_the_last_word_without_overrun(app):

@@ -50,7 +50,7 @@ main：讀取 config 與 ELF
 |---|---|
 | `System(config, image, *, use_cache=True)` | 接收已建立的 Config 與 ELFImage，建立共享 memory、檢查 stack、載入；`use_cache=True` 時依 `system.protocol` 建立 protocol、每核一個 L1 與 SnoopBus（MSI、MESI、MOESI），否則用直接 Bus（golden model）；再 reset 所有 Hart。 |
 | `cycle` | 全域 cycle，初值為 0；元件不維護各自獨立的時鐘。 |
-| `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中 → 可選 Checker（cache_and_bus.md §3.1；Event 尚未接上），結尾更新 Stats 快照。無 cache：依 Hart ID 呼叫每核的 `step()`，各完成一整條指令，此時 cycle 只代表「第幾輪」（D062）。每核最多完成一條指令。直接呼叫即使全部 exit 仍推進時間。 |
+| `step() -> None` | 推進 1 cycle。有 cache：匯流排完成 → 依 Hart ID 推進每核 → 匯流排選中 → 可選 Checker（cache_and_bus.md §3.1；Event 尚未接上），結尾更新 Stats 快照。無 cache：依 Hart ID 呼叫每核的 `step()`，各完成一整條指令，此時 cycle 只代表「第幾輪」（D062）。每核最多完成一條指令。未設上限時，直接呼叫即使全部 exit 仍推進時間；達 `system.max_cycles` 後不再前進（D061）。 |
 | `stats` / `classifiers` / `checker` | 有 cache 時為統計、每核分類器、可選檢查器；無 cache 時分別為 `None`、`[]`、`None`，保留獨立 golden model 路徑。 |
 | `debug_read(address, size) -> int` | 依 PF-8（D056）讀出程式此刻看到的值：dirty 的 L1 副本優先於 DMEM。不改任何狀態，給 UI、測試、golden model。 |
 | `run(steps: int) -> int` | 最多執行指定額外 cycles，所有 Hart exit 即提前停止，回傳本次實際推進 cycles。0 不執行，負值報 ValueError；分段步數不重置 config 的全域 max_cycles。 |
@@ -62,7 +62,7 @@ main：讀取 config 與 ELF
 再次呼叫 `run()` 會接續現有狀態，不清 memory、不 reset；已全部結束時回傳 0。
 非零結束碼不會阻止其他 Hart 繼續執行。一般執行錯誤直接向呼叫端拋出，停止本 cycle 後續 Hart；cycle 已前進，先前完成的 memory / Hart 變化不回滾。
 EBREAK 依 ISA-6 / D060 在 execute 立即拋 `RuntimeError`（含 Hart ID / PC）；不區分 UI / headless，不前進 PC、不 retire、不設定正常 exit。它是 breakpoint 中止，不等同於 `System.failed` 所表示的非零 exit code。
-所有 Hart 都在 `WAIT_BUS` 時，System 仍推進匯流排。本次 steps 用完且未達全域上限可續跑；`system.max_cycles` 預設 `None` 不設上限，指定正整數後，達上限而仍有 Hart 未 exit 則拋 `TimeoutError`，不是 deadlock 判定（D061）。上限由 `step()` 統一檢查，恰於最後允許的 cycle 全部 exit 不報錯；未完成則在更新 Stats 後報錯，不多跑一個 cycle，保留在途交易與狀態。既有指令例外不被 timeout 覆蓋。
+所有 Hart 都在 `WAIT_BUS` 時，System 仍推進匯流排。本次 steps 用完且未達全域上限可續跑；`system.max_cycles` 預設 `None` 不設上限，指定正整數後，達上限而仍有 Hart 未 exit 則拋 `TimeoutError`，不是 deadlock 判定（D061）。上限由 `step()` 統一檢查，恰於最後允許的 cycle 全部 exit 不報錯，之後再呼叫 `step()` 也停在該 cycle、不前進；未完成則在更新 Stats 後報錯，不多跑一個 cycle，保留在途交易與狀態。既有指令例外不被 timeout 覆蓋。
 
 ```python
 config = load_config(config_path)
@@ -79,7 +79,7 @@ cycles = system.run(256)
 - ECALL write 為執行環境服務：execute 以無時序 debug read 取得 buffer bytes 快照（PF-8，D056），write-back 才輸出並回傳長度；不送 Bus request，不額外 stall；程式本身的 load / store 不受影響。
 - 匯流排 `complete()` 標記 `done` 的同一個 cycle，Hart 就重新存取 L1 並寫回；該 Hart 下一個 cycle 才開始下一條指令。
 - 例：C=1、`dmem.latency`=3，cycle 1 load miss 並被選中，cycles 2–3 等待，cycle 4 完成與寫回，cycle 5 開始下一條指令。
-- 存取 L1 前檢查 alignment / DMEM 範圍；錯誤包含 Hart / PC / address，不入列、不寫回，Hart 停在 `EXECUTE`（下次 tick 會再試一次）。Hart reset 會取消自己的待處理交易、清空未完成指令、回到 `IDLE`；不清 memory、不重設 System 時鐘。執行錯誤原樣往外拋，不回滾。
+- 存取 L1 前檢查 alignment / DMEM 範圍；錯誤包含 Hart / PC / address，不入列、不寫回，Hart 停在 `EXECUTE`（下次 tick 會再試一次）。Hart reset 會清空未完成指令、回到 `IDLE`；不清 memory、不重設 System 時鐘。在 `WAIT_BUS` 時呼叫 `reset()` 拋 `RuntimeError`、不改任何狀態（D081）；要從頭開始請建立新的 System。執行錯誤原樣往外拋，不回滾。
 - 無 cache 的 golden model 不計時間：每個 cycle 每核用 `step()` 跑完一整條指令，load / store 立即讀寫 DMEM。它只用來比對最終記憶體、registers、exit code 與各核輸出（PLAN §7），cycle 數沒有時間意義（D062）。
 
 ### 3.1 Hart 狀態機（D062）
