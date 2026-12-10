@@ -81,6 +81,13 @@ def test_missing_gcc_is_reported_not_raised(project):
     assert "cannot run GCC" in result.log
 
 
+def test_build_path_conflict_is_reported(project):
+    (project / "build").touch()
+    result = compile_c(project / "main.c", GCC_NAME, project)
+    assert not result.ok and result.elf is None
+    assert "cannot create" in result.log
+
+
 @needs_gcc
 @pytest.mark.parametrize("num_cores", [1, 2])
 def test_compiled_program_runs_and_names_relative_sources(project, num_cores):

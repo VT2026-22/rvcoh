@@ -96,9 +96,12 @@ def gcc_command(gcc: str, source: Path, elf: Path, root: Path) -> list[str]:
 def compile_c(source: Path, gcc: str, root: Path) -> CompileResult:
     """Compile and link one C file; on failure the log holds GCC's error messages."""
     elf = output_path(source, root)
-    elf.parent.mkdir(exist_ok=True)
     command = gcc_command(gcc, source, elf, root)
     shown = " ".join(command)
+    try:
+        elf.parent.mkdir(exist_ok=True)
+    except OSError as error:
+        return CompileResult(False, None, f"error: cannot create {elf.parent}: {error}\n")
     try:
         done = subprocess.run(
             command,

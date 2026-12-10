@@ -208,7 +208,11 @@ class Launcher:
             parent=self.window, defaultextension=".yaml", filetypes=[("YAML", "*.yaml")]
         )
         if path:
-            save_yaml(config, Path(path))
+            try:
+                save_yaml(config, Path(path))
+            except OSError as error:
+                self.write_log(f"error: cannot save {path}: {error}\n")
+                return
             self.write_log(f"Saved config {path}\n")
 
     def compile(self) -> CompileResult:
@@ -225,13 +229,18 @@ class Launcher:
             self.write_log(f"error: config: {error}\n")
             return
         result = self.compile()
-        self._remember(config)
+        log = result.log
+        try:
+            self._remember(config)
+        except OSError as error:
+            log += f"warning: cannot save launcher settings: {error}\n"
+            self.write_log(log)
         if not result.ok:
             return
         try:
             app = App(config, ELFLoader.from_file(result.elf.resolve()).parse(), self.root)
         except LOAD_ERRORS as error:
-            self.write_log(result.log + f"error: cannot start the simulation: {error}\n")
+            self.write_log(log + f"error: cannot start the simulation: {error}\n")
             return
         self.window.withdraw()
         try:

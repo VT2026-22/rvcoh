@@ -115,6 +115,25 @@ def test_invalid_config_stops_before_compiling(window, project, monkeypatch):
     assert "error: config: dmem.latency must be at least 1" in view.log.get("1.0", "end")
 
 
+def test_settings_write_failure_still_runs_existing_elf(window, project, monkeypatch):
+    shown = []
+    monkeypatch.setattr(launcher, "run_window", lambda app, title: shown.append(title))
+    (project / "build").touch()
+    view = Launcher(window, project)
+    view.program.set(str(TWO_HARTS_ELF))
+    view.run()
+    assert shown == ["rvcoh - main.elf"]
+    assert "warning: cannot save launcher settings" in view.log.get("1.0", "end")
+
+
+def test_yaml_write_failure_is_shown_in_log(window, project, monkeypatch):
+    missing = project / "missing" / "config.yaml"
+    monkeypatch.setattr(launcher.filedialog, "asksaveasfilename", lambda **kwargs: str(missing))
+    view = Launcher(window, project)
+    view.save_yaml()
+    assert f"error: cannot save {missing}" in view.log.get("1.0", "end")
+
+
 @pytest.mark.skipif(GCC is None, reason=f"{GCC_NAME} is not on PATH")
 def test_compile_error_is_shown_in_red(window, project):
     bad = project / "programs/scenarios/demo/main.c"
