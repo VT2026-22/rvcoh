@@ -7,6 +7,7 @@
 **目前里程碑：** M2 / M3 / M4 進行中。2026-12-08 合併 #27～#34：pygame UI（M2.1、M2.2、M2.4、M2.5、M2.6、M3.4）、AGENTS.md（M0.9）、情境 ELF 重編（M0.3 部分）；2026-12-09 合併 #35、#36（M2.3、M4.4、M6.8）。
 
 ## 目前狀態
+- **M2**：M2.1～M2.6 的實作已合併，追蹤表由 #37 補登。M2.7 啟動入口與追蹤表項目由 #38 送審。
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
 - 開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；驗證：`python -m pytest -q`、`python -m ruff check .`、`python -m ruff format --check .`。
 - **M0**：M0.1（#2）、M0.2 runtime（#4）、M0.4 README（#7）、M0.8 config 文件（#22，D059）完成；M0.3、M0.5 進行中，M0.6 / M0.7 未開始。
@@ -33,7 +34,7 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. 請協作者 review #37（本 PR）與 #38（M2.7 入口）。
+1. 請協作者 review #37（追蹤表補登）與 #38（M2.7 啟動入口）。#38 合併後更新 M2.7 與 M2 里程碑。
 2. M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
