@@ -59,11 +59,16 @@ def test_finished_run_does_not_step_past_the_limit(use_cache):
 
 
 @pytest.mark.parametrize("use_cache", [True, False])
-def test_finished_run_without_a_limit_still_steps(use_cache):
-    system = make_system(EXIT, None, use_cache)
+@pytest.mark.parametrize(("limit", "expected"), [(None, 5), (4, 4)])
+def test_finished_run_can_step_until_the_limit(use_cache, limit, expected):
+    system = make_system(EXIT, limit, use_cache)
     assert system.run(100) == 3
     system.step()
     assert system.cycle == 4
+    system.step()
+    assert system.cycle == expected
+    if use_cache:
+        assert system.stats.cycles == expected
 
 
 def test_timeout_reports_only_harts_that_have_not_exited():

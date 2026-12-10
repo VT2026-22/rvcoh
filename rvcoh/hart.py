@@ -115,6 +115,7 @@ class Hart:
         self.state = IDLE
         self.exit_code = None
         self.pending_result = None
+        self.pending_request = None
         self.remaining_cycles = 0
         self.console.pending.pop(self.hart_id, None)  # reset drops this Hart's unfinished line
 

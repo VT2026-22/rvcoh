@@ -34,7 +34,7 @@
 - 其餘：`ui/`、`programs/scenarios/` 若還有中文註解再整理（`rvcoh/` 已改完）。
 
 ## 下一步
-1. M4.9 送 PR、請一位協作者 review。#50 的 pytest（2206 通過、4 跳過）、Ruff lint 與完整 VAL runner 已通過，runner 結束碼為 0。格式已依 Ruff 輸出修正，待確認格式並審查。#38 的 M2.7 與 M2 里程碑待補登。
+1. #50 已合併。#51 的完整 pytest（2213 通過、4 跳過）與 Ruff 檢查、格式檢查均已通過，待審查。#38 的 M2.7 與 M2 里程碑待補登。
 2. 獨立審查 protocol 轉移表規格，並逐 cycle 手算短程式的時序。
 3. M6 教學情境可沿用 `programs/workloads/` 的程式。
 4. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。

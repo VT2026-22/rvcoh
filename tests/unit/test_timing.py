@@ -170,15 +170,23 @@ def test_reset_is_refused_while_waiting_for_the_bus():
         hart.write_reg(17, 93)  # exit syscall
     system.step()  # both miss: Hart 0 is selected, Hart 1 waits in the queue
     first, second = system.harts
-    assert system.bus.active is first.pending_request
-    assert system.bus.queue[1] is second.pending_request
+    active, queued = first.pending_request, second.pending_request
+    assert system.bus.active is active and system.bus.queue[1] is queued
+    queued_at = system.stats.queued_at[:]
+    selected_at = system.stats.selected_at[:]
+    stats = system.stats.to_dict()
     for hart in system.harts:
         request = hart.pending_request
+        result = hart.pending_result
+        registers = hart.regs[:]
         message = f"Hart {hart.hart_id}, PC=0x00000000: cannot reset while waiting for the bus"
         with pytest.raises(RuntimeError, match=message):
             hart.reset(4, system.dmem.end_address, 2)
         assert hart.state == "WAIT_BUS" and hart.pending_request is request
-        assert hart.read_reg(5) == 42 and hart.pending_result is not None
+        assert hart.pc == 0 and hart.regs == registers and hart.pending_result is result
+    assert system.bus.active is active and system.bus.queue[1] is queued
+    assert system.stats.queued_at == queued_at and system.stats.selected_at == selected_at
+    assert system.stats.to_dict() == stats
     system.run(100)  # the run goes on as if reset() was never called
     assert system.finished and not system.failed and system.debug_read(DMEM_BASE, 4) == 42
     assert system.stats.check_consistency() == []
