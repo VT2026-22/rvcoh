@@ -26,7 +26,9 @@ def test_a_job_passes_every_check():
         "l1d.line_size": 32,
         "l1d.assoc": 2,
     }
-    row = check_job(job)
+    row, counts = check_job(job)
+    assert counts[("snoop", "M", "BusRd")] + counts[("fill", "BusRd", False)] > 0
+    assert ("evict", "I") not in counts  # debug reads are not recorded
     assert row["finished"] and row["checker"] == "pass"
     assert row["cross_check_errors"] == "" and row["golden"] == "same"
     table = summarize([row])
@@ -36,7 +38,7 @@ def test_a_job_passes_every_check():
 
 def test_failed_golden_run_is_reported_separately(monkeypatch):
     monkeypatch.setattr(val_run, "golden_digest", lambda program: None)
-    row = check_job(make_jobs()[0])
+    row, _ = check_job(make_jobs()[0])
     assert row["finished"] and row["golden"] == "failed"
     summary = summarize([row])[0]
     assert summary["golden_failures"] == 1 and summary["golden_mismatches"] == 0

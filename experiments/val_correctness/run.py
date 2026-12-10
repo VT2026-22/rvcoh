@@ -1,14 +1,18 @@
-"""Correctness validation (PLAN §1.4 A): build the pass table for VAL-1 to VAL-5.
+"""Correctness validation (PLAN §1.4 A): the pass table for VAL-1 to VAL-7.
 
-Two parts:
+Four parts:
 - a sweep: every program x protocol x L1 size x line size x associativity,
   with the checker on. Each run must finish with exit code 0, raise no
   coherence violation (VAL-2), pass the metrics cross-checks (VAL-5) and,
   when the program allows it, end with the same memory as the golden
   model (VAL-1);
+- VAL-6: ten mutant protocols, each with one broken table row, run on the
+  stress workload; the table shows how many runs caught each (mutants.py);
+- VAL-7: 4-core random stress under every protocol (stress.py) and the
+  transition-table coverage of the stress runs and of the C programs above
+  (coverage.py);
 - the pytest files behind each VAL item, run once and recorded.
 
-VAL-6 and VAL-7 (fault injection, random stress, coverage) belong to M7.8.
 Results go to results/val/.
 
     python -m experiments.val_correctness.run
@@ -18,6 +22,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from collections import Counter
 from functools import cache
 from multiprocessing import Pool
 from pathlib import Path
@@ -30,10 +35,13 @@ from experiments.common import (
     size_text,
     write_csv,
 )
+from experiments.val_correctness.coverage import build_recorded, coverage_rows
+from experiments.val_correctness.mutants import mutant_jobs, run_mutant_job, summarize_mutants
+from experiments.val_correctness.stress import run_stress, stress_jobs
 from rvcoh.checker import CoherenceViolation
 from rvcoh.config import Config
 from rvcoh.memory import DMEM_BASE
-from rvcoh.system import System, run_headless
+from rvcoh.system import System
 
 OUT_DIR = PROJECT_ROOT / "results" / "val"
 # (name, ELF, cores, workload parameters, golden model applies? - PLAN §7 point 5)
@@ -87,6 +95,9 @@ PYTEST_FILES = {
     "VAL-4": ["tests/unit/test_miss_classifier.py"],
     "VAL-5": ["tests/unit/test_stats.py", "tests/unit/test_stats_resume.py",
               "tests/integration/test_system_monitoring.py"],
+    "VAL-6": ["tests/integration/test_system_monitoring.py",
+              "tests/integration/test_val_fault_injection.py"],
+    "VAL-7": ["tests/integration/test_val_stress_coverage.py"],
 }  # fmt: skip
 
 
@@ -135,8 +146,8 @@ def make_jobs() -> list[dict]:
     return jobs
 
 
-def check_job(job: dict) -> dict:
-    """Run one job with the checker on and report every VAL-1/2/5 result."""
+def check_job(job: dict) -> tuple[dict, dict]:
+    """Run one job with the checker on; return its VAL-1/2/5 row and coverage counts."""
     _, elf, cores, params, golden_applies = next(p for p in PROGRAMS if p[0] == job["program"])
     mapping = base_config(cores)
     mapping["system"]["protocol"] = job["protocol"]
@@ -146,10 +157,12 @@ def check_job(job: dict) -> dict:
         "assoc": job["l1d.assoc"],
     }
     row = dict(job)
+    config, image = Config.from_mapping(mapping), load_image(elf, params)
+    system, recorder = build_recorded(job["protocol"], lambda: System(config, image))
     try:
-        system = run_headless(Config.from_mapping(mapping), load_image(elf, params))
+        system.run_to_end()
     except CoherenceViolation as violation:
-        return {**row, "finished": False, "checker": str(violation)}
+        return {**row, "finished": False, "checker": str(violation)}, dict(recorder.counts)
     row["finished"] = system.finished and not system.failed
     row["exit_codes"] = " ".join(str(h.exit_code) for h in system.harts)
     row["cycles"] = system.cycle
@@ -165,7 +178,7 @@ def check_job(job: dict) -> dict:
             row["golden"] = "same" if memory_digest(system) == expected else "different"
     else:
         row["golden"] = "not run"
-    return row
+    return row, dict(recorder.counts)
 
 
 def summarize(rows: list[dict]) -> list[dict]:
@@ -228,6 +241,72 @@ def validation_failed(sweep_rows: list[dict], pytest_rows: list[dict]) -> bool:
     return sweep_failed or any(row["pytest"] != "pass" for row in pytest_rows)
 
 
+def summarize_stress(rows: list[dict]) -> list[dict]:
+    """VAL-7: one pass-table line per protocol for the random stress runs."""
+    table = []
+    for protocol in PROTOCOLS:
+        mine = [r for r in rows if r["protocol"] == protocol]
+        line = {
+            "item": "VAL-7 stress",
+            "program": f"4-core random stress, {protocol}",
+            "runs": len(mine),
+            "not_finished": sum(not r["finished"] for r in mine),
+            "checker_violations": sum(bool(r["violation"]) for r in mine),
+            "cross_check_failures": sum(bool(r["cross_check_errors"]) for r in mine),
+        }
+        if protocol == "MOESI":
+            line["runs_with_O_and_2_S"] = sum(r["owner_with_sharers_cycles"] > 0 for r in mine)
+        table.append(line)
+    return table
+
+
+def summarize_coverage(coverage: list[dict]) -> list[dict]:
+    """VAL-7: how many reachable table rows each source ran at least once."""
+    table = []
+    for protocol in PROTOCOLS:
+        rows = [r for r in coverage if r["protocol"] == protocol and r["reachable"]]
+        missed = [f"{r['table']} {r['row']}" for r in rows if r["stress"] + r["programs"] == 0]
+        table.append(
+            {
+                "item": "VAL-7 coverage",
+                "program": protocol,
+                "reachable_rows": len(rows),
+                "covered_by_stress": sum(r["stress"] > 0 for r in rows),
+                "covered_by_programs": sum(r["programs"] > 0 for r in rows),
+                "never_covered": "; ".join(missed),
+            }
+        )
+    return table
+
+
+def add_counts(total: dict, rows_and_counts: list, protocol_of) -> list[dict]:
+    """Split (row, counts) results; add each run's counts to total[protocol]."""
+    rows = []
+    for row, counts in rows_and_counts:
+        rows.append(row)
+        for key, value in counts.items():
+            total[protocol_of(row)][key] = total[protocol_of(row)].get(key, 0) + value
+    return rows
+
+
+def run_all(pool) -> tuple[list, list, list, list]:
+    """Run the VAL-1/2/5 sweep, the stress runs and the mutants."""
+    program_counts = {p: {} for p in PROTOCOLS}
+    stress_counts = {p: {} for p in PROTOCOLS}
+    sweep_rows = add_counts(
+        program_counts, pool.map(check_job, make_jobs()), lambda r: r["protocol"]
+    )
+    stress_rows = add_counts(
+        stress_counts, pool.map(run_stress, stress_jobs()), lambda r: r["protocol"]
+    )
+    mutant_rows = pool.map(run_mutant_job, mutant_jobs())
+    coverage = []
+    for protocol in PROTOCOLS:
+        sources = {"stress": stress_counts[protocol], "programs": program_counts[protocol]}
+        coverage += coverage_rows(protocol, {k: Counter(v) for k, v in sources.items()})
+    return sweep_rows, stress_rows, mutant_rows, coverage
+
+
 def main() -> int:
     sweep = {
         "programs": [p[0] for p in PROGRAMS],
@@ -238,16 +317,25 @@ def main() -> int:
     }
     meta = make_meta(sweep)
     with Pool(4) as pool:
-        rows = pool.map(check_job, make_jobs())
+        sweep_rows, stress_rows, mutant_rows, coverage = run_all(pool)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     pytest_rows = run_pytest()
-    pass_table = summarize(rows) + pytest_rows
-    write_csv(OUT_DIR / "runs.csv", rows)
+    pass_table = (
+        summarize(sweep_rows)
+        + summarize_mutants(mutant_rows)
+        + summarize_stress(stress_rows)
+        + summarize_coverage(coverage)
+        + pytest_rows
+    )
+    write_csv(OUT_DIR / "runs.csv", sweep_rows)
+    write_csv(OUT_DIR / "stress.csv", stress_rows)
+    write_csv(OUT_DIR / "mutants.csv", mutant_rows)
+    write_csv(OUT_DIR / "coverage.csv", coverage)
     write_csv(OUT_DIR / "pass_table.csv", pass_table)
     (OUT_DIR / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     for line in pass_table:
         print(line)
-    return int(validation_failed(rows, pytest_rows))
+    return int(validation_failed(sweep_rows, pytest_rows))
 
 
 if __name__ == "__main__":
