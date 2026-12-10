@@ -1,7 +1,7 @@
 """The RV32 integer ALU, including the M multiply/divide unit."""
 
-WORD_BITS = 32  # RV32 的 register 位元數
-WORD_MASK = (1 << WORD_BITS) - 1  # 保留低 32 bits
+WORD_BITS = 32  # register width of RV32
+WORD_MASK = (1 << WORD_BITS) - 1  # keep the low 32 bits
 M_OPS = {"MUL", "MULH", "MULHSU", "MULHU", "DIV", "DIVU", "REM", "REMU"}
 ALU_OPS = (
     set(
@@ -9,7 +9,7 @@ ALU_OPS = (
         "ADDI SLTI SLTIU XORI ORI ANDI SLLI SRLI SRAI".split()
     )
     | M_OPS
-)  # 交給 ALU 處理的已支援指令
+)  # supported instructions handled by the ALU
 
 
 def signed(value: int, bits: int = WORD_BITS) -> int:

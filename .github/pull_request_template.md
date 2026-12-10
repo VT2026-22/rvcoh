@@ -11,7 +11,7 @@
 - [ ] 已 rebase 到最新 `main`
 - [ ] `python -m pytest -q` 全過
 - [ ] `ruff check . && ruff format --check .` 全過
-- [ ] 改了 `programs/` → 已重跑 `python tools/build_programs.py` 並 commit 新的 `.elf`
+- [ ] 改了 `programs/` → 已依該測資的 `GUIDE.md` 重新編譯並 commit 新的 `.elf`
 - [ ] 新檔案 ≤ 400 行、函式 ≤ 40 行，檔頭有 docstring
 - [ ] **已填 `docs/PROJECT_PLAN.md` §6.1 追蹤表**（狀態、實際完成日、PR 編號、協作者）
 - [ ] 已更新 `docs/STATUS.md`

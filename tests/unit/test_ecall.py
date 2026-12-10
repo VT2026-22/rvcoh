@@ -23,7 +23,7 @@ def hart():
     core = Hart(2, InstructionMemory(32), Bus(DataMemory(64)))
     core.reset(16, core.dmem.end_address, 3)
     core.imem.write(16, 0x00000073, 4)
-    core.imem.write(20, 0x00100293, 4)  # addi x5, x0, 1；exit 後不可執行
+    core.imem.write(20, 0x00100293, 4)  # addi x5, x0, 1; must not run after exit
     return core
 
 

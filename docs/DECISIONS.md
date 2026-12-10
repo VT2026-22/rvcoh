@@ -442,3 +442,49 @@
 - **理由：** tkinter 是 Python 內建，有現成的檔案對話框、下拉選單與可捲動文字框；用 pygame 自己畫輸入框與檔案選擇，程式碼多很多，也更難讓學生看懂。驗證只寫一份，表單、YAML 和 headless 實驗的錯誤訊息才會一致。只收一個 C 檔，與現有情境（一個 `main.c`）的做法相同，介面與錯誤訊息最簡單。
 - **替代方案：** pygame 畫入口畫面；可選多個 `.c` 檔；表單只在記憶體中、不讀寫 YAML；ELF 輸出在 C 檔旁邊（會弄髒 `programs/`，且要決定是否 commit）。
 - **限制：** tkinter 與 pygame 都沒有開 DPI 感知，高 DPI 螢幕上由 Windows 放大，看起來略糊，但兩個視窗的大小一致。
+
+## D072 — 2026-12-10 — 研究問題改為模擬器驗證；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做
+- **提出者：** 楊凱鈞
+- **狀態：** 草稿，一位 reviewer 同意後即可合併（同一般 PR 的規則）。編號暫用 D072（D071 已由 #38 使用），撞號時後合併的人改用下一個編號。
+- **決定：**
+  1. PLAN §1.4 的研究問題改為「模擬器驗證」，分兩部分。**正確性驗證**（VAL-1～VAL-5）：golden model 一致、checker 零違規、轉移表逐列符合規格、miss 分類與手算一致、統計交叉檢查成立；彙整成一張通過表（M7.7）。D076 再加入 VAL-6、VAL-7，並把正確性驗證分成四層。**趨勢驗證**：保留 RQ1（false sharing）、RQ2（protocol 比較，只用 S4、S5 的程式）、RQ5（L1 容量與 miss 組成），每個 RQ 先寫下預測與出處，只判斷方向是否一致。
+  2. RQ3（lock 寫法）與 RQ4（核心數擴展）移到 M8 選做。RQ1、RQ2、RQ5 沿用原編號，不重新編號，避免改動 cache_and_bus.md、metrics.md 與舊決策中的引用。
+  3. A 擴充（LR/SC、AMO，M5.1）、`rvcoh.h` 的 lock / barrier（M5.2）與 S3（M6.3）移到 M8 選做，追蹤表狀態改為 `暫停`、保留原編號。M5 只剩 MOESI（M5.4）。主線 ISA 為 RV32IM（含已實作的 FENCE）。
+  4. 編譯參數維持 `-march=rv32ima`，已 commit 的 ELF 不必重編；主線程式不使用 `__atomic` 與 A 指令，誤用時 decoder 會報不支援的指令。
+  5. isa.md 的 ISA-2～ISA-4、ISA-7 與 platform.md 的 PF-1b、PF-3、PF-4 的規格維持定案（D073、D074），只是實作改為選做；之後要做 A 擴充時直接照規格實作，不必再討論。
+- **理由：** 截至 2026-12-10，M7 完全沒開始，M5.1、M5.2 是最長的依賴鏈（A 擴充 → lock / barrier → S3 / RQ3）。正確性驗證大部分已經有測試，只差彙整；RQ1、RQ5 不需要 A 擴充，RQ2 只差 MOESI。縮減後主線剩 MOESI、`run_headless`、情境與驗證，可以平行分工。驗證也比「量化效能」更符合本專案的定位：模擬器時序是簡化的，本來就只能做相對比較（PLAN §1.4 限制）。
+- **影響：**
+  - 需要跨核同步的程式（例如 S5 的生產者 / 消費者）改用一般 load / store 的旗標同步。這在本模擬器是正確的：記憶體模型是 sequential consistency（D002：in-order、無 store buffer、atomic bus）。具體寫法在做 S5 時決定並寫進該情境的 GUIDE。
+  - golden model（PLAN §7 第 5 點）在主線只適用於各核只寫自己區域、或以旗標同步的程式；「lock / AMO 保護的計數器」要等 A 擴充。
+  - PLAN §1.2 的 RV32IMA、§1.5 的範圍、§6 的 M5～M8 內容與完成條件一併修改。
+- **替代方案：** (a) 維持 RQ1～RQ5：工作量最大，M5.1 → M5.2 → RQ3 的依賴鏈難以在期限內完成。(b) 只砍 RQ3、RQ4，保留 A 擴充與 S3：S3 是很好的教學情境，但只為一個情境做 11 條指令、4 項 ISA 決定與 lock / barrier，成本太高；主線完成後仍可在 M8 補做。(c) 整個 M7 刪除、只做教學：失去「畫面上看到的現象可信」的證據，報告缺少驗證段落。
+
+## D073 — 2026-12-10 — platform.md 全部定案：PF-1b、PF-3、PF-4 照原建議
+- **提出者：** 楊凱鈞（照文件原建議定案，M0.6）
+- **決定：** (1) PF-1b：`mark_begin` / `mark_end` 用 rvcoh 自訂的 `a7 = 0x1000` / `0x1001`，`a0` = 標記編號。(2) PF-3：`spin_lock_tas`、`spin_lock_ttas` 用 `__atomic_exchange_n`，`spin_lock_lrsc` 用 inline asm 的 `lr.w` / `sc.w`，`spin_unlock` 用 `__atomic_store_n`（表格見 platform.md）。(3) PF-4：sense-reversing centralized barrier，計數器與 sense 旗標各佔一個 64-byte 區塊。三項都在 M5.2 實作。PLAN §2.3、§2.5 縮成摘要，以 platform.md 為準。
+- **理由：** 三項都有寫好的建議且沒有人提出異議；它們只影響尚未開始的 M5.2，先定案可以讓 M0 結案，實作時不必再討論。大編號不會和 Linux 呼叫衝突；LR/SC 用 inline asm 是因為 `__atomic_compare_exchange` 產生的序列依 GCC 版本而變。
+- **替代方案：** 留到 M5.2 開工時再決定（M0 無法結案）；標記改用 CSR 讀 cycle（本專案不做 CSR）。
+
+## D074 — 2026-12-10 — isa.md 全部定案：ISA-2～ISA-4、ISA-7 照原建議，ISA-5 照現有實作
+- **提出者：** 楊凱鈞（M0.7）
+- **決定：** (1) ISA-2：reservation 範圍是一條 cache line；本 hart 執行 SC、該 line 被其他核 invalidate 或被 evict、本 hart 對其他位址再做 LR 時失效；SC 時已失效就立即失敗、不上匯流排。(2) ISA-3：LR 當一般讀（`op="read"`）。(3) ISA-4：AMO 一律以 `op="write"` 存取，取得權限後在同一 cycle 完成讀–改–寫。(4) ISA-7：golden model 以 line 大小的位址範圍當 reservation，其他 hart 寫入該範圍即失效。(5) ISA-5：逐指令 cycle 表就是 `rvcoh/config.py` 的 `INSTRUCTION_CYCLES`（原名 `STUB_INSTRUCTION_CYCLES`，不再是暫用），每條 1 cycle；**不提供 YAML 欄位**。
+- **理由：** (1)～(4) 有寫好的建議，只影響 M5.1，先定案讓 M0 結案。(5) 照現有實作：沒有任何情境或實驗需要改指令耗時；PLAN §8 的延遲敏感度測試改的是 `dmem.latency` 等 config 欄位。少一個 YAML 欄位，config 表單、驗證與文件都比較簡單；真的需要時在 Python 改 `hart.instruction_cycles`，或另開決策加欄位。
+- **替代方案：** ISA-3 讓 LR 直接要求寫入權限（SC 必定 hit，較接近真實實作，但 protocol 要多一種 op）；ISA-5 開一個 `instructions:` YAML section（mnemonic → cycles），要多寫驗證與表單，目前沒有使用者。
+
+## D075 — 2026-12-10 — M0 收尾：Event 欄位移到 M4.8；不做 `tools/build_programs.py`
+- **提出者：** 楊凱鈞
+- **決定：** (1) M0.5 原本包含「architecture.md 的 Event 欄位」。`events.py` 已拆為 M4.8（見追蹤表），Event 欄位改由 M4.8 實作時寫進 architecture.md；M0.5 以「architecture.md 與現有實作一致」結案。(2) README 與 PR 模板原本預告由 `tools/build_programs.py` 統一編譯所有程式，這支腳本不做；每支程式依自己的 `GUIDE.md` 重編（AGENTS.md 本來就這樣規定），PR 模板的檢查項目跟著改。
+- **理由：** (1) 先寫欄位、之後才實作，欄位很可能要改；和 `events.py` 一起設計比較準。(2) 各測資的編譯參數不同（例如 rv32im 用 `-march=rv32im`、matmul 另編 `race.elf`），GUIDE 已經寫清楚；統一腳本要另外維護一份清單，好處不大。
+- **替代方案：** 現在先猜 Event 欄位（之後很可能要改）；寫 `build_programs.py` 讀取各 GUIDE 的指令（要解析 Markdown，不直白）。
+
+## D076 — 2026-12-10 — 正確性驗證分四層，新增 VAL-6 故障注入與 VAL-7 隨機壓力測試加涵蓋率
+- **提出者：** 楊凱鈞；VAL-6 (b) 與 VAL-7 的方法來自張毓倫的 #40
+- **狀態：** 草稿，隨 D072 一起，一位 reviewer 同意後即可合併。
+- **決定：**
+  1. PLAN §1.4 A 的正確性驗證分成四層：判斷依據可信（VAL-1、VAL-6）、實作符合規格（VAL-3～VAL-5）、測得夠深（VAL-7）、報告用的執行沒有出錯（VAL-2）。
+  2. 新增 **VAL-6 checker 故障注入**：植入錯誤資料與 protocol bug（測試用的 protocol 類別），每一個都必須被 checker 抓到。
+  3. 新增 **VAL-7 隨機壓力測試與轉移表涵蓋率**：4 核隨機、混合寬度的存取集中在少數共享 line，用很小的 L1 並開啟抖動，checker 零違規；`docs/protocols/<p>.md` 中每個可達且非「報錯」的列至少要跑到一次。涵蓋率表保留零次列，README 說明排除理由；可達的零次列列為覆蓋缺口。涵蓋率在測試裡記錄，不改 `rvcoh/`。
+  4. VAL-2 的參數掃描加入 line size。litmus 測試只當補充，若採用須讓各核錯開起跑，並確認所有允許的結果都出現過。
+  5. 追蹤表新增 M7.8（VAL-6、VAL-7），以 #40 為基礎；M7.7 輸出通過表與涵蓋率表。
+- **理由：** D072 的 VAL-1～VAL-5 只用真正的 C 程式。這些程式的存取模式溫和、競爭少，checker 零違規的說服力有限，而且沒有證明 checker 本身會抓錯。#40 的隨機壓力測試與故障注入補上這兩點，但「跑了很多 cycle」不等於「跑到了各種情況」：檢查 #40 時發現，SB litmus 在 20 個 seed × 3 組 cache 參數下，16 組結果全部是 `(1, 1)`，只測到一種交錯。所以用轉移表涵蓋率來衡量「測得夠深」：它和 VAL-3 的規格表同一張，報告裡可以直接寫成「N 列中跑到 N 列，零違規」。
+- **替代方案：** (a) 只用 D072 的 VAL-1～VAL-5：成本最低，但無法回應「checker 會不會根本沒在檢查」「測試是不是沒跑到少見的情況」。(b) 只用 #40 的手寫程式：抓 bug 的能力較強，但沒有驗證 demo 與 RQ 實際跑的 C 程式，也沒有經過編譯器與 ELF 流程。(c) 對轉移表每一列自動產生 bug 版本並計算 mutation score：最嚴謹，但工作量較大，列為 M8 選做。

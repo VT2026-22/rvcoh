@@ -11,7 +11,7 @@ from rvcoh.memory import DataMemory, InstructionMemory
 def hart():
     core = Hart(2, InstructionMemory(32), Bus(DataMemory(64)))
     core.imem.write(0, 0x73, 4)
-    core.imem.write(4, 0x00100293, 4)  # addi x5, x0, 1；write 後繼續執行
+    core.imem.write(4, 0x00100293, 4)  # addi x5, x0, 1; runs after write
     core.dmem.write_bytes(core.dmem.base_address + 1, b"hello\n")
     core.write_reg(17, 64)
     core.write_reg(10, 1)

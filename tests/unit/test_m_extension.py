@@ -3,14 +3,14 @@
 import pytest
 
 from rvcoh.bus import Bus
-from rvcoh.config import STUB_INSTRUCTION_CYCLES
+from rvcoh.config import INSTRUCTION_CYCLES
 from rvcoh.decoder import decode, disassemble
 from rvcoh.hart import Hart
 from rvcoh.memory import DataMemory, InstructionMemory
 
 OPS = ("MUL", "MULH", "MULHSU", "MULHU", "DIV", "DIVU", "REM", "REMU")
 MASK = 0xFFFFFFFF
-# 每列依 OPS 順序列出 unsigned 32-bit 預期值，不用被測 ALU 產生答案。
+# Expected unsigned 32-bit results per row, in OPS order (not made by the ALU under test).
 VECTORS = [
     (7, 3, (21, 0, 0, 0, 2, 2, 1, 1)),
     (-7, 3, (0xFFFFFFEB, MASK, MASK, 2, 0xFFFFFFFE, 0x55555553, MASK, 0)),
@@ -69,7 +69,7 @@ def test_m_uses_its_own_cycles_and_commits_once(funct3, op, duration):
     assert hart.tick(duration).op == op
     assert hart.read_reg(3) == VECTORS[0][2][funct3] and hart.pc == 4
     assert hart.pending_result is None and hart.state == "IDLE"
-    assert STUB_INSTRUCTION_CYCLES[op] == 1
+    assert INSTRUCTION_CYCLES[op] == 1
 
 
 @pytest.mark.parametrize("funct3,op", list(enumerate(OPS)))

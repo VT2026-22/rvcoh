@@ -36,8 +36,8 @@
 - 數值超出範圍報 `ValueError`。
 
 ### 指令 cycle 設定（不屬本文件）
-- 每條指令的基本執行 cycle 數屬 isa.md ISA-5（D028）。YAML 格式尚未定義，歸 M0.7 處理（D059），本文件不列欄位。
-- 目前只有 Python 層的 `STUB_INSTRUCTION_CYCLES`（48 條非 atomic 指令各為 1），Hart 複製成自己的 `instruction_cycles`；每次開始指令時驗證其值為正整數。
+- 每條指令的基本執行 cycle 數屬 isa.md ISA-5（D028）。**不提供 YAML 欄位**（D074）。
+- 表格是 Python 層的 `INSTRUCTION_CYCLES`（48 條非 atomic 指令各為 1），Hart 複製成自己的 `instruction_cycles`；每次開始指令時驗證其值為正整數。
 
 ## 2. 各項規格
 

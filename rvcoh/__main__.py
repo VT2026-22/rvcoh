@@ -10,8 +10,8 @@ from rvcoh.decoder import decode, disassemble
 from rvcoh.elf_loader import PF_X, ELFImage, ELFLoader
 from rvcoh.system import System
 
-DEFAULT_STEPS = 0  # 預設只載入與 reset；--steps 指定 cycle 上限
-INSTRUCTION_BYTES = 4  # 目前只反組譯 32-bit instruction
+DEFAULT_STEPS = 0  # load and reset only; --steps sets a cycle limit
+INSTRUCTION_BYTES = 4  # only 32-bit instructions are disassembled
 
 
 def print_disassembly(image: ELFImage) -> None:

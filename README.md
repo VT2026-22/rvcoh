@@ -1,6 +1,6 @@
 # rvcoh：RISC-V 多核心 L1 Cache Coherence 教學模擬器
 
-多顆 RV32IMA 核心跑 C 程式（GCC → ELF），每核一個 private L1 D-cache，透過 snooping bus 維持 coherence（MSI / MESI / MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。同一個模擬器也以無畫面模式做研究實驗（RQ1–RQ5）。
+多顆 RV32IM 核心跑 C 程式（GCC → ELF），每核一個 private L1 D-cache，透過 snooping bus 維持 coherence（MSI / MESI / MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。同一個模擬器也以無畫面模式驗證自己的正確性，並確認量測趨勢與教科書的預測一致（PROJECT_PLAN §1.4）。
 
 - 整體規劃：[docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - 目前進度：[docs/STATUS.md](docs/STATUS.md)
@@ -76,7 +76,7 @@ python -m rvcoh run $env:TEMP/two_harts.elf --config programs/scenarios/two_hart
 ```
 最後一行應印出 `[hart 0] My Hart ID: 0`、`[hart 1] My Hart ID: 1` 與 `Program exited: all Harts finished.`。
 
-之後會由 `tools/build_programs.py`（M0.3）統一編譯所有程式；完成前先用上面的指令。
+每支程式的完整編譯指令寫在它的 `GUIDE.md`（D075）。
 
 ### 裝好之後
 在 [PROJECT_PLAN.md](docs/PROJECT_PLAN.md) §6.1 追蹤表 M0.4 的「備註」登記你的名字與 `riscv-none-elf-gcc --version` 的版本，讓大家知道誰的環境可以重編 ELF。

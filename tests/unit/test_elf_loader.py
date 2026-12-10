@@ -106,7 +106,7 @@ def test_non_load_header_is_ignored():
 
 def test_read_only_data_uses_dmem_and_vaddr():
     blob = make_elf([(16, b"\x13\0\0\0", 4, 5), (DMEM_BASE + 8, b"abc\0", 4, 4)])
-    struct.pack_into("<I", blob, 96, 0)  # p_paddr 不取代執行時的 p_vaddr
+    struct.pack_into("<I", blob, 96, 0)  # p_paddr does not replace p_vaddr at run time
     image = ELFLoader(blob).parse()
     imem, dmem = InstructionMemory(32), DataMemory(32)
     image.load_into(imem, dmem, stack_bytes=0)

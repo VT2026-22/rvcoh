@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：部分實作**——48 條非 atomic 指令已完成 Decode / 反組譯與 Hart 處理（含 M、FENCE、ECALL exit / write、EBREAK 拋錯）。EBREAK 依 ISA-6 / D060 處理；A extension 本次不實作。
+> **狀態：全部定案、部分實作**——ISA-1～ISA-7 已定案（D022、D028、D060、D074）。48 條非 atomic 指令已完成 Decode / 反組譯與 Hart 處理（含 M、FENCE、ECALL exit / write、EBREAK 拋錯）；A extension 的規格依 ISA-2～ISA-4、ISA-7，實作為選做（M5.1，D072）。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 目標支援清單（共 59 條）
+## 1. 目標支援清單（共 59 條；主線 48 條，A 擴充 11 條為選做，D072）
 
 每條指令的目前實作狀態見本文最下方 [§4](#4-逐條指令實作狀態)。
 
@@ -25,7 +25,7 @@
 | 暫存器運算 | `ADD` `SUB` `SLL` `SLT` `SLTU` `XOR` `SRL` `SRA` `OR` `AND` | 10 | |
 | 系統 | `FENCE` `ECALL` `EBREAK` | 3 | `programs/isa_tests/rv32im/`（FENCE / ECALL）；`tests/unit/test_ebreak.py` |
 | M 乘除法 | `MUL` `MULH` `MULHSU` `MULHU` `DIV` `DIVU` `REM` `REMU` | 8 | `programs/isa_tests/rv32im/` |
-| A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | |
+| A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | 選做（D072） |
 
 **不支援**（遇到 → 停止並報錯，顯示 hart、PC、指令 word）：C extension（壓縮指令）、CSR 指令（`Zicsr`）、`FENCE.I`、特權指令。
 
@@ -90,7 +90,7 @@
 - 除以零、溢位依規格處理，**不產生例外**：`DIV`/`DIVU` 除以 0 → 全 1；`REM`/`REMU` 除以 0 → 被除數；`DIV` 的 −2³¹ ÷ −1 → −2³¹、`REM` → 0。（每一條都要有 isa_test。）
 - A 指令的 `aq` / `rl` 位元解碼並顯示在反組譯中，但不影響行為（模擬器已是循序一致）。
 
-## 3. 實作選擇（已定案與待決定）
+## 3. 實作選擇（全部定案）
 
 ### ISA-1 未對齊存取
 - **選項：** A. 停止並報錯（hart、PC、位址）。B. 支援，跨 line 時拆成兩次存取。
@@ -101,28 +101,28 @@
 
 ### ISA-2 LR/SC 的 reservation 規則
 - **問題：** 規格把 reservation 的範圍與失效條件留給實作。**這會直接影響 RQ3 的 LR/SC 結果。**
-- **建議：**
+- **規格：**
   - 範圍 = 一條 cache line（與真實實作一致，也能展示 coherence 與 LR/SC 的關係）。
   - 失效條件：本 hart 執行任何 SC；該 line 被其他核的 `BusRdX` / `BusUpgr` invalidate；該 line 被 evict；本 hart 對其他位址再做 LR（只保留一個 reservation）。
   - SC 執行時 reservation 已失效 → 立即失敗（`rd = 1`），**不上匯流排**。
   - SC 需要上匯流排（例如 line 在 S）→ stall；重新存取 L1 時（cache_and_bus.md §3.3）再檢查一次 reservation，失效就失敗。
-- **狀態：** 待決定
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-3 LR 用什麼權限取 line
 - **選項：** A. LR 當一般讀（`op="read"`，可能拿到 S，SC 時再升級）。B. LR 直接要求寫入權限（`BusRdX`），SC 必定 hit。
-- **建議：** A。protocol 只需要 `read` / `write` 兩種 op，概念最少；學生能看到「LR 拿 S → SC 觸發 BusUpgr」的過程。代價是 LR/SC 迴圈多一筆匯流排交易，**在 RQ3 結論中註明這是本模擬器的選擇**，真實實作多半用 B。
-- **狀態：** 待決定
+- **決定：** A。protocol 只需要 `read` / `write` 兩種 op，概念最少；學生能看到「LR 拿 S → SC 觸發 BusUpgr」的過程。代價是 LR/SC 迴圈多一筆匯流排交易，**在 RQ3 結論中註明這是本模擬器的選擇**，真實實作多半用 B。
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-4 AMO 怎麼對應到 cache 存取
-- **建議：** 所有 AMO 都以 `op="write"` 存取 cache（需要寫入權限）；取得權限後在同一個 cycle 內完成「讀舊值 → 運算 → 寫回」，中間不可能被其他核插入。
-- **狀態：** 待決定
+- **規格：** 所有 AMO 都以 `op="write"` 存取 cache（需要寫入權限）；取得權限後在同一個 cycle 內完成「讀舊值 → 運算 → 寫回」，中間不可能被其他核插入。
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-5 每條指令的 cycle 數
 - **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
-- **新規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時；目前暫以 stub config 將每條指令（含未來的 `MUL` / `DIV`）設為 1 cycle。
-- **待定格式：** 正式 config 的欄位名稱、資料結構、序列化與驗證規則尚未定義，不在此指定 YAML 寫法。這項由 config.md 移來，歸 M0.7（D059）。
+- **規格：** 每條指令各自有基本執行 cycle 設定，不以 opcode 類別或指令格式共用固定耗時。目前每條指令（含 `MUL` / `DIV`）都是 1 cycle。
+- **設定位置（D074，照現有實作）：** 表格是 `rvcoh/config.py` 的 `INSTRUCTION_CYCLES`（mnemonic → cycle 數），每個 Hart 複製成自己的 `instruction_cycles`，開始指令時驗證其值為正整數。**不提供 YAML 欄位**：主線沒有需要改指令耗時的情境或實驗；要做敏感度測試時，在 Python 中改 `hart.instruction_cycles` 即可。日後真的需要 YAML 欄位再另開決策。
 - load / store / AMO 若需要匯流排，另加 stall（cache_and_bus.md §3.4），不包含在指令的基本 cycle 設定中。本專案不模擬 pipeline，時序只用於相對比較。
-- **狀態：** 每指令獨立設定與 stub 值已定案（D028）；stub 與 Hart / System cycle 模型已接入（D029），正式 config 格式仍待定。
+- **狀態：** 定案並實作（D028、D029、D074）。
 
 ### ISA-6 EBREAK 的行為
 - **否決的原提案：** ~~UI 模式：暫停在該指令（當作斷點，學生可在 C 裡用 `__builtin_trap()` 或 inline asm 設斷點）；headless 模式：停止並報錯。~~
@@ -133,15 +133,15 @@
 
 ### ISA-7 Golden model 的 LR/SC
 - **問題：** golden model 關掉 cache（PLAN §7 第 5 點），但 LR/SC 仍需要 reservation。
-- **建議：** 同樣以「line 大小的位址範圍」為 reservation 單位（用 config 的 `line_size` 算），失效條件改為「其他 hart 寫入該範圍」，讓兩種模式的語意盡量一致。
-- **狀態：** 待決定
+- **規格：** 同樣以「line 大小的位址範圍」為 reservation 單位（用 config 的 `line_size` 算），失效條件改為「其他 hart 寫入該範圍」，讓兩種模式的語意盡量一致。
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ## 4. 逐條指令實作狀態
 
-> 最後更新：2026-12-07。此表記錄實作進度，不代表已完成 review 或合併。
+> 最後更新：2026-12-10。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：48 / 59 條完成**，已含 M、FENCE、EBREAK，atomic 維持拒絕。
-- **Hart 處理：48 條完成**，含 M、FENCE、ECALL exit / write 與 EBREAK 拋錯（不 retire）。`tests/unit/test_m_extension.py`、`test_fence.py`、`test_ebreak.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能。
+- **Hart 處理：48 條完成**，含 M、FENCE、ECALL exit / write 與 EBREAK 拋錯（不 retire）。`tests/unit/test_m_extension.py`、`test_fence.py`、`test_ebreak.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能；`programs/isa_tests/rv32i/` 以真實 ELF 逐條檢查 RV32I 的 37 條指令（`tests/integration/test_rv32i_elf.py`，有／無 cache）。
 - **反組譯：48 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 

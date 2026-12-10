@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-REGISTER_NAMES = (  # x0–x31 對應的 ABI register 名稱
+REGISTER_NAMES = (  # ABI names of x0-x31
     "zero",
     "ra",
     "sp",
@@ -42,15 +42,15 @@ REGISTER_NAMES = (  # x0–x31 對應的 ABI register 名稱
 class Instruction:
     """Decoded operands; unused registers and immediates are None."""
 
-    word: int  # 原始 32-bit instruction
-    op: str  # 指令名稱，使用大寫 mnemonic
-    rd: int | None = None  # 目的 register 編號
-    rs1: int | None = None  # 第一個來源 register 編號
-    rs2: int | None = None  # 第二個來源 register 編號
-    imm: int | None = None  # signed immediate；shift 指令則為 shamt
-    pred: int | None = None  # FENCE 的 predecessor I/O / memory 集合
-    succ: int | None = None  # FENCE 的 successor I/O / memory 集合
-    fm: int | None = None  # FENCE mode，base 實作以普通 fence 處理
+    word: int  # raw 32-bit instruction
+    op: str  # upper-case mnemonic
+    rd: int | None = None  # destination register number
+    rs1: int | None = None  # first source register number
+    rs2: int | None = None  # second source register number
+    imm: int | None = None  # signed immediate; shamt for shift instructions
+    pred: int | None = None  # FENCE predecessor set (I/O, memory)
+    succ: int | None = None  # FENCE successor set (I/O, memory)
+    fm: int | None = None  # FENCE mode; treated as a normal fence
 
 
 def _sign_extend(value: int, bits: int) -> int:
@@ -96,29 +96,29 @@ def decode(word: int) -> Instruction:
 
     opcode = word & 0x7F
     match opcode:
-        case 0x37:  # LUI：載入高位 immediate
+        case 0x37:  # LUI: load upper immediate
             return _decode_u(word)
-        case 0x17:  # AUIPC：PC 加上高位 immediate
+        case 0x17:  # AUIPC: PC plus upper immediate
             return _decode_u(word)
-        case 0x6F:  # JAL：PC-relative 跳躍
+        case 0x6F:  # JAL: PC-relative jump
             return _decode_jump(word)
-        case 0x67:  # JALR：register 間接跳躍
+        case 0x67:  # JALR: jump through a register
             return _decode_i(word)
-        case 0x03:  # Load：讀取 memory
+        case 0x03:  # Load: read memory
             return _decode_i(word)
-        case 0x13:  # OP-IMM：immediate 算術與邏輯運算
+        case 0x13:  # OP-IMM: arithmetic and logic with an immediate
             return _decode_i(word)
-        case 0x23:  # Store：寫入 memory
+        case 0x23:  # Store: write memory
             return _decode_store(word)
-        case 0x63:  # Branch：條件跳躍
+        case 0x63:  # Branch: conditional jump
             return _decode_branch(word)
-        case 0x73:  # SYSTEM：交由專用 decoder 檢查指令編碼
+        case 0x73:  # SYSTEM: exact encodings checked below
             return _decode_system(word)
         case 0x0F:  # MISC-MEM：FENCE memory ordering
             return _decode_fence(word)
-        case 0x33:  # OP：register 算術與邏輯運算
+        case 0x33:  # OP: register arithmetic and logic
             return _decode_r(word)
-        case _:  # 不支援的 opcode
+        case _:  # unsupported opcode
             raise _unsupported(word)
 
 
@@ -169,11 +169,11 @@ def _format_alu_operands(instruction: Instruction) -> str:
 def _decode_system(word: int) -> Instruction:
     """Decode supported SYSTEM instructions, rejecting all other encodings."""
     match word:
-        case 0x00000073:  # ECALL：僅解碼，syscall 行為由 Hart 決定
+        case 0x00000073:  # ECALL: decode only; the Hart handles the syscall
             return Instruction(word, "ECALL")
-        case 0x00100073:  # EBREAK：斷點指令，執行環境決定處理方式
+        case 0x00100073:  # EBREAK: breakpoint; the Hart decides what to do
             return Instruction(word, "EBREAK")
-        case _:  # 尚未支援或無效的 SYSTEM 編碼
+        case _:  # unsupported or invalid SYSTEM encoding
             raise _unsupported(word)
 
 
@@ -198,7 +198,7 @@ def _decode_i(word: int) -> Instruction:
     elif opcode == 0x13:
         op = _immediate_op(word)
         if funct3 in (1, 5):
-            imm = (word >> 20) & 0x1F  # RV32 shift 只使用 5-bit shamt
+            imm = (word >> 20) & 0x1F  # RV32 shifts use a 5-bit shamt
     else:
         if funct3 != 0:
             raise _unsupported(word)
