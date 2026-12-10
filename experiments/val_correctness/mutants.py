@@ -139,6 +139,9 @@ MUTANTS = (
 def which_check(error: Exception) -> str:
     """Name the check that stopped the run."""
     message = str(error)
+    # "line contents" first: its message also says "the last write was".
+    if isinstance(error, CoherenceViolation) and "line contents violated" in message:
+        return "line-contents check (stale copy)"
     if isinstance(error, CoherenceViolation) and "last write was" in message:
         return "value check (stale load)"
     if isinstance(error, CoherenceViolation) and "Single-Writer" in message:
