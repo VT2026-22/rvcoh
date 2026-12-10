@@ -8,7 +8,7 @@ PLAN §1.4 A（D072、D076）。回答「這個模擬器算出來的結果能不
 
 ## 設定
 
-`python -m experiments.val_correctness.run`（4 個行程約 1 分鐘）；輸出在 `results/val/`：
+`python -m experiments.val_correctness.run` 使用 4 個行程，輸出在 `results/val/`：
 
 | 檔案 | 內容 |
 |---|---|
@@ -27,7 +27,8 @@ PLAN §1.4 A（D072、D076）。回答「這個模擬器算出來的結果能不
 - **VAL-7 涵蓋率（`coverage.py`）：** 在 cache、匯流排與 protocol 之間放一個記錄器，數每一列被用了幾次。checker 自己的詢問與 debug read 不算，它們不是 protocol 事件。**目標**是規格表中所有「可能發生的列」：標為「報錯」的列不算；snoop 表的 `I` 三列與 evict 表的 `I` 也不算，因為 cache 沒有這條 line 時根本不會詢問 protocol。目標列數：MSI 16、MESI 22、MOESI 28。
 - **VAL-6 故障注入（`mutants.py`）：** 10 個 mutant，每個只把某個 protocol 的**一列**改成典型的 coherence bug（前三個來自 #40）。mutant 取代**所有地方**的 protocol，包括 checker 內部，就和真的寫錯 protocol 檔一樣。每個 mutant 跑 5 組 L1 × 10 個 seed = 50 次。
   - **bug 有沒有被觸發：** mutant 在被改的那一列第一次被用到之前，行為和正確的 protocol 完全相同。所以用正確 protocol 跑同一組設定與 seed（就是 VAL-7 的那次壓力測試），看那一列有沒有被用到，就知道這次執行有沒有觸發 bug。
-- **pytest：** VAL-1～VAL-7 各自對應的測試檔跑一次（對應見 `run.py` 的 `PYTEST_FILES`）。
+- **pytest：** VAL-1～VAL-7 各自對應的測試檔跑一次（對應見 `run.py` 的 `PYTEST_FILES`）。暫存目錄建在 `results/val/` 下，執行結束後清除。
+- Runner 會先寫出報表，再依結果回傳結束碼。程式掃描、壓力測試或 pytest 失敗、有可達列未覆蓋，或任一 mutant 沒有在觸發後被 checker 抓到至少一次時，回傳 1。個別漏抓另列在 `missed_after_trigger`。
 
 ## 結果
 

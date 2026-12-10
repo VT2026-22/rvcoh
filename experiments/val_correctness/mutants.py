@@ -202,7 +202,7 @@ def summarize_mutants(rows: list[dict]) -> list[dict]:
     for protocol, mutant_class, changed_row, _ in MUTANTS:
         mine = [r for r in rows if r["mutant"] == mutant_class.__name__]
         triggered = [r for r in mine if r["row_ran"]]
-        checks = Counter(r["caught_by"] for r in mine if r["caught_by"])
+        checks = Counter(r["caught_by"] for r in triggered if r["caught_by"])
         missed = [f"{r['geometry']} seed {r['seed']}" for r in triggered if not r["caught_by"]]
         table.append(
             {

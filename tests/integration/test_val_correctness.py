@@ -3,9 +3,11 @@
 import pytest
 
 from experiments.val_correctness import run as val_run
+from experiments.val_correctness.mutants import MUTANTS, summarize_mutants
 from experiments.val_correctness.run import (
     PROGRAMS,
     check_job,
+    m78_failed,
     make_jobs,
     summarize,
     validation_failed,
@@ -59,3 +61,23 @@ def test_failed_golden_run_is_reported_separately(monkeypatch):
 def test_validation_exit_status(changes, pytest_result, expected):
     passed = {"finished": True, "checker": "pass", "cross_check_errors": "", "golden": "n/a"}
     assert validation_failed([{**passed, **changes}], [{"pytest": pytest_result}]) is expected
+
+
+def test_m78_exit_status_covers_stress_coverage_and_mutants():
+    stress = {"finished": True, "violation": "", "cross_check_errors": "", "stale_line_cycles": 0}
+    covered = {"reachable": True, "stress": 1, "programs": 0}
+    detected = [
+        {"mutant": cls.__name__, "row_ran": True, "caught_by": "value check (stale load)"}
+        for _, cls, _, _ in MUTANTS
+    ]
+    assert not m78_failed([stress], [covered], detected)
+    assert m78_failed([{**stress, "stale_line_cycles": 1}], [covered], detected)
+    assert m78_failed([stress], [{**covered, "stress": 0}], detected)
+    assert m78_failed([stress], [covered], detected[1:])
+    assert m78_failed([stress], [covered], [{**detected[0], "row_ran": False}, *detected[1:]])
+
+
+def test_mutant_summary_does_not_count_untriggered_stops():
+    mutant = {"mutant": MUTANTS[0][1].__name__, "caught_by": "state check: Single-Writer"}
+    row = summarize_mutants([{**mutant, "row_ran": False}])[0]
+    assert row["runs"] == 1 and row["triggered_runs"] == 0 and row["caught_runs"] == 0

@@ -37,6 +37,7 @@ from experiments.common import (
 )
 from experiments.val_correctness.coverage import build_recorded, coverage_rows
 from experiments.val_correctness.mutants import (
+    MUTANTS,
     mark_triggered,
     mutant_jobs,
     run_mutant_job,
@@ -246,6 +247,26 @@ def validation_failed(sweep_rows: list[dict], pytest_rows: list[dict]) -> bool:
     return sweep_failed or any(row["pytest"] != "pass" for row in pytest_rows)
 
 
+def m78_failed(stress_rows: list[dict], coverage: list[dict], mutants: list[dict]) -> bool:
+    """Check stress runs, reachable table rows, and detection of each mutant."""
+    stress_failed = any(
+        not row["finished"]
+        or row["violation"]
+        or row["cross_check_errors"]
+        or row["stale_line_cycles"]
+        for row in stress_rows
+    )
+    coverage_failed = any(
+        row["reachable"] and not (row["stress"] or row["programs"]) for row in coverage
+    )
+    detected = {
+        row["mutant"]
+        for row in mutants
+        if row["row_ran"] and row["caught_by"].startswith(("value check", "state check"))
+    }
+    return stress_failed or coverage_failed or any(m[1].__name__ not in detected for m in MUTANTS)
+
+
 def summarize_stress(rows: list[dict]) -> list[dict]:
     """VAL-7: one pass-table line per protocol for the random stress runs."""
     table = []
@@ -342,7 +363,9 @@ def main() -> int:
     (OUT_DIR / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     for line in pass_table:
         print(line)
-    return int(validation_failed(sweep_rows, pytest_rows))
+    return int(
+        validation_failed(sweep_rows, pytest_rows) or m78_failed(stress_rows, coverage, mutant_rows)
+    )
 
 
 if __name__ == "__main__":

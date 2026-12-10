@@ -317,7 +317,7 @@ python -m experiments.rq2_protocols.plot
 | RQ2 | 12 | `48cd09a18fcca3c4a7bdcab64c2b4892e7bd9c4a` |
 | RQ5 | 36 | `71138ebff746d22fe731d6a5869cf2486f9e5625` |
 
-- 上表的 VAL 記錄涵蓋 VAL-1～VAL-5 掃描。#49 的 VAL-6、VAL-7 與嚴格檢查重跑時，另以該次 `results/val/meta.json` 記錄來源。
+- 上表的 VAL 記錄涵蓋 VAL-1～VAL-5 掃描。#49 重跑完整 VAL runner 時，`results/val/meta.json` 記錄的 `HEAD` 為 `0090c33b0b96509376e78fb8303ba0c6520f5cad`，`git_dirty` 為 `true`，Python 為 3.10.10，runner 結束碼為 0。
 - 報告中的圖由 `plot.py` 產生，複製到 `docs/report/figures/`。
 
 | 驗證 | 程式 | 說明 |
