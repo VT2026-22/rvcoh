@@ -1,6 +1,6 @@
 # 執行環境：C 程式看到的世界
 
-> **狀態：全部定案**——PF-1、PF-2、PF-5、PF-7（D017、D018）、PF-6（D033）、PF-8（D056）、PF-2 執行上限（D061）；PF-1b、PF-3、PF-4 依原建議定案（D073），由 M5.2 實作。PLAN §2.3、§2.5 已縮成摘要並連到本文件。
+> **狀態：全部定案**——PF-1、PF-2、PF-5、PF-7（D017、D018）、PF-6（D033）、PF-8（D056）、PF-2 執行上限（D061）；PF-1b、PF-3、PF-4 依原建議定案（D073），實作為選做（M5.2，D072）。PLAN §2.3、§2.5 已縮成摘要並連到本文件。
 > **讀者：** 寫教學情境、workload、`programs/runtime/`、`elf_loader.py`、`hart.py`（ecall）的人。
 > **上層文件：** PLAN §2.3、§2.5；D007、D008、D009、D011、D014、D017、D018。
 > 改了這裡描述的行為，要在同一個 PR 更新本文件。
@@ -25,7 +25,7 @@
 
 - `write` 的 fd 只接受 `1`（stdout）；其他 fd → 模擬器停止並報錯。
 - 未列出的 `a7` → 模擬器停止並報錯（hart、PC、`a7`）。
-- 量 lock 延遲用的標記呼叫 `mark_begin` / `mark_end` 是 rvcoh 自訂編號，見 §7 PF-1b（D073，M5.2 實作）。
+- 量 lock 延遲用的標記呼叫 `mark_begin` / `mark_end` 是 rvcoh 自訂編號，見 §7 PF-1b（D073；實作為選做，D072）。
 - C 程式不直接寫 `ecall`，改用 `rvcoh.h` 的 `sys_write()`、`putchar()`、`hart_exit()`。
 - **目前實作：** ECALL 支援 `exit`（93）與 `write`（64），不加入 CSR / trap handler。Write 僅接受 fd 1，依 a1 / a2 讀取完整 buffer（允許未對齊與內含 NUL），write-back 才發布 bytes、將長度寫回 a0，PC 前進 4；不會 exit。長度 0 不讀取指標並回傳 0。錯誤 fd 或未知 syscall 報 `ValueError`，越界報 `IndexError`，均含 Hart / PC；錯誤不輸出、不寫回。
 - **Write 時序（D033）：** execute 以 debug read 取得 buffer 的 bytes 快照（有 cache 時依 PF-8：本核 L1 → 其他核的 dirty 副本 → DMEM），不送 Bus request、不加 memory stall；僅等待 ECALL 基本 cycles，完成才發布。Reset 取消尚未提交的輸出。
@@ -70,7 +70,7 @@ volatile int y RVCOH_ALIGNED;
 |---|---|
 | `link.ld` | `.text` → IMEM（`crt0` 的 `.text.start` 放最前面，`_start` 在 `0x0`）；`.rodata` `.data` `.bss` → DMEM。`MEMORY` 的 `LENGTH` 只是上限，實際大小由 config 決定、ELF loader 檢查。提供 `_end` = 資料段結束位址。 |
 | `crt0.S` | `_start: call main` → `li a7, 93` → `ecall`。不設 `gp`（`-msmall-data-limit=0 -mno-relax` 下用不到）、不清 `.bss`。 |
-| `rvcoh.h` | §2 的系統呼叫包裝、§5 的擺放巨集、`mini_lib.c` 的宣告。lock / barrier 依 PF-3、PF-4 在 M5.2 加入。 |
+| `rvcoh.h` | §2 的系統呼叫包裝、§5 的擺放巨集、`mini_lib.c` 的宣告。lock / barrier 依 PF-3、PF-4 在 M5.2 加入（選做，D072）。 |
 | `mini_lib.c` | `memset` `memcpy` `memmove` `memcmp`（GCC 可能自行呼叫，freestanding 也必須提供）、`strlen`、`print_str`、`print_int`。一律逐 byte 迴圈，反組譯好讀。 |
 
 - **`.bss` 由 ELF loader 清零**：program header 中 `p_memsz > p_filesz` 的部分填 0。`crt0` 不清 `.bss`，因為所有 hart 同時執行 `crt0`，各核一起清會互相覆蓋已開始使用的變數。
@@ -110,12 +110,12 @@ CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine w
 
 ## 7. 其他規格
 
-本節各項原為「待決定」，已全部定案。PF-1b、PF-3、PF-4 尚未實作（M5.2）。
+本節各項原為「待決定」，已全部定案。PF-1b、PF-3、PF-4 尚未實作，實作為選做（M5.2，D072）。
 
 ### PF-1b 標記呼叫的 ecall 編號
 - **問題：** PF-1 採 Linux 慣例，但 Linux 沒有「記錄目前 cycle」的呼叫；RQ3 的 lock 取得延遲需要 `mark_begin(id)` / `mark_end(id)`。
 - **規格：** 用 Linux 不會用到的大編號：`a7 = 0x1000` 為 `mark_begin`、`0x1001` 為 `mark_end`，`a0` = 標記編號；M5.2 實作時加入 §2 的表格並註明是 rvcoh 自訂。
-- **狀態：** 定案（D073），尚未實作
+- **狀態：** 定案（D073）；實作為選做（M5.2，D072）
 
 ### PF-3 三種 lock 的 C 寫法（S3、RQ3）
 - **問題：** 不同 `__atomic` builtin 會編成不同指令，RQ3 要比較的正是指令序列的差異，必須固定下來。
@@ -129,11 +129,11 @@ CLI 呼叫 `decoder.disassemble()` 列出可執行 segment 的位址、machine w
 | `spin_unlock` | `__atomic_store_n(l, 0, __ATOMIC_RELEASE)` | `fence` + `sw` |
 
   LR/SC 版用 inline asm 而不是 `__atomic_compare_exchange`，因為後者產生的序列依 GCC 版本而變，教學與實驗都需要固定。M5.2 完成時用 objdump 確認每個函式的指令序列，貼進本文件。
-- **狀態：** 定案（D073），尚未實作
+- **狀態：** 定案（D073）；實作為選做（M5.2，D072）
 
 ### PF-4 Barrier 演算法
 - **規格：** sense-reversing centralized barrier：一個計數器（`amoadd.w`）+ 一個全域 sense 旗標，各核在本地 sense 上自旋。計數器與旗標各自放在獨立的 64-byte 區塊，避免 barrier 本身造成 false sharing。
-- **狀態：** 定案（D073），尚未實作
+- **狀態：** 定案（D073）；實作為選做（M5.2，D072）
 
 ### PF-6 輸出位置（已定案，D033）
 - **決定：** 採逐 Hart 緩衝至換行，CLI stdout 每行加 `[hart N]` 前綴；各行依完成順序顯示，exit 時發布尚未換行的尾段。

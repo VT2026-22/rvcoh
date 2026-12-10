@@ -432,6 +432,22 @@
 - **理由：** 使用者要求把 Hart 與 cache 分開成兩格。2 核上下排時兩核的 L1 表格同高並排，比對同一條 line 在兩核的狀態最直接。1 核與 3～4 核的詳細欄寬達 968px，但 3～4 核時高度只剩約 400px（下方有摘要列），上下排會讓 L1 格只剩約 70px、放不下表格，所以改左右排。
 - **替代方案：** 所有核一律上下排（3～4 核的 L1 格太矮）；所有 Hart 一排、所有 L1 一排（3～4 核時每格只剩約 240px，等於取代 D064 的一核詳細）；同一核左右排（2 核時變成四欄，L1 表格只放得下 1～2 個 word）。
 
+## D072 — 2026-12-10 — 研究問題改為模擬器驗證；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做
+- **提出者：** 楊凱鈞
+- **狀態：** 草稿，待全組同意後才合併。編號暫用 D072（D071 已由 #38 使用），撞號時後合併的人改用下一個編號。
+- **決定：**
+  1. PLAN §1.4 的研究問題改為「模擬器驗證」，分兩部分。**正確性驗證**（VAL-1～VAL-5）：golden model 一致、checker 零違規、轉移表逐列符合規格、miss 分類與手算一致、統計交叉檢查成立；彙整成一張通過表（M7.7）。**趨勢驗證**：保留 RQ1（false sharing）、RQ2（protocol 比較，只用 S4、S5 的程式）、RQ5（L1 容量與 miss 組成），每個 RQ 先寫下預測與出處，只判斷方向是否一致。
+  2. RQ3（lock 寫法）與 RQ4（核心數擴展）移到 M8 選做。RQ1、RQ2、RQ5 沿用原編號，不重新編號，避免改動 cache_and_bus.md、metrics.md 與舊決策中的引用。
+  3. A 擴充（LR/SC、AMO，M5.1）、`rvcoh.h` 的 lock / barrier（M5.2）與 S3（M6.3）移到 M8 選做，追蹤表狀態改為 `暫停`、保留原編號。M5 只剩 MOESI（M5.4）。主線 ISA 為 RV32IM（含已實作的 FENCE）。
+  4. 編譯參數維持 `-march=rv32ima`，已 commit 的 ELF 不必重編；主線程式不使用 `__atomic` 與 A 指令，誤用時 decoder 會報不支援的指令。
+  5. isa.md 的 ISA-2～ISA-4、ISA-7 與 platform.md 的 PF-1b、PF-3、PF-4 的規格維持定案（D073、D074），只是實作改為選做；之後要做 A 擴充時直接照規格實作，不必再討論。
+- **理由：** 截至 2026-12-10，M7 完全沒開始，M5.1、M5.2 是最長的依賴鏈（A 擴充 → lock / barrier → S3 / RQ3）。正確性驗證大部分已經有測試，只差彙整；RQ1、RQ5 不需要 A 擴充，RQ2 只差 MOESI。縮減後主線剩 MOESI、`run_headless`、情境與驗證，可以平行分工。驗證也比「量化效能」更符合本專案的定位：模擬器時序是簡化的，本來就只能做相對比較（PLAN §1.4 限制）。
+- **影響：**
+  - 需要跨核同步的程式（例如 S5 的生產者 / 消費者）改用一般 load / store 的旗標同步。這在本模擬器是正確的：記憶體模型是 sequential consistency（D002：in-order、無 store buffer、atomic bus）。具體寫法在做 S5 時決定並寫進該情境的 GUIDE。
+  - golden model（PLAN §7 第 5 點）在主線只適用於各核只寫自己區域、或以旗標同步的程式；「lock / AMO 保護的計數器」要等 A 擴充。
+  - PLAN §1.2 的 RV32IMA、§1.5 的範圍、§6 的 M5～M8 內容與完成條件一併修改。
+- **替代方案：** (a) 維持 RQ1～RQ5：工作量最大，M5.1 → M5.2 → RQ3 的依賴鏈難以在期限內完成。(b) 只砍 RQ3、RQ4，保留 A 擴充與 S3：S3 是很好的教學情境，但只為一個情境做 11 條指令、4 項 ISA 決定與 lock / barrier，成本太高；主線完成後仍可在 M8 補做。(c) 整個 M7 刪除、只做教學：失去「畫面上看到的現象可信」的證據，報告缺少驗證段落。
+
 ## D073 — 2026-12-10 — platform.md 全部定案：PF-1b、PF-3、PF-4 照原建議
 - **提出者：** 楊凱鈞（照文件原建議定案，M0.6）
 - **決定：** (1) PF-1b：`mark_begin` / `mark_end` 用 rvcoh 自訂的 `a7 = 0x1000` / `0x1001`，`a0` = 標記編號。(2) PF-3：`spin_lock_tas`、`spin_lock_ttas` 用 `__atomic_exchange_n`，`spin_lock_lrsc` 用 inline asm 的 `lr.w` / `sc.w`，`spin_unlock` 用 `__atomic_store_n`（表格見 platform.md）。(3) PF-4：sense-reversing centralized barrier，計數器與 sense 旗標各佔一個 64-byte 區塊。三項都在 M5.2 實作。PLAN §2.3、§2.5 縮成摘要，以 platform.md 為準。
