@@ -76,8 +76,8 @@ C 程式最多 2 核，沒跑到的列都需要「第三個 cache 在旁邊持�
 
 | 項目 | 測試檔 | 結果 |
 |---|---|---|
-| VAL-1 | `test_system_golden.py`、`test_workloads.py` | 46 passed |
-| VAL-2 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 76 passed |
+| VAL-1 | `test_system_golden.py`、`test_workloads.py` | 58 passed |
+| VAL-2 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 78 passed |
 | VAL-3 | `test_msi.py`、`test_mesi.py`、`test_moesi.py`（直接讀 `docs/protocols/*.md`） | 194 passed |
 | VAL-4 | `test_miss_classifier.py` | 31 passed |
 | VAL-5 | `test_stats.py`、`test_stats_resume.py`、`test_system_monitoring.py` | 69 passed |

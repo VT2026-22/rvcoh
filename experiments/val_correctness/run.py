@@ -250,11 +250,7 @@ def validation_failed(sweep_rows: list[dict], pytest_rows: list[dict]) -> bool:
 def m78_failed(stress_rows: list[dict], coverage: list[dict], mutants: list[dict]) -> bool:
     """Check stress runs, reachable table rows, and detection of each mutant."""
     stress_failed = any(
-        not row["finished"]
-        or row["violation"]
-        or row["cross_check_errors"]
-        or row["stale_line_cycles"]
-        for row in stress_rows
+        not row["finished"] or row["violation"] or row["cross_check_errors"] for row in stress_rows
     )
     coverage_failed = any(
         row["reachable"] and not (row["stress"] or row["programs"]) for row in coverage
@@ -262,7 +258,8 @@ def m78_failed(stress_rows: list[dict], coverage: list[dict], mutants: list[dict
     detected = {
         row["mutant"]
         for row in mutants
-        if row["row_ran"] and row["caught_by"].startswith(("value check", "state check"))
+        if row["row_ran"]
+        and row["caught_by"].startswith(("value check", "state check", "line-contents check"))
     }
     return stress_failed or coverage_failed or any(m[1].__name__ not in detected for m in MUTANTS)
 

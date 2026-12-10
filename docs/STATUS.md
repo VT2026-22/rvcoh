@@ -23,7 +23,7 @@
 
 ## 進行中與交接
 - **M0.10 範圍縮減（D072、D076）**：主線包含 VAL-1～VAL-7 與 RQ1、RQ2、RQ5。#40 的故障注入與隨機壓力測試已合併，轉移表涵蓋率由 M7.8 補上。
-- **M7 正確性驗證**：#47 已合併 VAL-1～VAL-5 的 810 筆掃描通過表。#49 新增 VAL-6 故障注入、VAL-7 四核心壓力測試與轉移表涵蓋率，並更新 #48 的驗證報告。
+- **M7 正確性驗證**：#47 與 #49 的 VAL-1～VAL-7 已合併。#50 將每 cycle 的有效 line 內容比對移入 checker（D080），並在 VAL 通過表記錄由這項檢查偵測到的故障。
 - **UI 已進 main**：`python -m ui` 單步／連續／後退／重設、Hart 格（暫存器、反組譯、C 原始碼，D065）與 L1 表格（D067）分開排版（D070），H / V 切換與 MISS / race 高亮（D068、D069）。#27～#34 在 GitHub 上沒有 review 紀錄，由謝旻晏直接合併。
 - **已合併並補完追蹤表**：M1.5、M4.1、M4.3（#23）、M4.7（#25）、M5.3（#26）、M2.3、M6.8（#35、#36）。M4.4 的 BUS 面板已合併，依備註等 M4.8 `events.py` 完成才結案。#25、#26 在 GitHub 上也沒有 review 紀錄。
 - **#23 的 review 意見（楊凱鈞，2026-12-07）後續修正**：(1) Hart 只檢查 `classifier` 就呼叫 `stats.record_access()`，兩者只給一個會出錯或計數不一致；(2) `Hart.reset()` 取消排隊中的請求後，`Stats.queued_at` 沒清，下次 miss 會拋 ValueError（M2.1 UI 重設鍵會碰到）；(3) 全部 exit 後再呼叫 `step()` 仍會超過 `max_cycles`，與 D061 / CFG-3 文字不一致。
@@ -34,7 +34,7 @@
 - 其餘：`ui/`、`programs/scenarios/` 若還有中文註解再整理（`rvcoh/` 已改完）。
 
 ## 下一步
-1. #49 的針對性 pytest（11 通過）、Ruff 與完整 VAL runner 已通過，runner 結束碼為 0，待審查。#38 的 M2.7 與 M2 里程碑待補登。
+1. #50 的 pytest（2206 通過、4 跳過）、Ruff lint 與完整 VAL runner 已通過，runner 結束碼為 0。格式已依 Ruff 輸出修正，待確認格式並審查。#38 的 M2.7 與 M2 里程碑待補登。
 2. 獨立審查 protocol 轉移表規格，並逐 cycle 手算短程式的時序。
 3. M6 教學情境可沿用 `programs/workloads/` 的程式。
 4. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
@@ -44,5 +44,4 @@
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）。
 - S5 旗標同步可沿用 `producer_consumer` workload 的一般 load / store（SC）。
-- checker 是否加入「每條有效 cache line 都等於影子記憶體」的每 cycle 檢查（M7.8 發現的盲點，D079 第 6 點；要改 cache_and_bus.md §3.10）。目前只在 VAL-7 壓力測試中做，正確 protocol 下 0 次違反。
 - M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。

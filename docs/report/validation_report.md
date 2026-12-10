@@ -85,7 +85,7 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 | VAL-6 故障注入 | 10 個 mutant × 50 次 | 觸發 bug 的 425 次全部抓到（3.1 節） |
 | VAL-7 涵蓋率 | 規格表中可能發生的列 | 壓力測試 100%（MSI 16 / 16、MESI 22 / 22、MOESI 28 / 28）（3.2 節） |
 | VAL-1 單元與整合測試 | `test_system_golden.py`、`test_workloads.py` | 58 passed |
-| VAL-2 單元與整合測試 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 含 D080 的 line 內容測試 |
+| VAL-2 單元與整合測試 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 78 passed（含 D080 的 line 內容測試） |
 | VAL-3 轉移表逐列符合規格 | `test_msi.py`、`test_mesi.py`、`test_moesi.py` | 194 passed |
 | VAL-4 miss 分類與手算一致 | `test_miss_classifier.py` | 31 passed |
 | VAL-5 單元與整合測試 | `test_stats.py`、`test_stats_resume.py`、`test_system_monitoring.py` | 69 passed |
@@ -317,7 +317,7 @@ python -m experiments.rq2_protocols.plot
 | RQ5 | 36 | `71138ebff746d22fe731d6a5869cf2486f9e5625` |
 
 - 上表的 VAL 記錄涵蓋 VAL-1～VAL-5 掃描。#49 重跑完整 VAL runner 時，`results/val/meta.json` 記錄的 `HEAD` 為 `0090c33b0b96509376e78fb8303ba0c6520f5cad`，`git_dirty` 為 `true`，Python 為 3.10.10，runner 結束碼為 0。
-- #50 的 D080 結果須用含 line 內容檢查的版本重跑，並以該次 `meta.json` 記錄出處。
+- #50 重跑 D080 的完整 VAL runner 時，`results/val/meta.json` 記錄的 `HEAD` 為 `767e85460bb2a202c5d20f6cc9248ce26f4739a9`，`git_dirty` 為 `true`，Python 為 3.10.10，runner 結束碼為 0。
 - 報告中的圖由 `plot.py` 產生，複製到 `docs/report/figures/`。
 
 | 驗證 | 程式 | 說明 |
