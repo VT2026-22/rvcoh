@@ -23,16 +23,16 @@ from rvcoh.miss_classifier import MissClassifier
 from rvcoh.snoop_bus import BusRequest, SnoopBus
 from rvcoh.stats import Stats
 
-REGISTER_COUNT = 32  # 每個 Hart 的整數 register 數量
-INSTRUCTION_SIZE = 4  # 目前只支援 32-bit instruction
+REGISTER_COUNT = 32  # integer registers per Hart
+INSTRUCTION_SIZE = 4  # only 32-bit instructions are supported
 SP_REG = 2  # stack pointer
-A0_REG = 10  # 第一個參數或回傳值
-A1_REG = 11  # 第二個參數
-A2_REG = 12  # 第三個參數，write 的 byte 數
-A7_REG = 17  # ECALL 的系統呼叫編號
-SYSCALL_WRITE = 64  # 平台採用的 write 編號
-SYSCALL_EXIT = 93  # 平台採用的 exit 編號
-STDOUT_FD = 1  # 目前唯一支援的輸出 fd
+A0_REG = 10  # first argument or return value
+A1_REG = 11  # second argument
+A2_REG = 12  # third argument: byte count for write
+A7_REG = 17  # syscall number for ECALL
+SYSCALL_WRITE = 64  # write syscall number (Linux)
+SYSCALL_EXIT = 93  # exit syscall number (Linux)
+STDOUT_FD = 1  # the only supported output fd
 MEMORY_WIDTHS = {"LB": 1, "LBU": 1, "SB": 1, "LH": 2, "LHU": 2, "SH": 2, "LW": 4, "SW": 4}
 
 # Hart states for tick(); the transition table is in docs/architecture.md.
@@ -46,12 +46,12 @@ EXITED = "EXITED"  # ECALL exit happened; the Hart never runs again
 class ExecutionResult:
     """Carry one instruction's intermediate values from execute to write-back."""
 
-    instruction: Instruction  # 本次處理的指令
-    next_pc: int  # write-back 時才更新的 PC
-    value: int | None = None  # ALU / load 結果、返回位址或 store 資料
-    address: int | None = None  # load / store 的有效位址
-    exit_code: int | None = None  # ECALL exit 的結束碼，於 write-back 生效
-    output: bytes | None = None  # ECALL write 的資料快照，於 write-back 發布
+    instruction: Instruction  # the instruction being handled
+    next_pc: int  # PC to set at write-back
+    value: int | None = None  # ALU / load result, return address or store data
+    address: int | None = None  # effective address of a load / store
+    exit_code: int | None = None  # ECALL exit code; takes effect at write-back
+    output: bytes | None = None  # ECALL write data; published at write-back
 
 
 class Hart:
@@ -77,8 +77,8 @@ class Hart:
         self.classifier = classifier
         self.checker = checker
         self.console = console if console is not None else Console()
-        self.regs = [0] * REGISTER_COUNT  # x0–x31，各 Hart 獨立保存
-        self.pc = imem.base_address  # 下一次 fetch 的位址
+        self.regs = [0] * REGISTER_COUNT  # x0-x31, one set per Hart
+        self.pc = imem.base_address  # address of the next fetch
         self.state = IDLE  # where the current instruction is; see the state table
         self.exit_code: int | None = None  # set by ECALL exit
         self.instruction_cycles = INSTRUCTION_CYCLES.copy()  # base cycles per instruction
@@ -115,7 +115,7 @@ class Hart:
         self.pending_result = None
         self.pending_request = None
         self.remaining_cycles = 0
-        self.console.pending.pop(self.hart_id, None)  # reset 丟棄本核未換行的尾段
+        self.console.pending.pop(self.hart_id, None)  # reset drops this Hart's unfinished line
 
     def read_reg(self, index: int) -> int:
         """Read an integer register; x0 always reads as zero."""
@@ -164,7 +164,7 @@ class Hart:
             case "EBREAK":
                 raise RuntimeError(self._context("EBREAK: breakpoint encountered"))
             case "FENCE":
-                pass  # in-order 且每核等待存取完成，不需額外動作
+                pass  # in-order and blocking: nothing to wait for
             case _:
                 raise ValueError(self._context(f"unsupported operation: {instruction.op}"))
         return result
@@ -351,7 +351,7 @@ class Hart:
             target = (self.pc + instruction.imm) & WORD_MASK
         else:
             target = (self.read_reg(instruction.rs1) + instruction.imm) & WORD_MASK
-            target &= ~1  # JALR 清除目標位址的最低 bit
+            target &= ~1  # JALR clears the lowest target bit
         self._check_alignment(target, INSTRUCTION_SIZE)
         return target
 

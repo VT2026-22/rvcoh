@@ -12,9 +12,9 @@ from pathlib import Path
 
 import yaml
 
-DEFAULT_NUM_CORES = 1  # 預設 Hart 數量
+DEFAULT_NUM_CORES = 1  # number of Harts
 DEFAULT_PROTOCOL = "MSI"  # MESI is available; switching the default replaces D057
-DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
+DEFAULT_CHECK_INVARIANTS = True  # check coherence invariants every cycle
 DEFAULT_SEED = 0  # seed for every random choice the simulator makes
 DEFAULT_MAX_CYCLES = None  # no cycle limit unless configured
 INSTRUCTION_CYCLES = {  # base cycles per instruction (isa.md ISA-5, D074)
@@ -27,15 +27,15 @@ INSTRUCTION_CYCLES = {  # base cycles per instruction (isa.md ISA-5, D074)
     ).split()
 }
 
-DEFAULT_IMEM_SIZE = 16 * 1024  # IMEM 預設容量
+DEFAULT_IMEM_SIZE = 16 * 1024  # IMEM size in bytes
 
-DEFAULT_DMEM_SIZE = 64 * 1024  # DMEM 預設容量
-DEFAULT_DMEM_LATENCY = 20  # DMEM 存取延遲 cycle 數
-DEFAULT_STACK_SIZE = 1024  # 每個 Hart 的 stack 容量
+DEFAULT_DMEM_SIZE = 64 * 1024  # DMEM size in bytes
+DEFAULT_DMEM_LATENCY = 20  # DMEM access latency in cycles
+DEFAULT_STACK_SIZE = 1024  # stack bytes per Hart
 
-DEFAULT_CACHE_SIZE = 1024  # 每個 cache 的預設容量
-DEFAULT_CACHE_LINE_SIZE = 16  # 每條 cache line 的 byte 數
-DEFAULT_CACHE_ASSOC = 2  # 每個 set 的 way 數
+DEFAULT_CACHE_SIZE = 1024  # bytes per L1 cache
+DEFAULT_CACHE_LINE_SIZE = 16  # bytes per cache line
+DEFAULT_CACHE_ASSOC = 2  # ways per set
 
 DEFAULT_BUS_C2C_LATENCY = 5  # cycles for one cache-to-cache line transfer
 DEFAULT_BUS_UPGRADE_LATENCY = 1  # cycles for a BusUpgr (address only, no data)

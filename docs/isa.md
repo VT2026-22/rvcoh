@@ -141,7 +141,7 @@
 > 最後更新：2026-12-10。此表記錄實作進度，不代表已完成 review 或合併。
 
 - **Decode：48 / 59 條完成**，已含 M、FENCE、EBREAK，atomic 維持拒絕。
-- **Hart 處理：48 條完成**，含 M、FENCE、ECALL exit / write 與 EBREAK 拋錯（不 retire）。`tests/unit/test_m_extension.py`、`test_fence.py`、`test_ebreak.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能。
+- **Hart 處理：48 條完成**，含 M、FENCE、ECALL exit / write 與 EBREAK 拋錯（不 retire）。`tests/unit/test_m_extension.py`、`test_fence.py`、`test_ebreak.py` 與 `tests/integration/test_rv32im_elf.py` 覆蓋新增功能；`programs/isa_tests/rv32i/` 以真實 ELF 逐條檢查 RV32I 的 37 條指令（`tests/integration/test_rv32i_elf.py`，有／無 cache）。
 - **反組譯：48 / 59 條完成**；`disassemble()` 對應所有目前可 decode 的指令，CLI 可列出 ELF code。
 - 「未實作」表示仍在目標範圍內，預計後續補上；不是永久不支援。§1 列出的 C / CSR / FENCE.I / 特權指令仍屬範圍外。
 

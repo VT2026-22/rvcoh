@@ -45,7 +45,7 @@ class System:
         self.config = config
         self.image = image
         self.use_cache = use_cache  # False only for the golden model
-        self.cycle = 0  # 全域模擬時間，載入與 reset 不耗 cycle
+        self.cycle = 0  # global time; loading and reset take no cycles
         self.imem = InstructionMemory(config.imem.size)
         self.dmem = DataMemory(config.dmem.size, config.dmem.latency)
         self.console = Console()

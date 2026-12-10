@@ -7,8 +7,8 @@ from rvcoh.config import Config
 from rvcoh.hart import Hart
 from rvcoh.memory import DMEM_BASE, DataMemory, InstructionMemory
 
-ENTRY_POINT = 16  # 從非零 PC 開始，確認 fetch 使用實際位址
-MAX_STEPS = 64  # 測試的指令數上限，避免錯誤 branch 造成無限迴圈
+ENTRY_POINT = 16  # start at a non-zero PC to check fetch uses it
+MAX_STEPS = 64  # instruction limit so a wrong branch cannot loop forever
 
 SIMPLE_MEMORY_WORDS = [
     0x00000097,
@@ -78,7 +78,7 @@ def test_arithmetic_store_load_and_write_back(config):
         0x80000437,  # lui x8, 0x80000
         0x00742023,  # sw x7, 0(x8)
         0x00042483,  # lw x9, 0(x8)
-        0x00148013,  # addi x0, x9, 1；寫入 x0 不生效
+        0x00148013,  # addi x0, x9, 1; writing x0 has no effect
     ]
     expected = [(5, 7), (6, 5), (7, 12), (8, DMEM_BASE), (7, 12), (9, 12), (0, 0)]
     hart = _prepare_hart(words, config)
@@ -97,17 +97,17 @@ def test_arithmetic_store_load_and_write_back(config):
 
 def test_function_call_return_and_stack(config):
     words = [
-        0xFF010113,  # addi sp, sp, -16；建立 stack frame
+        0xFF010113,  # addi sp, sp, -16; make a stack frame
         0x00112623,  # sw ra, 12(sp)
         0x00700513,  # addi a0, x0, 7
-        0x018000EF,  # jal ra, +24；呼叫下方函式
+        0x018000EF,  # jal ra, +24; call the function below
         0x00C12083,  # lw ra, 12(sp)
-        0x01010113,  # addi sp, sp, 16；還原 stack
+        0x01010113,  # addi sp, sp, 16; restore the stack
         0x800002B7,  # lui x5, 0x80000
         0x00A2A023,  # sw a0, 0(x5)
-        0x00C0006F,  # jal x0, +12；跳到測試結束 PC
-        0x00550513,  # addi a0, a0, 5；函式本體
-        0x00008067,  # jalr x0, ra, 0；返回 caller
+        0x00C0006F,  # jal x0, +12; jump to the end PC
+        0x00550513,  # addi a0, a0, 5; function body
+        0x00008067,  # jalr x0, ra, 0; return to the caller
     ]
     hart = _prepare_hart(words, config)
     hart.write_reg(1, 0x12345678)
@@ -164,10 +164,10 @@ def test_mixed_width_memory_and_dependent_arithmetic(config):
 @pytest.mark.parametrize(
     ("bad_word", "error_type", "detail"),
     [
-        (0x005320A3, ValueError, "0x80000001"),  # sw x5, 1(x6)；未對齊
-        (0x00002283, IndexError, "0x00000000"),  # lw x5, 0(x0)；超出 DMEM
-        (0xFFFFFFFF, ValueError, "0xffffffff"),  # 非法 encoding
-        (0x00000073, ValueError, "a7=0"),  # ECALL 的 syscall 編號不支援
+        (0x005320A3, ValueError, "0x80000001"),  # sw x5, 1(x6); misaligned
+        (0x00002283, IndexError, "0x00000000"),  # lw x5, 0(x0); outside DMEM
+        (0xFFFFFFFF, ValueError, "0xffffffff"),  # illegal encoding
+        (0x00000073, ValueError, "a7=0"),  # unsupported ECALL syscall number
     ],
     ids=["misaligned-store", "out-of-range-load", "illegal-word", "unsupported-syscall"],
 )
@@ -178,7 +178,7 @@ def test_program_error_preserves_completed_instructions(config, bad_word, error_
         0x00532023,  # sw x5, 0(x6)
         0x06300293,  # addi x5, x0, 99
         bad_word,
-        0x03700393,  # addi x7, x0, 55；不應執行到此處
+        0x03700393,  # addi x7, x0, 55; must never run
     ]
     hart = _prepare_hart(words, config)
     with pytest.raises(error_type) as error:
@@ -194,7 +194,7 @@ def test_program_error_preserves_completed_instructions(config, bad_word, error_
 
 
 def test_runner_limits_infinite_loop(config):
-    hart = _prepare_hart([0x0000006F], config)  # jal x0, 0；永遠停留在原位
+    hart = _prepare_hart([0x0000006F], config)  # jal x0, 0; stays in place forever
     with pytest.raises(AssertionError, match="step limit reached"):
         _run_until_pc(hart, ENTRY_POINT + 4, max_steps=3)
     assert hart.pc == ENTRY_POINT and hart.read_reg(0) == 0
@@ -229,7 +229,7 @@ def test_simple_memory_instruction_sequence(hart_id, initial_result, expected_re
 
 def test_backward_branch_loop_and_memory_result():
     imem, dmem = InstructionMemory(64), DataMemory(16)
-    # x1 從 3 遞減，x2 累加；最後將 6 寫入 DMEM。
+    # x1 counts down from 3, x2 adds up; then 6 is stored to DMEM.
     words = [
         0x00300093,
         0x00000113,

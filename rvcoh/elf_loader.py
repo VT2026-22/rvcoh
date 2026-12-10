@@ -12,27 +12,27 @@ from rvcoh.debug_line import LineTable
 from rvcoh.memory import DataMemory, InstructionMemory
 
 ELF_HEADER = Struct("<16sHHIIIIIHHHHHH")  # ELF32 file header
-PROGRAM_HEADER = Struct("<IIIIIIII")  # PT_LOAD 位址與大小
-SECTION_HEADER = Struct("<IIIIIIIIII")  # 尋找 symbol table 的 section header
+PROGRAM_HEADER = Struct("<IIIIIIII")  # PT_LOAD address and size
+SECTION_HEADER = Struct("<IIIIIIIIII")  # used to find the symbol table
 SYMBOL = Struct("<IIIBBH")  # ELF32 symbol entry
-ELF_MACHINE_RISCV = 243  # RISC-V 的 ELF machine 編號
-PT_LOAD = 1  # 需要載入 memory 的 segment
-PF_X = 1  # segment 可執行
-PF_W = 2  # segment 可寫入
-SHT_SYMTAB = 2  # 靜態 symbol table
-SHT_STRTAB = 3  # symbol 名稱的 string table
-DEBUG_SECTIONS = (".debug_line", ".debug_line_str", ".debug_str")  # C 行號表需要的 sections
-ADDRESS_LIMIT = 1 << 32  # RV32 位址空間的結尾
+ELF_MACHINE_RISCV = 243  # ELF machine number of RISC-V
+PT_LOAD = 1  # segment to load into memory
+PF_X = 1  # segment is executable
+PF_W = 2  # segment is writable
+SHT_SYMTAB = 2  # static symbol table
+SHT_STRTAB = 3  # string table of symbol names
+DEBUG_SECTIONS = (".debug_line", ".debug_line_str", ".debug_str")  # sections the C line table needs
+ADDRESS_LIMIT = 1 << 32  # end of the RV32 address space
 
 
 @dataclass(frozen=True)
 class ELFSegment:
     """One PT_LOAD segment, including its initialized binary bytes."""
 
-    address: int  # p_vaddr，直接使用 ELF 給定的絕對位址
-    memory_size: int  # p_memsz，包含需要清零的部分
-    flags: int  # p_flags，讀寫與執行權限
-    data: bytes  # p_filesz 個原始 bytes，不包含 ELF header
+    address: int  # p_vaddr, the absolute address given by the ELF
+    memory_size: int  # p_memsz, including the part to zero
+    flags: int  # p_flags: read, write, execute
+    data: bytes  # p_filesz raw bytes, without the ELF header
 
     @property
     def end_address(self) -> int:
@@ -43,9 +43,9 @@ class ELFSegment:
 class ELFImage:
     """Parsed program metadata and binary payloads, independent of a Hart."""
 
-    entry_point: int  # Hart reset 時的 PC
-    segments: tuple[ELFSegment, ...]  # 要載入的 code 與 data
-    symbols: dict[str, int]  # 已定義的 symbol 名稱與位址，可為空
+    entry_point: int  # PC when a Hart is reset
+    segments: tuple[ELFSegment, ...]  # code and data to load
+    symbols: dict[str, int]  # defined symbol names and addresses; may be empty
     line_table: LineTable | None = None  # address -> C source line; None without -g
 
     def load_into(self, imem: InstructionMemory, dmem: DataMemory, *, stack_bytes: int) -> None:
@@ -161,7 +161,7 @@ class ELFLoader:
 
     def _read_symbols(self, offset: int, entry_size: int, count: int) -> dict[str, int]:
         if offset == 0 and count == 0:
-            return {}  # stripped ELF 不必有 section 或 symbol table
+            return {}  # a stripped ELF may have no sections or symbols
         if offset < ELF_HEADER.size or entry_size != SECTION_HEADER.size or count == 0:
             raise ValueError("invalid or unsupported ELF section header table")
         sections = list(SECTION_HEADER.iter_unpack(self._read(offset, count * entry_size)))
@@ -183,7 +183,7 @@ class ELFLoader:
         symbols = {}
         for name_offset, value, _, info, _, index in SYMBOL.iter_unpack(self._read(offset, size)):
             if index == 0 or not name_offset or info & 15 in (3, 4):
-                continue  # 忽略 undefined、未命名、section 與 file symbols
+                continue  # skip undefined, unnamed, section and file symbols
             end = names.find(b"\0", name_offset)
             if end < 0:
                 raise ValueError("invalid ELF symbol name")

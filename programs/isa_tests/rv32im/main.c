@@ -1,6 +1,6 @@
 #include "rvcoh.h"
 
-/* 用 inline asm 保留指定指令，也避免 C 的除以零與 signed overflow 未定義行為。 */
+/* Inline asm keeps the exact instruction and avoids C undefined behaviour for divide by zero and signed overflow. */
 #define CHECK(op, left, right, expected) do { \
     unsigned int actual; \
     __asm__ volatile (#op " %0, %1, %2" \

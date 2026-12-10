@@ -5,8 +5,8 @@ class Console:
     """Collect raw bytes without performing host terminal I/O."""
 
     def __init__(self):
-        self.pending: dict[int, bytes] = {}  # 各 Hart 尚未換行的資料
-        self.lines: list[tuple[int, bytes]] = []  # 依完成順序保存的輸出行
+        self.pending: dict[int, bytes] = {}  # each Hart's text before its next newline
+        self.lines: list[tuple[int, bytes]] = []  # finished lines in the order they completed
 
     def write(self, hart_id: int, data: bytes) -> None:
         """Combine writes from one Hart and publish complete lines."""
