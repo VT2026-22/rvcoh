@@ -461,7 +461,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；FENCE 已在 M1.4 / M1.5 實作 |
 | M5.2 | `rvcoh.h` lock / barrier | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1 |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 完成 | 楊凱鈞 | 謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #26 | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改預設另開決策 |
-| M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
+| M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 進行中 | 楊凱鈞 | | 2026-12-14 | | | |
 | M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
 | M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | GUIDE 要寫明 padding 為 64 bytes（D014），line size > 64 時失效（config 不警告，D059） |
 | M6.3 | S3 Spinlock TAS vs. TTAS | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |
