@@ -363,7 +363,7 @@ FP/
 | 里程碑 | 內容 | 完成條件 | 狀態 | 預計完成 | 實際完成 |
 |---|---|---|---|---|---|
 | **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、測資編譯指令；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 完成 | 2026-12-12 | 2026-12-12 |
-| **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 進行中 | — | — |
+| **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 完成 | 2026-12-12 | 2026-12-12 |
 | **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 進行中 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 進行中 | — | — |
 | **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 進行中 | — | — |
@@ -394,12 +394,12 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 完成 | 楊凱鈞 | |  | 2026-12-12 | | ISA-1（D022）、ISA-6（D060）；ISA-2～ISA-4、ISA-7 照原建議定案、M5.1 實作；ISA-5 照現有實作：`INSTRUCTION_CYCLES` 每條 1 cycle、不提供 YAML 欄位（D074） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-08 | 2026-12-08 | #29 | D066 |
-| M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |
+| M1.1 | `config.py`：YAML → dataclass + 驗證 | 完成 | 吳宗喬 | 楊凱鈞（review、補單元測試） | 2026-11-26 | 2026-12-12 | #5 | #5 已合併（2026-11-30），實作已 review。2026-12-10 楊凱鈞補齊 `tests/unit/test_config.py`：`parse_size`、預設值、各 section 的未知欄位、各驗證錯誤、合法 cache 形狀（4 組 parametrize）與 YAML 檔讀取 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
 | M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 完成 | 吳宗喬 | 楊凱鈞（review #5、#23）、謝旻晏（合併 #23） | | 2026-12-08 | #5、#23 | #5（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。#23（2026-12-08）補完 EBREAK（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令，測試見 test_ebreak.py。A 擴充屬 M5.1 |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5、#23） | | | #5、#23 | #5（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。#23（2026-12-08）：config `system.max_cycles` 與 timeout（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF |
+| M1.6 | CLI headless 執行、`programs/isa_tests/` | 完成 | 吳宗喬 | 楊凱鈞（review #5、#23，RV32I ISA 測試） | | 2026-12-12 | #5、#23 | #5：CLI `run --steps` / `disasm`、`isa_tests/rv32im`；#23（2026-12-08）：`system.max_cycles` 與 timeout（D061）。使用 `python -m rvcoh run` 執行 headless，統計匯出屬 M7.0。楊凱鈞新增 `isa_tests/rv32i`，結束碼對應失敗的檢查編號 |
 | M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-12 | 2026-12-08 | #27 | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
 | M2.2 | `ui/core_panel.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-14 | 2026-12-08 | #30 | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。依賴已合併的 #27 與 #28 |
 | M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #35 | 經團隊討論與 M4.4 的 BUS 面板合併送審（#35）；支援 Stored / Latest 並排、C 變數名標示與 `[` / `]` / `Home` 翻頁 |

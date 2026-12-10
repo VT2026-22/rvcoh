@@ -23,7 +23,7 @@ def test_fence_ordering_masks(pred, succ):
 @pytest.mark.parametrize("fm", range(16))
 def test_fence_ignores_reserved_registers_and_mode_for_execution(fm):
     hart = Hart(0, InstructionMemory(16), Bus(DataMemory(16)))
-    word = (fm << 28) | 0x033F8F8F  # pred=rw、succ=rw、rd/rs1 非零
+    word = (fm << 28) | 0x033F8F8F  # pred=rw, succ=rw, non-zero rd/rs1
     hart.imem.write(0, word, 4)
     before = hart.regs.copy()
     assert hart.step().op == "FENCE"

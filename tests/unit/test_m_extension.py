@@ -10,7 +10,7 @@ from rvcoh.memory import DataMemory, InstructionMemory
 
 OPS = ("MUL", "MULH", "MULHSU", "MULHU", "DIV", "DIVU", "REM", "REMU")
 MASK = 0xFFFFFFFF
-# 每列依 OPS 順序列出 unsigned 32-bit 預期值，不用被測 ALU 產生答案。
+# Expected unsigned 32-bit results per row, in OPS order (not made by the ALU under test).
 VECTORS = [
     (7, 3, (21, 0, 0, 0, 2, 2, 1, 1)),
     (-7, 3, (0xFFFFFFEB, MASK, MASK, 2, 0xFFFFFFFE, 0x55555553, MASK, 0)),

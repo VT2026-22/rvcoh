@@ -50,7 +50,7 @@ def test_print_elf_exits_and_preserves_output_across_run_calls(latency, use_cach
     assert system.console.pending == {}
     if use_cache:
         assert system.bus.active is None and system.bus.queue == [None, None]
-    assert capsys.readouterr().out == ""  # core 不直接 print
+    assert capsys.readouterr().out == ""  # the core never prints directly
     if latency == 20:
         assert system.cycle == FINISH_CYCLES[use_cache]
 
