@@ -53,17 +53,34 @@
 ### 1.4 模擬器驗證（原「研究問題」，D072）
 驗證不是要產生新的架構知識，而是回答一個問題：**這個模擬器算出來的結果能不能信？** 分成兩部分。
 
-**A. 正確性驗證（VAL）**
+**A. 正確性驗證（VAL，D076）**
+
+光說「checker 零違規」不夠：還要證明 checker 真的抓得到錯，而且測試真的跑到了各種情況。所以正確性驗證分四層，每一層回答一個問題：
+
+| 層次 | 要回答的問題 | 驗證項目 |
+|---|---|---|
+| 1. 判斷依據可信 | checker 與 golden model 抓得到錯嗎？ | VAL-1、VAL-6 |
+| 2. 實作符合規格 | 程式和規格文件一致嗎？ | VAL-3、VAL-4、VAL-5 |
+| 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 |
+| 4. 報告用的執行沒有出錯 | demo 與 RQ 實際跑的程式有沒有違規？ | VAL-2 |
 
 | 編號 | 驗證什麼 | 怎麼驗證 | 已有的基礎 |
 |---|---|---|---|
 | VAL-1 | 有 cache 與無 cache 的結果一致 | 適用 golden model 的程式（§7 第 5 點）在兩種模式下最終 DMEM 相同 | `use_cache=False`（D062）、整合測試 |
-| VAL-2 | coherence invariant 從不被違反 | 每支程式 × 每種 protocol × 多組 cache 參數，checker 零違規 | `checker.py`（§7 第 4 點） |
+| VAL-2 | 報告用的程式從不違反 coherence invariant | 每支 C 程式（情境、workload）× 每種 protocol × 多組 cache 參數（`l1d.size`、line size、assoc），checker 零違規 | `checker.py`（§7 第 4 點） |
 | VAL-3 | protocol 實作與規格一致 | 轉移表逐列對照 `docs/protocols/<p>.md` | `test_msi.py`、`test_mesi.py`（D054） |
 | VAL-4 | miss 分類正確 | 手工構造的存取序列與手算一致 | `test_miss_classifier.py` |
 | VAL-5 | 統計數字自洽 | `Stats.check_consistency()` 的交叉檢查全部成立 | metrics.md §3 |
+| VAL-6 | checker 抓得到錯 | 在測試中故意植入錯誤，每一個都必須被 checker 抓到：(a) 竄改 load 讀到的資料；(b) 植入 protocol bug（測試用的 protocol 類別，例如 `S` 收到 `BusUpgr` 不 invalidate、`M` 收到 `BusRd` 不降級、evict dirty line 不寫回） | (a) `test_system_monitoring.py`；(b) #40 |
+| VAL-7 | 高競爭下也不違規，且轉移表每一列都跑到 | 4 核隨機、混合寬度（byte / half / word）的 load / store 集中存取少數共享 line，搭配很小的 L1、開啟匯流排抖動、跑多個 seed，checker 零違規；同時記錄轉移表每一列被執行的次數，`docs/protocols/<p>.md` 中標為「報錯」以外的列都至少要跑到一次 | #40 |
 
-VAL-1～VAL-5 平常就在 pytest 裡跑。`experiments/val_correctness/run.py` 另外把「程式 × protocol × `l1d.size` × assoc」的組合全部跑一遍，輸出一張通過表（CSV）放進報告。
+- **VAL-6 與 VAL-7 是 VAL-2 的前提。** VAL-6 排除「零違規是因為 checker 沒在檢查」，VAL-7 的涵蓋率排除「零違規是因為根本沒跑到」。缺了任何一項，VAL-2 的零違規都沒有說服力。
+- **VAL-7 用手寫的指令序列，不經 C 編譯器**：C 程式很難精準製造競爭。這些程式的最終結果取決於執行交錯，不適用 golden model，只靠 checker 判斷。
+- **涵蓋率在測試裡記錄，不改 `rvcoh/`。** 跑不到的列要在 README 說明原因，不能直接略過。
+- **litmus 測試（MP、SB 等）只當補充。** 本模擬器在設計上就是 sequential consistency（D002），litmus 的結果是由設計保證的，不是發現。若要採用，必須讓各核錯開起跑，並確認所有允許的結果都出現過，否則只測到一種交錯。
+- **選做（M8）：** 對轉移表的每一列自動產生一個 bug 版本，統計 checker 抓到幾成（mutation score），取代 VAL-6 中手挑的 bug。
+
+VAL-1～VAL-7 平常就在 pytest 裡跑（VAL-7 在 pytest 中可以少跑幾個 seed）。`experiments/val_correctness/run.py` 另外輸出兩張表（CSV）放進報告：VAL-2 的**通過表**（程式 × protocol × `l1d.size` × line size × assoc）與 VAL-7 的**涵蓋率表**（每個 protocol 的每一列各被執行幾次）。
 
 **B. 趨勢驗證（RQ1、RQ2、RQ5）**
 
@@ -384,7 +401,7 @@ FP/
 | **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 進行中 | — | — |
 | **M5 MESI/MOESI** | MESI、MOESI（A 擴充與 lock/barrier 移到 M8，D072） | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 進行中 | — | — |
 | **M6 教學情境** | S1、S2、S4–S6 的 C 程式、config、GUIDE.md（S3 移到 M8，D072）；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
-| **M7 模擬器驗證** | `run_headless`、workloads、`experiments/val_correctness` 與 `rq1`、`rq2`、`rq5` 的 run/plot/README、`docs/report/`（D072） | 正確性通過表與 RQ1、RQ2、RQ5 都有可重現的 CSV + 圖 + 寫好預測與結論的 README | 未開始 | — | — |
+| **M7 模擬器驗證** | `run_headless`、workloads、`experiments/val_correctness` 與 `rq1`、`rq2`、`rq5` 的 run/plot/README、`docs/report/`（D072） | 正確性通過表、涵蓋率表與 RQ1、RQ2、RQ5 都有可重現的 CSV + 圖 + 寫好預測與結論的 README | 未開始 | — | — |
 | **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項；A 擴充、lock/barrier、S3、RQ3、RQ4（D072） | — | 未開始 | — | — |
 
 M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI 部分要等它；其餘情境與驗證不必等 M5，可以依期限調整先後。
@@ -409,7 +426,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 完成 | 楊凱鈞 | |  | 2026-12-12 | #41 | ISA-1（D022）、ISA-6（D060）；ISA-2～ISA-4、ISA-7 照原建議定案、M5.1 實作；ISA-5 照現有實作：`INSTRUCTION_CYCLES` 每條 1 cycle、不提供 YAML 欄位（D074） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-08 | 2026-12-08 | #29 | D066 |
-| M0.10 | 範圍縮減：研究問題改為模擬器驗證；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #39（draft） | D072；草稿，待全組同意後才合併 |
+| M0.10 | 範圍縮減：研究問題改為模擬器驗證；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #39（draft） | D072、D076；草稿，一位 reviewer 同意後即可合併 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 完成 | 吳宗喬 | 楊凱鈞（review、補單元測試） | 2026-11-26 | 2026-12-12 | #5、#41 | #5 已合併（2026-11-30），實作已 review。2026-12-10 楊凱鈞補齊 `tests/unit/test_config.py`：`parse_size`、預設值、各 section 的未知欄位、各驗證錯誤、合法 cache 形狀（4 組 parametrize）與 YAML 檔讀取 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
@@ -455,7 +472,8 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M7.4 | RQ4 核心數擴展 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做 |
 | M7.5 | RQ5 L1 容量 → miss 組成（趨勢驗證） | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
 | M7.6 | `docs/report/` 驗證報告 | 未開始 | | | | | | D072：正確性驗證 + RQ1、RQ2、RQ5 趨勢驗證 |
-| M7.7 | 正確性驗證 `experiments/val_correctness/`（VAL-1～VAL-5 通過表） | 未開始 | | | | | | D072；彙整既有測試，另跑「程式 × protocol × `l1d.size` × assoc」組合 |
+| M7.7 | 正確性驗證 `experiments/val_correctness/`（VAL-1～VAL-7 通過表與涵蓋率表） | 未開始 | | | | | | D072、D076；彙整既有測試，另跑「程式 × protocol × `l1d.size` × line size × assoc」組合；涵蓋率表來自 M7.8 |
+| M7.8 | VAL-6 故障注入、VAL-7 隨機壓力測試與轉移表涵蓋率 | 未開始 | | | | | | D076；以 #40（張毓倫）為基礎：補上涵蓋率、line size 掃描，檔案與函式長度符合規定 |
 | M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
 | M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
 | M8.3 | `l1d.replacement` 替換策略選項（LRU / PLRU） | 未開始 | | | | | | 選做；主線採真正的 LRU（D040），PLRU 用於 RQ5 的 4-way 敏感度比較 |
@@ -473,6 +491,8 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。
 8. **實驗合理性檢查**：每個 RQ 先寫下預期趨勢（例：padding 後 coherence miss 應接近 0），結果違反預期時先懷疑模擬器 bug，查清楚才寫結論。
+9. **Checker 故障注入**：故意植入錯誤的資料或 protocol bug，確認 checker 會抓到（§1.4 VAL-6）。
+10. **隨機壓力測試與轉移表涵蓋率**：多核隨機存取少數共享 line，checker 零違規，並記錄轉移表每一列都至少跑到一次（§1.4 VAL-7）。
 
 ---
 

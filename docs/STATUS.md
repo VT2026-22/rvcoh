@@ -22,7 +22,7 @@
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
-- **M0.10 範圍縮減（楊凱鈞，草稿，D072）**：研究問題改為模擬器驗證（正確性 VAL-1～VAL-5 + RQ1、RQ2、RQ5 趨勢驗證）；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做，M5 只剩 MOESI。分支 `docs/m0.10-scope-validation`，**待全組同意才合併**。
+- **M0.10 範圍縮減（楊凱鈞，草稿，D072、D076）**：研究問題改為模擬器驗證（正確性 VAL-1～VAL-7 分四層 + RQ1、RQ2、RQ5 趨勢驗證）；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做，M5 只剩 MOESI。D076 把 #40（張毓倫）的故障注入與隨機壓力測試納入為 VAL-6、VAL-7，並要求轉移表涵蓋率；新增 M7.8。分支 `docs/m0.10-scope-validation`，**一位 reviewer 同意即可合併**。
 - **UI 已進 main**：`python -m ui` 單步／連續／後退／重設、Hart 格（暫存器、反組譯、C 原始碼，D065）與 L1 表格（D067）分開排版（D070），H / V 切換與 MISS / race 高亮（D068、D069）。#27～#34 在 GitHub 上沒有 review 紀錄，由謝旻晏直接合併。
 - **已合併並補完追蹤表**：M1.5、M4.1、M4.3（#23）、M4.7（#25）、M5.3（#26）、M2.3、M6.8（#35、#36）。M4.4 的 BUS 面板已合併，依備註等 M4.8 `events.py` 完成才結案。#25、#26 在 GitHub 上也沒有 review 紀錄。
 - **#23 的 review 意見（楊凱鈞，2026-12-07）後續修正**：(1) Hart 只檢查 `classifier` 就呼叫 `stats.record_access()`，兩者只給一個會出錯或計數不一致；(2) `Hart.reset()` 取消排隊中的請求後，`Stats.queued_at` 沒清，下次 miss 會拋 ValueError（M2.1 UI 重設鍵會碰到）；(3) 全部 exit 後再呼叫 `step()` 仍會超過 `max_cycles`，與 D061 / CFG-3 文字不一致。
@@ -41,6 +41,6 @@
 ## 待決定
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）。
-- D072 草稿（#39）待全組同意；S5 的旗標同步寫法在做 S5 時決定。
+- D072 草稿（#39）待一位 reviewer 同意；S5 的旗標同步寫法在做 S5 時決定。
 - M7.0 前：MET-8 的 ROI。
 - M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。
