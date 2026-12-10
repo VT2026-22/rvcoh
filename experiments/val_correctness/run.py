@@ -20,6 +20,8 @@ import subprocess
 import sys
 from functools import cache
 from multiprocessing import Pool
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from experiments.common import (
     PROJECT_ROOT,
@@ -101,13 +103,15 @@ def memory_digest(system: System) -> str:
 
 
 @cache
-def golden_digest(program: str) -> str:
-    """Final memory of the golden model (no caches); cache settings do not matter."""
+def golden_digest(program: str) -> str | None:
+    """Final memory after a successful golden run, or None if it did not finish cleanly."""
     _, elf, cores, params, _ = next(p for p in PROGRAMS if p[0] == program)
     golden = System(
         Config.from_mapping(base_config(cores)), load_image(elf, params), use_cache=False
     )
-    golden.run(MAX_CYCLES)
+    golden.run_to_end()
+    if not golden.finished or golden.failed:
+        return None
     return memory_digest(golden)
 
 
@@ -151,11 +155,16 @@ def check_job(job: dict) -> dict:
     row["cycles"] = system.cycle
     row["checker"] = "pass"
     row["cross_check_errors"] = "; ".join(system.stats.check_consistency())
-    if golden_applies:
-        same = memory_digest(system) == golden_digest(job["program"])
-        row["golden"] = "same" if same else "different"
-    else:
+    if not golden_applies:
         row["golden"] = "n/a"
+    elif row["finished"]:
+        expected = golden_digest(job["program"])
+        if expected is None:
+            row["golden"] = "failed"
+        else:
+            row["golden"] = "same" if memory_digest(system) == expected else "different"
+    else:
+        row["golden"] = "not run"
     return row
 
 
@@ -173,6 +182,7 @@ def summarize(rows: list[dict]) -> list[dict]:
                 "checker_violations": sum(r["checker"] != "pass" for r in mine),
                 "cross_check_failures": sum(bool(r.get("cross_check_errors")) for r in mine),
                 "golden_mismatches": sum(r.get("golden") == "different" for r in mine),
+                "golden_failures": sum(r.get("golden") == "failed" for r in mine),
                 "golden_applies": golden_applies,
             }
         )
@@ -182,27 +192,43 @@ def summarize(rows: list[dict]) -> list[dict]:
 def run_pytest() -> list[dict]:
     """Run the pytest files behind each VAL item and record the result line."""
     table = []
-    for item, files in PYTEST_FILES.items():
-        result = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        lines = result.stdout.strip().splitlines()
-        table.append(
-            {
-                "item": item,
-                "program": " ".join(files),
-                "pytest": "pass" if result.returncode == 0 else "FAIL",
-                "pytest_summary": lines[-1] if lines else "",
-            }
-        )
+    with TemporaryDirectory(prefix="pytest-", dir=OUT_DIR) as temp_dir:
+        for item, files in PYTEST_FILES.items():
+            command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+            basetemp = str(Path(temp_dir) / item)
+            result = subprocess.run(
+                [*command, "--basetemp", basetemp, *files],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            output = result.stdout.strip() or result.stderr.strip()
+            lines = output.splitlines()
+            table.append(
+                {
+                    "item": item,
+                    "program": " ".join(files),
+                    "pytest": "pass" if result.returncode == 0 else "FAIL",
+                    "pytest_summary": lines[-1] if lines else "",
+                }
+            )
     return table
 
 
-def main() -> None:
+def validation_failed(sweep_rows: list[dict], pytest_rows: list[dict]) -> bool:
+    """Report failure if any required validation did not pass."""
+    sweep_failed = any(
+        not row["finished"]
+        or row["checker"] != "pass"
+        or row.get("cross_check_errors")
+        or row.get("golden") not in ("same", "n/a")
+        for row in sweep_rows
+    )
+    return sweep_failed or any(row["pytest"] != "pass" for row in pytest_rows)
+
+
+def main() -> int:
     sweep = {
         "programs": [p[0] for p in PROGRAMS],
         "protocols": PROTOCOLS,
@@ -213,14 +239,16 @@ def main() -> None:
     meta = make_meta(sweep)
     with Pool(4) as pool:
         rows = pool.map(check_job, make_jobs())
-    pass_table = summarize(rows) + run_pytest()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    pytest_rows = run_pytest()
+    pass_table = summarize(rows) + pytest_rows
     write_csv(OUT_DIR / "runs.csv", rows)
     write_csv(OUT_DIR / "pass_table.csv", pass_table)
     (OUT_DIR / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     for line in pass_table:
         print(line)
+    return int(validation_failed(rows, pytest_rows))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

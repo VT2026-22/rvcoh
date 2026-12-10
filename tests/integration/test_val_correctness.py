@@ -1,6 +1,15 @@
 """experiments/val_correctness: one sweep job reports every VAL-1/2/5 result."""
 
-from experiments.val_correctness.run import PROGRAMS, check_job, make_jobs, summarize
+import pytest
+
+from experiments.val_correctness import run as val_run
+from experiments.val_correctness.run import (
+    PROGRAMS,
+    check_job,
+    make_jobs,
+    summarize,
+    validation_failed,
+)
 
 
 def test_jobs_cover_every_program_and_geometry():
@@ -23,3 +32,28 @@ def test_a_job_passes_every_check():
     table = summarize([row])
     two_harts = next(line for line in table if line["program"] == "two_harts")
     assert two_harts["runs"] == 1 and two_harts["golden_mismatches"] == 0
+
+
+def test_failed_golden_run_is_reported_separately(monkeypatch):
+    monkeypatch.setattr(val_run, "golden_digest", lambda program: None)
+    row = check_job(make_jobs()[0])
+    assert row["finished"] and row["golden"] == "failed"
+    summary = summarize([row])[0]
+    assert summary["golden_failures"] == 1 and summary["golden_mismatches"] == 0
+    assert validation_failed([row], [{"pytest": "pass"}])
+
+
+@pytest.mark.parametrize(
+    ("changes", "pytest_result", "expected"),
+    [
+        ({}, "pass", False),
+        ({"finished": False}, "pass", True),
+        ({"checker": "violation"}, "pass", True),
+        ({"cross_check_errors": "mismatch"}, "pass", True),
+        ({"golden": "different"}, "pass", True),
+        ({}, "FAIL", True),
+    ],
+)
+def test_validation_exit_status(changes, pytest_result, expected):
+    passed = {"finished": True, "checker": "pass", "cross_check_errors": "", "golden": "n/a"}
+    assert validation_failed([{**passed, **changes}], [{"pytest": pytest_result}]) is expected

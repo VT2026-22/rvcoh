@@ -13,7 +13,8 @@ PLAN §1.4 A（D072、D076）。回答「這個模擬器算出來的結果能不
   - 程式：`programs/scenarios/` 的 two_harts、hello_harts、matmul、matmul 的 `race.elf`；`programs/isa_tests/` 的 rv32i、rv32im；`programs/workloads/` 的四個 workload（用較小的參數）。
   - 每次執行檢查：全部核以結束碼 0 結束；checker 沒有拋出 `CoherenceViolation`（VAL-2）；`Stats.check_consistency()` 為空（VAL-5）；適用 golden model 的程式，最終 DMEM（以 `debug_read()` 讀，dirty L1 優先）與無 cache 的 golden model 完全相同（VAL-1）。
   - `race.elf` 故意有 lost update，最終值取決於交錯，不做 golden 比對（PLAN §7 第 5 點），只看 checker 與交叉檢查。
-- **pytest（VAL-1～VAL-5 的單元與整合測試）：** 每個 VAL 項目對應的測試檔各跑一次，記錄結果（對應見 `run.py` 的 `PYTEST_FILES`）。
+- **pytest（VAL-1～VAL-5 的單元與整合測試）：** 每個 VAL 項目對應的測試檔各跑一次，記錄結果（對應見 `run.py` 的 `PYTEST_FILES`）。測試暫存目錄建在 `results/val/` 下，執行完成後清除。
+- 掃描或 pytest 有失敗時，runner 會保留結果並回傳結束碼 1。golden model 須在 cycle 上限內正常結束，才會比對最終記憶體；golden 本身未正常結束的次數另列為 `golden_failures`。
 
 ## 結果（2026-12-10）
 
@@ -23,8 +24,8 @@ PLAN §1.4 A（D072、D076）。回答「這個模擬器算出來的結果能不
 | VAL-2 checker 零違規 | 10 支程式 × 81 種設定 = 810 次 | 0 次違規 |
 | VAL-5 統計自洽 | 同上 810 次 | 0 次交叉檢查失敗 |
 | — 正常結束 | 同上 810 次 | 810 次全部以 0 結束 |
-| VAL-1 pytest | `test_system_golden.py`、`test_workloads.py` | 46 passed |
-| VAL-2 pytest | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 67 passed |
+| VAL-1 pytest | `test_system_golden.py`、`test_workloads.py` | 58 passed |
+| VAL-2 pytest | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 69 passed |
 | VAL-3 轉移表逐列符合規格 | `test_msi.py`、`test_mesi.py`、`test_moesi.py`（直接讀 `docs/protocols/*.md`） | 194 passed |
 | VAL-4 miss 分類 | `test_miss_classifier.py` | 31 passed |
 | VAL-5 pytest | `test_stats.py`、`test_stats_resume.py`、`test_system_monitoring.py` | 68 passed |
