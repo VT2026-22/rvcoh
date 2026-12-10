@@ -25,6 +25,7 @@ Or run directly to print the full quantitative summary report:
 
 from __future__ import annotations
 
+import importlib.util
 import random
 import time
 
@@ -42,6 +43,10 @@ from rvcoh.system import System
 LITMUS_GEOMETRIES = ((32, 16, 1), (64, 16, 2), (256, 16, 2))
 STRESS_GEOMETRIES = ((32, 16, 1), (64, 16, 2))
 SEEDS = tuple(range(20))
+# MOESI arrives with M5.4 (#43); until this branch is rebased onto it, skip MOESI.
+HAS_MOESI = importlib.util.find_spec("rvcoh.protocols.moesi") is not None
+NEEDS_MOESI = pytest.mark.skipif(not HAS_MOESI, reason="MOESI is added by M5.4 (#43)")
+STRESS_PROTOCOLS = ("MSI", "MESI", pytest.param("MOESI", marks=NEEDS_MOESI))
 
 
 # ---- Minimal RV32I encoders (self-contained, no external GCC required) -------
@@ -359,7 +364,7 @@ def _gen_random_mem_stream(
     return prog
 
 
-@pytest.mark.parametrize("protocol", ("MSI", "MESI"))
+@pytest.mark.parametrize("protocol", STRESS_PROTOCOLS)
 @pytest.mark.parametrize("geometry", STRESS_GEOMETRIES)
 def test_adversarial_four_core_random_stress(protocol: str, geometry: tuple[int, int, int]) -> None:
     """4 Harts hammering 6 shared lines on tiny thrashing L1s with bus jitter -> 0 violations."""
@@ -379,6 +384,41 @@ def test_adversarial_four_core_random_stress(protocol: str, geometry: tuple[int,
     # Confirm the stress workload actually exercised C2C transfers and dirty evictions.
     assert total_c2c > 100
     assert total_evicts > 100
+
+
+def _owner_with_sharers(system: System) -> bool:
+    """Some line is O in one cache and S in at least two others (needs 3+ cores)."""
+    holders: dict[int, list[str]] = {}
+    for cache in system.caches:
+        for index, cache_set in enumerate(cache.sets):
+            for line in cache_set:
+                if line.state != "I":
+                    holders.setdefault(cache.line_address(line.tag, index), []).append(line.state)
+    return any(states.count("O") == 1 and states.count("S") >= 2 for states in holders.values())
+
+
+@NEEDS_MOESI
+@pytest.mark.parametrize("geometry", (*STRESS_GEOMETRIES, (128, 16, 4)))
+def test_moesi_four_core_stress_shares_owned_lines(geometry: tuple[int, int, int]) -> None:
+    """MOESI's key case, one O plus several S copies, only happens with 3+ cores.
+
+    The 2-core programs used elsewhere never reach it, so check here that the
+    stress workload does, that the checker stays quiet, and that MOESI never
+    writes back on a snoop.
+    """
+    l1_size, line_size, assoc = geometry
+    owner_with_sharers_cycles = 0
+    for seed in SEEDS:
+        rng = random.Random(7919 * seed + l1_size)
+        progs = [_gen_random_mem_stream(rng, hid, n_ops=150, hot_lines=6) for hid in range(4)]
+        system = _build_system("MOESI", progs, l1_size, line_size, assoc, jitter=4, seed=seed)
+        while not system.finished and system.cycle < 80_000:
+            system.step()  # the checker runs inside every step
+            owner_with_sharers_cycles += _owner_with_sharers(system)
+        assert system.finished and not system.failed
+        assert system.stats.check_consistency() == []
+        assert system.stats.total("writebacks_snoop") == 0
+    assert owner_with_sharers_cycles > 0
 
 
 # ---- Pillar 3: Fault-Injection Negative Controls (Mutation Sanity Proof) ----
