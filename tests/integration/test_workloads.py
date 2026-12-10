@@ -70,3 +70,27 @@ def test_capacity(assoc, size):
     assert_same_result(system, golden)
     conflict_misses = system.stats.total("miss_conflict")
     assert (conflict_misses > 0) == (assoc == 1)  # a[i] and b[i] share a set
+
+
+@pytest.mark.parametrize("protocol", ["MSI", "MESI", "MOESI"])
+def test_private_rw(protocol):
+    system, golden = run_both(
+        "programs/workloads/private_rw/main.elf",
+        {"param_elems": 32, "param_passes": 2},
+        {"system": {"num_cores": 2, "protocol": protocol, "max_cycles": 200_000}},
+    )
+    assert_same_result(system, golden)
+    upgrades = system.stats.bus.tx_BusUpgr
+    assert (upgrades > 0) == (protocol == "MSI")  # E makes the write a hit
+
+
+@pytest.mark.parametrize("protocol", ["MSI", "MESI", "MOESI"])
+def test_producer_consumer(protocol):
+    system, golden = run_both(
+        "programs/workloads/producer_consumer/main.elf",
+        {"param_words": 8, "param_rounds": 3},
+        {"system": {"num_cores": 2, "protocol": protocol, "max_cycles": 200_000}},
+    )
+    assert_same_result(system, golden)
+    snoop_writebacks = system.stats.total("writebacks_snoop")
+    assert (snoop_writebacks == 0) == (protocol == "MOESI")  # O supplies without writing back

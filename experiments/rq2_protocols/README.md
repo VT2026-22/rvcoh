@@ -26,15 +26,47 @@ PLAN §1.4 B（#39）事先寫下的預測：「MESI 在『私有資料先讀後
 
 ## 設定
 
-（跑完後填寫）
+- `python -m experiments.rq2_protocols.run`，再 `python -m experiments.rq2_protocols.plot`；輸出在 `results/rq2/`。
+- 掃描：protocol（MSI / MESI / MOESI）× 兩個 workload 各兩種大小，共 12 次執行。
+  - private_rw：每核 128 個 int（512 B，放得下）或 512 個 int（2 KiB，每趟都要重新載入），讀後寫 4 趟。
+  - producer_consumer：每輪 16 或 64 個 word（4 或 16 條 line），共 8 輪。
+- 固定：2 核、`l1d.size` 1 KiB、2-way、16-byte line，其他為預設，不開抖動（D043），checker 開啟。
+- 12 次全部 `finished`，交叉檢查全過，checker 零違規。
 
 ## 結果
 
-（跑完後填寫）
+![RQ2](../../docs/report/figures/rq2_protocols.png)
+
+| workload | 大小 | protocol | 總 cycle | `tx_BusUpgr` | `writebacks_snoop` | `c2c_transfers` | misses |
+|---|---|---|---|---|---|---|---|
+| private_rw | 128 | MSI | 4516 | 64 | 0 | 0 | 66 |
+| private_rw | 128 | MESI / MOESI | 3926 | 0 | 0 | 0 | 66 |
+| private_rw | 512 | MSI | 55894 | 1024 | 0 | 0 | 1282 |
+| private_rw | 512 | MESI / MOESI | 46149 | 0 | 0 | 0 | 1282 |
+| producer_consumer | 16 | MSI / MESI | 2113 | 42 | 48 | 48 | 58 |
+| producer_consumer | 16 | MOESI | 2113 | 42 | **0** | 48 | 58 |
+| producer_consumer | 64 | MSI / MESI | 7525 | 126 | 144 | 144 | 166 |
+| producer_consumer | 64 | MOESI | 7525 | 126 | **0** | 144 | 166 |
+
+| 預測 | 結果 | 一致？ |
+|---|---|---|
+| P1 MESI、MOESI 的 `BusUpgr` 為 0；MSI 每條讀進來的 line 一次 | MSI 64 次（2 核 × 32 條）與 1024 次（2 核 × 128 條 × 4 趟）；MESI、MOESI 都是 0 | 是 |
+| P2 總 cycle 數 MESI < MSI，MOESI = MESI | MESI 少 13%（放得下）與 17%（放不下）；MOESI 與 MESI 完全相同 | 是 |
+| P3 miss 數、`tx_BusRd` 相同，c2c 為 0 | 三者完全相同；c2c 都是 0 | 是 |
+| P4 MOESI 的 `writebacks_snoop` 為 0，MSI / MESI 約為每輪的 line 數 | MOESI 0；MSI / MESI 48 與 144，= 8 輪 ×（buffer 4 或 16 條 + `flag`、`ack` 各 1 條） | 是（數量上要把旗標的兩條 line 算進去） |
+| P5 各類交易數與 c2c 相同 | 三者完全相同 | 是 |
+| P6 MOESI 與 MESI 的總 cycle 差 < 1% | 完全相同（差 0%） | 是 |
+
+**額外觀察：**
+- 在 producer_consumer 中，MSI 與 MESI 的**所有**指標都相同：buffer、`flag`、`ack` 從第二輪起一直有兩個核在用，讀 miss 一定拿到 `S`，`E` 沒有機會出現。E 只在「沒有其他人有這條 line」時有用，這正是 private_rw 的情況。
+- P4 的數量：消費者讀 `flag` 時，`flag` 在生產者那裡是 `M`；生產者讀 `ack` 時，`ack` 在消費者那裡是 `M`。這兩條旗標 line 每輪也各被供應一次，所以 MSI / MESI 的寫回次數是「buffer line 數 + 2」乘以輪數。
+- MOESI 省下的寫回不影響 cycle 數，原因如預測 P6：本模型的 snoop 寫回不另外計時（cache_and_bus.md §3.4）。結束時 buffer 仍在生產者的 `O` 裡，DMEM 是舊的；`debug_read()` 讀到的是正確值，與 golden model 相同（`tests/integration/test_workloads.py`）。
 
 ## 結論
 
-（跑完後填寫）
+六條預測全部一致，每多一個狀態只帶來它設計要帶來的那一個效果：
+- **MSI → MESI**：`E` 讓「沒有人共享的資料」先讀後寫時不必送 `BusUpgr`，總 cycle 數減少 13～17%；有共享的 producer_consumer 則完全沒有差別。
+- **MESI → MOESI**：`O` 讓 dirty 資料被讀時不必寫回 DMEM，`writebacks_snoop` 降為 0；其他交易與 cycle 數不變。在本時序模型中，這個好處只表現為「DMEM 寫入次數」，不表現為時間。
 
 ## 限制
 

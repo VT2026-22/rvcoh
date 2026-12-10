@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from experiments.common import config_row, run_sweep, set_param, write_results
+from experiments.common import config_row, run_sweep, set_param, write_csv, write_results
 from rvcoh.config import Config
 from rvcoh.elf_loader import PF_X, ELFImage, ELFSegment
 from rvcoh.memory import DMEM_BASE
@@ -76,3 +76,12 @@ def test_sweep_writes_the_met6_files(tmp_path):
     assert [(row["case"], row["variant"]) for row in rows] == [("msi", ""), ("", "comparison")]
     assert (tmp_path / "marks.csv").read_text(encoding="utf-8").startswith("run_id,hart,id")
     assert json.loads((tmp_path / "meta.json").read_text(encoding="utf-8")) == {"sweep": "test"}
+
+
+def test_csv_columns_are_the_union_of_all_rows(tmp_path):
+    path = tmp_path / "runs.csv"
+    write_csv(path, [{"run_id": 0, "param.a": 1}, {"run_id": 1, "param.b": 2}])
+    with path.open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    assert list(rows[0]) == ["run_id", "param.a", "param.b"]
+    assert rows[1] == {"run_id": "1", "param.a": "", "param.b": "2"}
