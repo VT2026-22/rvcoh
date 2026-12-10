@@ -35,6 +35,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PARAM_BYTES = 4  # every workload parameter is one 32-bit int
 
 
+def size_text(size_bytes: int) -> str:
+    """Write a power-of-two byte count the way config YAML does: 64 -> "2^6"."""
+    if size_bytes < 1 or size_bytes & (size_bytes - 1):
+        raise ValueError(f"{size_bytes} is not a power of two")
+    return f"2^{size_bytes.bit_length() - 1}"
+
+
 def config_row(config: Config) -> dict:
     """Flatten the full config into "section.field" columns (MET-6)."""
     row = {}
