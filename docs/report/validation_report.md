@@ -12,7 +12,7 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 1. **正確性驗證：** 10 支程式 × 3 個 protocol × 27 種 L1 配置，共 810 次執行。checker 全程開啟，結果是零次 coherence 違規、零次統計交叉檢查失敗，可比對的 729 次執行最終記憶體都與無 cache 的參考模型完全相同。protocol 實作與規格文件的轉移表逐列一致。
 2. **趨勢驗證：** 針對 false sharing（RQ1）、protocol 差異（RQ2）、L1 容量與 miss 組成（RQ5）三個問題，**先寫下教科書預測的方向，再執行實驗**。16 條預測全部與結果一致。
 
-驗證的第三層（證明 checker 真的抓得到錯，以及測試跑到了轉移表的每一列；VAL-6、VAL-7）屬 M7.8，尚未完成，所以正確性的結論目前只能說「這些程式在這些設定下沒有出錯」。第 5 節逐項說明每一種驗證能證明什麼、看不到什麼錯，以及哪些結論可以相信、哪些還不能。
+M7.8 仍須完成第一層的 checker 故障注入驗證（VAL-6）與第三層的轉移表涵蓋率驗證（VAL-7）。目前的正確性結論限於已測程式與設定。第 5 節列出各項驗證的判斷依據與限制。
 
 ## 1. 模擬器概要
 
@@ -33,7 +33,7 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 
 - **Checker：** 一個不屬於硬體的參考模型，扮演硬體驗證中的 scoreboard 角色，有兩種檢查。
   - **值的檢查：** 每次 store 時把寫入的值記進影子記憶體；每次 load 時比對讀到的值與影子記憶體，不一致當場報錯，等於檢查「每個 load 都讀到最後寫入的值」。
-  - **狀態的檢查：** 每個 cycle 掃一次所有 cache，檢查 Single-Writer（某核可以直接寫一條 line 時，其他核都必須是 `I`）與「最多一個 dirty owner」。這兩條即 Sorin 等人所說的 SWMR invariant 與 data-value invariant。
+  - **狀態的檢查：** 每個 cycle 掃一次所有 cache，檢查 Single-Writer（某核可以直接寫一條 line 時，其他核都必須是 `I`）與「最多一個 dirty owner」。Single-Writer 對應 SWMR invariant，上述 load 值的檢查對應 data-value invariant。
 
   checker 不寫死任何狀態名稱：「可寫」與「dirty」由 protocol 的介面推導，所以同一個 checker 適用三個 protocol。
 - **Golden model：** 同一支程式關掉 cache，每一輪讓每核直接讀寫 DMEM 執行一整條指令。它只用於最終結果與執行交錯無關的程式（各核只寫自己的資料，或以旗標同步），比較最終的整塊 DMEM。比較時，有 cache 的一方用「dirty L1 優先」的方式讀出。
@@ -48,7 +48,7 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 
 | 層次 | 要回答的問題 | 驗證項目 | 狀態 |
 |---|---|---|---|
-| 1. 判斷依據可信 | checker 與 golden model 抓得到錯嗎？ | VAL-1 golden model 一致；VAL-6 checker 故障注入 | VAL-1 完成；VAL-6 待 M7.8 |
+| 1. 判斷依據可信 | 有 cache 與無 cache 的結果是否一致？checker 能否抓到植入的錯誤？ | VAL-1 golden model 一致；VAL-6 checker 故障注入 | VAL-1 完成；VAL-6 待 M7.8 |
 | 2. 實作符合規格 | 程式和規格文件一致嗎？ | VAL-3 轉移表逐列；VAL-4 miss 分類；VAL-5 統計自洽 | 完成 |
 | 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 隨機壓力測試與轉移表涵蓋率 | 待 M7.8 |
 | 4. 報告用的執行沒有出錯 | demo 與實驗實際跑的程式有沒有違規？ | VAL-2 checker 零違規 | 完成 |
@@ -81,8 +81,8 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 | VAL-1 golden model 一致 | 9 支程式 × 81 種設定 = 729 次 | 全部相同 |
 | VAL-2 checker 零違規 | 810 次 | 0 次違規 |
 | VAL-5 統計自洽 | 810 次 | 0 次交叉檢查失敗 |
-| VAL-1 單元與整合測試 | `test_system_golden.py`、`test_workloads.py` | 46 passed |
-| VAL-2 單元與整合測試 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 67 passed |
+| VAL-1 單元與整合測試 | `test_system_golden.py`、`test_workloads.py` | 58 passed |
+| VAL-2 單元與整合測試 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 69 passed |
 | VAL-3 轉移表逐列符合規格 | `test_msi.py`、`test_mesi.py`、`test_moesi.py` | 194 passed |
 | VAL-4 miss 分類與手算一致 | `test_miss_classifier.py` | 31 passed |
 | VAL-5 單元與整合測試 | `test_stats.py`、`test_stats_resume.py`、`test_system_monitoring.py` | 68 passed |
@@ -90,7 +90,7 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 
 - **程式：** 三個教學情境（two_harts、hello_harts、matmul）、matmul 故意有 race 的對照程式、兩個 ISA 測試（RV32I 37 條指令、RV32IM）與四個驗證用 workload。有 race 的程式最終值取決於交錯，不做 golden 比對，只靠 checker。
 - **VAL-3 的做法：** 測試程式直接讀取 `docs/protocols/*.md` 的 Markdown 表格，逐列呼叫 protocol 比對（D054）。只改程式不改文件，或只改文件不改程式，測試都會失敗。
-- **M7.8 的初步結果（#40，張毓倫，尚未合併）：** 植入三種典型的 protocol bug（`S` 收到 `BusUpgr` 不 invalidate、evict dirty line 不寫回、`M` 收到 `BusRd` 不降級），checker 都在幾百個 cycle 內抓到。review 時也發現它的 SB litmus 測試在 20 個 seed × 3 組 cache 參數下只出現一種交錯，所以 D076 改以「轉移表涵蓋率」衡量測得夠不夠深。
+- **M7.8 的既有基礎（#40，張毓倫，已合併）：** 測試分別植入三種 protocol bug（`S` 收到 `BusUpgr` 不 invalidate、evict dirty line 不寫回、`M` 收到 `BusRd` 不降級），並驗證 checker 會報錯。M7.8 會把故障注入與轉移表涵蓋率納入正式的 VAL 結果。
 - **4 核壓力測試：** 上表的掃描最多只有 2 核。#40 的隨機壓力測試用 4 核，結果見 5.3 節。
 
 ## 4. 趨勢驗證結果
@@ -196,8 +196,8 @@ RQ5 cold miss 多出的 4 條是參數、`progress` 等非陣列的 line，沒�
 
 VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 line 在一個 cache 是 `O`、在另外兩個以上的 cache 是 `S`」，至少要 3 核才會出現。為此另外用 #40 的隨機壓力測試：4 核各自隨機地以 byte、half、word 大小讀寫 6 條共用的 line，L1 很小（32～128 B），開啟匯流排延遲抖動。
 
-- **試跑：** 3 個 protocol × 3 組 cache 參數 × 40 個 seed，共 360 次執行：0 次 coherence 違規，全部正常結束、交叉檢查全過。MOESI 的 `O` 狀態累計出現約 43.5 萬個 line-cycle，確實被大量執行到。
-- **已加入 #40 成為測試：** MOESI 的隨機壓力測試，以及一個專門的檢查：4 核 workload 確實會出現「一個 `O` 加至少兩個 `S`」，checker 全程沒有違規，而且 MOESI 從不在 snoop 時寫回。這些案例要等 #40 rebase 到含 MOESI（#43）的 `main` 之後才會執行。
+- **共用壓力測試（#40、#43）：** 3 個 protocol × 3 組 cache 參數 × 20 個 seed，共 180 次執行。
+- **MOESI 專項（#43）：** 4 組 cache 參數 × 20 個 seed，共 80 次執行。測試要求每組參數至少出現一次「一個 `O` 加至少兩個 `S`」，且所有執行均無 checker 違規與 snoop 寫回。兩套測試都已在 `main` 啟用，可執行 `python -m pytest -q tests/integration/test_coherence_verification.py` 重現。
 
 ### 5.4 該相信什麼、還不能相信什麼
 
@@ -218,20 +218,20 @@ VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 li
 
 本專案的模擬器程式、測試、workload、預測與本報告，大部分由同一位成員以 AI 工具（Claude Code）協助撰寫。這代表盲點可能是**相關的**：如果對某條規則的理解錯了，程式、測試與文件會一致地錯，所有檢查都會通過。最有效的對策是由**沒參與撰寫的成員**獨立審查。依效益排序，下一步是：
 
-1. **M7.8**：轉移表涵蓋率表，並合併 4 核 MOESI 壓力測試（5.3 節）。
+1. **M7.8**：補上轉移表涵蓋率表，並彙整已合併的 4 核壓力測試（5.3 節）。
 2. **獨立審查 protocol 規格**：由其他成員對照教科書審 `docs/protocols/*.md`。這是 VAL-3 無法涵蓋的部分。
 3. **時序的獨立檢查**：挑 2～3 個短程式，由人逐 cycle 手算，與模擬器比對。
 4. **選做**：單核情況下，miss 分類與獨立的 cache 模擬器（例如 Dinero IV）比對。
 
 ## 6. 討論
 
-**1. MOESI 的好處只表現在 DMEM 寫入次數，不表現在時間。** 本模型中 snoop 時順便寫回 DMEM 不另外計時（cache_and_bus.md §3.4），所以 RQ1 與 RQ2 中 MOESI 省下的寫回都不影響 cycle 數。真實硬體的寫回會佔用記憶體頻寬，MOESI 的效益應該更明顯。這是模型的簡化，不是 bug。由於預測 P6 事先就依據這條規則寫下，結果一致也正好說明模擬器照規格運作。
+**1. RQ1 與 RQ2 中，MOESI 減少了 DMEM 寫入次數。** 本模型的 snoop 寫回不另外計時（cache_and_bus.md §3.4），兩個實驗的總 cycle 數因此維持相同。真實硬體的效能差異取決於寫回佔用的頻寬與記憶體系統實作。
 
 **2. 「E 不供應資料」讓 protocol 之間的差異可以清楚歸因。** D038 規定只有 dirty 的 `M`、`O` 供應資料。因此 RQ2 中 MSI → MESI 只差 `BusUpgr`，MESI → MOESI 只差 snoop 寫回，其他指標完全相同。若讓乾淨的副本也供應資料（Illinois 式），MESI 的優勢會混入「供應政策」的影響。
 
 **3. Miss 分類的定義會影響數字，要先讀定義再解讀。** RQ5 中「coherence miss 隨容量增加」與「direct-mapped 的 conflict miss 隨容量增加」看似違反直覺，都是分類定義（D041、全關聯影子 cache）的直接結果，而不是模擬器的錯誤。報告與教學時應同時說明定義。
 
-**4. 確定性讓結果可以精確重現。** 模擬中唯一的亂數來源是預設關閉的匯流排延遲抖動。在乾淨的 commit 上重跑全部實驗（930 次執行、約 269 萬個模擬 cycle），數字與各 README 逐一相同。
+**4. 確定性讓結果可以重現。** 本報告的掃描關閉匯流排延遲抖動。第 8 節所列的四份輸出合計 930 次執行、約 269 萬個模擬 cycle。
 
 ## 7. 限制
 
@@ -239,15 +239,15 @@ VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 li
 - **時序是簡化的：** 固定延遲、atomic bus、in-order、沒有 store buffer、snoop 寫回不計時、沒有 write-back buffer。**絕對 cycle 數不代表真實硬體**，本報告只做相對比較。
 - **workload 是小型、刻意設計的 C 程式。** 它們把每一種效果放大到最明顯，真實程式的影響通常較小。
 - **替換策略是真正的 LRU。** 真實硬體在高關聯度時多用 PLRU，4-way 的結果可能不同。
-- **正確性的第三層尚未完成。** 在 VAL-6、VAL-7（M7.8）完成前，第 3 節只能說明「這些程式在這些設定下沒有出錯」，還不能說明 checker 一定抓得到錯、或轉移表的每一列都被測到（詳見第 5 節）。
+- **故障注入與轉移表涵蓋率待 M7.8 彙整。** 第 3 節的正確性結果僅涵蓋已測程式與設定（詳見第 5 節）。
 - **真實 C 程式只驗證到 2 核。** 4 核只有隨機壓力測試（5.3 節）。核心數擴展（原 RQ4）與 lock 寫法（原 RQ3）依 D072 移到選做。
 
 ## 8. 重現方式
 
-環境：Windows、Python 3.13、xPack `riscv-none-elf-gcc` 15.2.0-1（只有重編 ELF 時需要；ELF 已 commit）。
+核對環境為 Windows、Python 3.10.10。重編已提交的 ELF 時使用 xPack `riscv-none-elf-gcc` 15.2.0-1。
 
 ```powershell
-pip install -e ".[dev,exp]"
+python -m pip install -e ".[dev,exp]"
 python -m experiments.val_correctness.run      # 約 1 分鐘
 python -m experiments.rq1_false_sharing.run
 python -m experiments.rq1_false_sharing.plot
@@ -258,7 +258,15 @@ python -m experiments.rq2_protocols.plot
 ```
 
 - 輸出在 `results/`（不 commit）。每個資料夾的 `meta.json` 記錄產生結果的 git commit、工作區有沒有未 commit 的修改、Python 版本與掃描參數。
-- 本報告的數字產生於 commit `47e8b90`，工作區沒有未 commit 的修改。
+- 本次核對使用下列 `meta.json` 記錄的重跑輸出。`git_dirty` 四份均為 `true`，commit 欄記錄各次執行時的 `HEAD`。
+
+| 驗證 | 次數 | `meta.json` 的 `git_commit` |
+|---|---:|---|
+| VAL | 810 | `697257f692ac6c97e649390c27d17f7509313c01` |
+| RQ1 | 72 | `7891a253bffd00b6905efc312a23d938ffaf08d0` |
+| RQ2 | 12 | `48cd09a18fcca3c4a7bdcab64c2b4892e7bd9c4a` |
+| RQ5 | 36 | `71138ebff746d22fe731d6a5869cf2486f9e5625` |
+
 - 報告中的圖由 `plot.py` 產生，複製到 `docs/report/figures/`。
 
 | 驗證 | 程式 | 說明 |
