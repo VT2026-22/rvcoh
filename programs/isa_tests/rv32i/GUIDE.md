@@ -1,6 +1,6 @@
 # RV32I 指令測試
 
-`main.c` 用 inline asm 強制產生 RV32I 的 37 條指令（ECALL 由 `crt0` 產生，FENCE 與 EBREAK 另有測試），不依賴 compiler 會選哪條指令。每個檢查都用固定的預期值：
+`main.c` 檢查 RV32I 的 37 條指令，多數以 inline asm 指定。跳躍由函式呼叫產生，ECALL 由 runtime 產生，FENCE 與 EBREAK 另有測試。每個檢查都用固定的預期值：
 
 | 函式 | 檢查的指令 |
 |---|---|
@@ -18,12 +18,14 @@ python -m rvcoh run programs/isa_tests/rv32i/main.elf --config programs/isa_test
 python -m pytest -q tests/integration/test_rv32i_elf.py
 ```
 
-目前 xPack GCC 15.2.0-1 產物在預設 latency 20、每條指令 1 cycle、MSI L1 時，316 cycles 正常 exit（關掉 cache 的 golden model 為 255 輪）。整合測試另以 latency 1 / 3 / 20、有／無 cache 執行，並檢查 ELF 確實包含全部 37 條指令。
+目前 xPack GCC 15.2.0-1 產物在預設 latency 20、每條指令 1 cycle、MSI L1 時，316 cycles 正常 exit（關掉 cache 的 golden model 為 255 輪）。整合測試另以 latency 1 / 3 / 20、有／無 cache 執行，並檢查 ELF 包含這 37 條指令及 ECALL。
 
 ## 重新編譯
 
 ```bash
 D=programs/isa_tests/rv32i
+mkdir -p build
+ASM=build/rv32i-main.s
 FLAGS=(
   -march=rv32im -mabi=ilp32 -O1 -g
   -ffreestanding -nostdlib -msmall-data-limit=0 -mno-relax
@@ -31,10 +33,10 @@ FLAGS=(
   "-fdebug-prefix-map=$(pwd -W)=." "-fdebug-prefix-map=$(pwd)=."
 )
 
-riscv-none-elf-gcc "${FLAGS[@]}" -Wall -Wextra -I programs/runtime -S "$D/main.c" -o "$D/main.s"
+riscv-none-elf-gcc "${FLAGS[@]}" -Wall -Wextra -I programs/runtime -S "$D/main.c" -o "$ASM"
 
 riscv-none-elf-gcc "${FLAGS[@]}" -Wl,--gc-sections -T programs/runtime/link.ld \
-  programs/runtime/crt0.S programs/runtime/mini_lib.c "$D/main.s" -o "$D/main.elf"
+  programs/runtime/crt0.S programs/runtime/mini_lib.c "$ASM" -o "$D/main.elf"
 
 riscv-none-elf-objdump -d "$D/main.elf"
 ```
