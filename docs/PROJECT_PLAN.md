@@ -475,7 +475,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M7.2 | RQ2 Protocol 比較（趨勢驗證） | 未開始 | | | | | | 只用 S4、S5 的程式（D072）；MOESI 部分等 M5.4 |
 | M7.3 | RQ3 Lock 寫法 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |
 | M7.4 | RQ4 核心數擴展 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做 |
-| M7.5 | RQ5 L1 容量 → miss 組成（趨勢驗證） | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
+| M7.5 | RQ5 L1 容量 → miss 組成（趨勢驗證） | 完成 | 楊凱鈞 | | 2026-12-15 | 2026-12-15 | #45 | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
 | M7.6 | `docs/report/` 驗證報告 | 未開始 | | | | | | D072：正確性驗證 + RQ1、RQ2、RQ5 趨勢驗證 |
 | M7.7 | 正確性驗證 `experiments/val_correctness/`（VAL-1～VAL-7 通過表與涵蓋率表） | 未開始 | | | | | | D072、D076；彙整既有測試，另跑「程式 × protocol × `l1d.size` × line size × assoc」組合；涵蓋率表來自 M7.8 |
 | M7.8 | VAL-6 故障注入、VAL-7 隨機壓力測試與轉移表涵蓋率 | 未開始 | | | | | | D076；以 #40（張毓倫）為基礎：補上涵蓋率、line size 掃描，檔案與函式長度符合規定 |
