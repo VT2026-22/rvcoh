@@ -26,7 +26,7 @@
 - **M7 正確性驗證**：#47 與 #49 的 VAL-1～VAL-7 已合併。#50 將每 cycle 的有效 line 內容比對移入 checker（D080），並在 VAL 通過表記錄由這項檢查偵測到的故障。
 - **UI 已進 main**：`python -m ui` 單步／連續／後退／重設、Hart 格（暫存器、反組譯、C 原始碼，D065）與 L1 表格（D067）分開排版（D070），H / V 切換與 MISS / race 高亮（D068、D069）。#27～#34 在 GitHub 上沒有 review 紀錄，由謝旻晏直接合併。
 - **已合併並補完追蹤表**：M1.5、M4.1、M4.3（#23）、M4.7（#25）、M5.3（#26）、M2.3、M6.8（#35、#36）。M4.4 的 BUS 面板已合併，依備註等 M4.8 `events.py` 完成才結案。#25、#26 在 GitHub 上也沒有 review 紀錄。
-- **M4.9：#23 review 的三點後續修正（D081，分支 `fix/m4.9-review-23-followups`）**：(1) `Hart` 的 `stats` / `classifier` 必須一起給；(2) `WAIT_BUS` 時 `Hart.reset()` 報錯，刪除 `BusRequest.cancelled`（UI 重設本來就建新 System，不受影響）；(3) 達 `max_cycles` 後 `step()` 不再前進。三點都先在 main 上重現過；rebase 到 #50 之後全套 2215 tests、Ruff 通過。
+- **M4.9：#23 review 的三點後續修正（D081，draft PR #51）**：(1) `Hart` 的 `stats` / `classifier` 必須一起給；(2) `WAIT_BUS` 時 `Hart.reset()` 報錯，刪除 `BusRequest.cancelled`（UI 重設本來就建新 System，不受影響）；(3) 達 `max_cycles` 後 `step()` 不再前進。三點都先在 main 上重現過；rebase 到 #50 之後全套 2215 tests、Ruff 通過。
 - 新測試：`test_system_monitoring.py` 覆蓋計數、分類、Checker 故障注入、分段續跑與多 cycle 指令；`test_system_golden.py` 覆蓋不同 cache 大小／line size／assoc、抖動、Checker 開關與無 cache golden 比對。
 - **M4.6 / M0.8 已進 main**：bus 的 c2c / upgrade latency 已由 SnoopBus 使用；config.md 依既有實作定案，不做 CFG-4 警告（D059）；不提供 max_cycles 的舊規則已由本地 D061 取代。
 - **M0.3（PR #32）**：用 xPack GCC 15.2.0-1 加除錯資訊重編兩個情境與 RV32IM 測資，更新 GUIDE 與測試。

@@ -458,7 +458,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
 | M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 完成 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C）、謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #25 | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M4.8 | `rvcoh/events.py` 完整事件系統（由 M4.4 拆出） | 未開始 | | | | | | 原屬 M4.4；待 M4.4 BUS 面板（#35）合併後另開 PR 實作 |
-| M4.9 | #23 review 的三點後續修正（D081） | 進行中 | 楊凱鈞 | | 2026-12-11 | | | stats / classifier 必須成對；`WAIT_BUS` 時拒絕 `Hart.reset()` 並刪除 `BusRequest.cancelled`；達 `max_cycles` 後 `step()` 不再前進。原修正（2026-12-08）沒推上 GitHub，在 #25 之後的 main 上重做 |
+| M4.9 | #23 review 的三點後續修正（D081） | 進行中 | 楊凱鈞 | | 2026-12-11 | | #51 | stats / classifier 必須成對；`WAIT_BUS` 時拒絕 `Hart.reset()` 並刪除 `BusRequest.cancelled`；達 `max_cycles` 後 `step()` 不再前進。原修正（2026-12-08）沒推上 GitHub，在 #25 之後的 main 上重做 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；FENCE 已在 M1.4 / M1.5 實作 |
 | M5.2 | `rvcoh.h` lock / barrier | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1 |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 完成 | 楊凱鈞 | 謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #26 | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改預設另開決策 |
