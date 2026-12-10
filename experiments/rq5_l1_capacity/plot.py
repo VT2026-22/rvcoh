@@ -7,8 +7,6 @@ per working set; one line per associativity.
     python -m experiments.rq5_l1_capacity.plot
 """
 
-import matplotlib.pyplot as plt
-
 from experiments.common import read_runs
 from experiments.plot_style import INK_SECONDARY, plot_series, save, style_axes
 from experiments.rq5_l1_capacity.run import ASSOCS, ELEMS, L1_SIZES, OUT_DIR, working_set
@@ -18,15 +16,25 @@ MISS_KINDS = ("cold", "capacity", "conflict", "coherence")
 
 def series(runs: list[dict], ws: int, assoc: int, kind: str) -> list[int]:
     """total.miss_<kind> for one working set and associativity, in L1_SIZES order."""
-    picked = {
-        int(r["l1d.size"]): int(r["total.miss_" + kind])
-        for r in runs
-        if int(r["working_set"]) == ws and int(r["l1d.assoc"]) == assoc and r["finished"] == "True"
-    }
+    picked = {}
+    for row in runs:
+        if int(row["working_set"]) != ws or int(row["l1d.assoc"]) != assoc:
+            continue
+        size = int(row["l1d.size"])
+        if row["finished"] != "True" or row["cross_check_errors"]:
+            raise ValueError(f"RQ5 run {row['run_id']} did not finish with passing checks")
+        if size in picked:
+            raise ValueError(f"duplicate RQ5 sample for {ws} B, {assoc}-way, L1={size} B")
+        picked[size] = int(row["total.miss_" + kind])
+    missing = sorted(set(L1_SIZES) - picked.keys())
+    if missing:
+        raise ValueError(f"missing RQ5 samples for {ws} B, {assoc}-way, L1={missing} B")
     return [picked[size] for size in L1_SIZES]
 
 
 def main() -> None:
+    import matplotlib.pyplot as plt
+
     runs = read_runs(OUT_DIR / "runs.csv")
     fig, grid = plt.subplots(len(ELEMS), len(MISS_KINDS), figsize=(15, 6.4))
     for row, elems in enumerate(ELEMS):

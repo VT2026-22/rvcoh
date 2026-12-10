@@ -4,6 +4,7 @@ import pytest
 
 from experiments.common import load_image
 from experiments.rq1_false_sharing import run as rq1_run
+from experiments.rq5_l1_capacity import run as rq5_run
 from rvcoh.config import Config
 from rvcoh.memory import DMEM_BASE
 from rvcoh.system import System, run_headless
@@ -44,13 +45,14 @@ def test_false_sharing(padded, protocol, line_size):
 
 
 @pytest.mark.parametrize(("finished", "errors"), [(False, ""), (True, "bad counter")])
-def test_rq1_reports_failed_sweep_and_keeps_results(monkeypatch, tmp_path, finished, errors):
+@pytest.mark.parametrize("runner", [rq1_run, rq5_run], ids=["rq1", "rq5"])
+def test_reports_failed_sweep_and_keeps_results(monkeypatch, tmp_path, finished, errors, runner):
     row = {"run_id": 0, "finished": finished, "cross_check_errors": errors}
-    monkeypatch.setattr(rq1_run, "run_sweep", lambda points, workers: ([row], [], []))
-    monkeypatch.setattr(rq1_run, "make_meta", lambda sweep: {})
-    monkeypatch.setattr(rq1_run, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(runner, "run_sweep", lambda points, workers: ([row], [], []))
+    monkeypatch.setattr(runner, "make_meta", lambda sweep: {})
+    monkeypatch.setattr(runner, "OUT_DIR", tmp_path)
 
-    assert rq1_run.main() == 1
+    assert runner.main() == 1
     assert (tmp_path / "runs.csv").is_file()
 
 

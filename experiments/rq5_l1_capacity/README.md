@@ -18,7 +18,9 @@ P1～P4 是 PLAN §1.4 B 表在 #39 中事先寫下的預測，原文照錄；P5
 
 ## 設定
 
+- 繪圖需要 `matplotlib`，可用 `python -m pip install -e ".[exp]"` 安裝。
 - `python -m experiments.rq5_l1_capacity.run`，再 `python -m experiments.rq5_l1_capacity.plot`；輸出在 `results/rq5/`。
+- 未完成或交叉檢查失敗時，掃描會保留 CSV 並回傳結束碼 1。繪圖要求每個預定組合有一筆通過檢查的樣本。
 - 掃描：`l1d.size`（256 B、512 B、1 / 2 / 4 / 8 KiB）× assoc（1 / 2 / 4）× 每核工作集（512 B、2 KiB，即 `param_elems` 64、256），共 36 次執行。
 - 固定：2 核、MESI、16-byte line、每核掃描 8 趟（`param_passes`），其他為預設，不開抖動（D043），checker 開啟。
 - 36 次全部 `finished`，交叉檢查全過，checker 零違規。
