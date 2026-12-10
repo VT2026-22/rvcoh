@@ -369,7 +369,7 @@ FP/
 |---|---|---|---|---|---|
 | **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、測資編譯指令；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 進行中 | — | — |
 | **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 進行中 | — | — |
-| **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 未開始 | — | — |
+| **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 進行中 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 進行中 | — | — |
 | **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 進行中 | — | — |
 | **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 進行中 | — | — |
@@ -398,36 +398,36 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成。含指令 cycle 的 YAML 格式（ISA-5，由 M0.8 移來，D059） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
-| M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 審查中 | 楊凱鈞 | | 2026-12-08 | | #29 | D066 |
+| M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-08 | 2026-12-08 | #29 | D066 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
 | M1.4 | `decoder.py`（含 `disassemble()`） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | 48 條 RV32IM 非 atomic 指令解碼與反組譯（含 FENCE / EBREAK）；A 擴充解碼併入 M5.1 |
-| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（待 review） | #5 已合併（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。2026-12-07 補完 EBREAK 並提交 #23（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令已有處理，測試見 test_ebreak.py。待 review / 合併後補完成日與 reviewer；A 擴充屬 M5.1 |
-| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5） | | | #5、#23（上限部分，待 review） | #5 已合併（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。2026-12-07 補完 config system.max_cycles 與 timeout 並提交 #23（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF |
-| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 進行中 | 楊凱鈞 | | 2026-12-12 | | #27（draft） | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
-| M2.2 | `ui/core_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-14 | | #30（draft） | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。依賴已合併的 #27 與 #28 |
-| M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 審查中 | 張毓倫 | 楊凱鈞（review） | 2026-12-09 | | #35 | 經團隊討論與 M4.4 的 BUS 面板合併送審（#35）；支援 Stored / Latest 並排、C 變數名標示與 `[` / `]` / `Home` 翻頁 |
-| M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 進行中 | 楊凱鈞 | | 2026-12-15 | | #33 | D068、D069；`ui/race_watch.py`。依賴已合併的 #31 |
-| M2.6 | 版面：Hart 格與 L1 格分開 | 進行中 | 楊凱鈞 | | 2026-12-15 | | #34 | D070；2 核上下、1 核與 3～4 核左右。 |
-| M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #28（draft） | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
+| M1.5 | `hart.py`：RV32IM 執行 + ecall exit/putchar | 完成 | 吳宗喬 | 楊凱鈞（review #5、#23）、謝旻晏（合併 #23） | | 2026-12-08 | #5、#23 | #5（2026-11-30）：47 條執行、ALU、ECALL exit / write、print_int ELF 測試。#23（2026-12-08）補完 EBREAK（ISA-6 / D060）：一律拋 RuntimeError，含 Hart / PC，不 retire、不當正常 exit；共 48 條非 atomic 指令，測試見 test_ebreak.py。A 擴充屬 M5.1 |
+| M1.6 | `__main__.py --headless`、`programs/isa_tests/` | 進行中 | 吳宗喬 | 楊凱鈞（review #5、#23） | | | #5、#23 | #5（2026-11-30）：System cycle、CLI run --steps / disasm、isa_tests/rv32im。#23（2026-12-08）：config `system.max_cycles` 與 timeout（D061），含邊界／續跑／在途交易／CLI 測試。待補：正式 headless 介面與其餘逐指令 ELF |
+| M2.1 | `ui/app.py` 主迴圈、按鍵（step/run/back/reset） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-12 | 2026-12-08 | #27 | 版面決定見 D064；含 `ui/__main__.py`、`ui/layout.py` 與基本 `ui/theme.py`（顏色、字型；M2.3 再擴充）。各 panel 先放佔位文字，由 M2.2 / M2.3 / M3.4 / M4.4 填入 |
+| M2.2 | `ui/core_panel.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-14 | 2026-12-08 | #30 | 狀態、pc 與目前指令反組譯、32 個暫存器（本 cycle 改變的標黃）、C 原始碼窗格（D065：目前行前後各 2 行並高亮；摘要列顯示「檔名:行號」）。依賴已合併的 #27 與 #28 |
+| M2.3 | `ui/memory_panel.py`、`ui/theme.py` | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #35 | 經團隊討論與 M4.4 的 BUS 面板合併送審（#35）；支援 Stored / Latest 並排、C 變數名標示與 `[` / `]` / `Home` 翻頁 |
+| M2.5 | 數值切換與高亮：`H` 切換 16 / 10 進位、`V` 切換 L1 列出全部 / 有效 line、cache miss 標示、race（lost update）偵測與標紅 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-15 | 2026-12-08 | #33 | D068、D069；`ui/race_watch.py`。依賴已合併的 #31 |
+| M2.6 | 版面：Hart 格與 L1 格分開 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-15 | 2026-12-08 | #34 | D070；2 核上下、1 核與 3～4 核左右。 |
+| M2.4 | `rvcoh/debug_line.py`：DWARF 5 行號表（pc → C 檔與行號）+ ELF loader 接入 | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-12 | 2026-12-08 | #28 | D065；測試 fixture `tests/fixtures/debug_line/`（`-g` 編譯，逐位址對照 `addr2line`）。UI 原始碼窗格屬 M2.2；情境 ELF 加 `-g` 併入 M0.3 重編 |
 | M3.0 | `docs/cache_and_bus.md` 定案（CB-1～CB-10） | 完成 | 楊凱鈞 | | 2026-12-02 | 2026-11-30 | #6 | CB-1～CB-10 全部定案（D034～D042），規格在 §3；同時定案 config.md CFG-3 的 `bus` section（D036）、metrics.md MET-1（D041）；`config.py` 的 `bus` 欄位待另開 PR |
 | M3.1 | `cache.py`（set/way/LRU、write-back，大小可設定） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（修正 patch、合併） | 2026-12-04 | 2026-12-01 | #11 | 只做 Cache 元件與單元測試（`tests/unit/test_cache.py`，7 組大小 parametrize、以假 protocol 驗證不寫死狀態名稱）；接入 Hart / Bus 屬 M4.1。依 review 修正：`line_size` ≥ 4、存取參數先驗證再改狀態（D044） |
 | M3.2 | `stats.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-06 | 2026-12-04 | #17 | 計數元件與單元測試（`tests/unit/test_stats.py`）：`record_*` 依 cache_and_bus.md §3.1 的時點呼叫，`check_consistency()` 實作 metrics.md §3 交叉檢查 1～7、9；`to_dict()` / `hart_rows()` / `mark_rows()` 給 MET-6 的 CSV 用。接入 System 屬 M4.1 |
 | M3.3 | `miss_classifier.py`（影子 cache） | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #13 | 元件與手工序列測試；接入 Hart / Bus 屬 M4.1 |
-| M3.4 | `ui/cache_panel.py` | 進行中 | 楊凱鈞 | | 2026-12-15 | | #31（draft） | D067：列出全部 line、PgUp / PgDn 捲動、畫面外有變化的列另外標示；變化的列加黃框、fill 中的 line 空心色塊（§3.2）、C 變數名稱。依賴已合併的 #30 |
+| M3.4 | `ui/cache_panel.py` | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-15 | 2026-12-08 | #31 | D067：列出全部 line、PgUp / PgDn 捲動、畫面外有變化的列另外標示；變化的列加黃框、fill 中的 line 空心色塊（§3.2）、C 變數名稱。依賴已合併的 #30 |
 | M3.5 | `docs/metrics.md` 初版（MET-1～MET-10） | 完成 | 楊凱鈞 | 謝旻晏（review、合併） | 2026-12-04 | 2026-12-03 | #14 | MET-2～MET-10 照提案建議定案（D045～D053，含新增 MET-8 量測範圍、MET-9 結束時間、MET-10 抖動重複執行），CFG-5 一併定案（D049）；MET-8 的 ROI 於 M7.0 前再議；M7 前定稿 |
-| M4.1 | `bus.py` + `system.py` 多核 | 進行中 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5） | 2026-12-10 | | #5、#20、#19、#23（第三部分，待 review） | #5（吳宗喬，2026-11-30 合併）：暫時性 Bus 與多核 System。#20（楊凱鈞，隨 #19 進 main）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8 debug read、無 cache golden model（D056～D058）。第三部分（吳宗喬，2026-12-07 提交 #23，`feat/m4.1-system-monitoring`）：接上 Stats / MissClassifier / Checker，修正統計快照續跑重複累加，補整合測試；含 EBREAK / 上限共 1645 tests 與 Ruff 通過，待 review / 合併後填完成日與 reviewer |
+| M4.1 | `bus.py` + `system.py` 多核 | 完成 | 吳宗喬、楊凱鈞 | 楊凱鈞（review #5、#23）、謝旻晏（合併 #23） | 2026-12-10 | 2026-12-08 | #5、#19、#20、#23 | #5（吳宗喬，2026-11-30）：暫時性 Bus 與多核 System。#20（楊凱鈞，隨 #19 進 main）：SnoopBus、Hart 走 L1、§3.1 順序、PF-8 debug read、無 cache golden model（D056～D058）。#23（吳宗喬，2026-12-08）：接上 Stats / MissClassifier / Checker，修正統計快照續跑重複累加，補整合測試。#23 review 的三點後續修正見 STATUS |
 | M4.2 | MSI：`docs/protocols/msi.md` + `msi.py` + 轉移表測試 | 完成 | 楊凱鈞 | 張毓倫（review） | 2026-12-04 | 2026-12-02 | #12 | `test_msi.py` 直接讀 `msi.md` 表格逐列比對（D054）；`S` 寫入送 `BusUpgr`（PLAN S4、D038） |
-| M4.3 | `checker.py` + golden model 整合測試 | 進行中 | 楊凱鈞 | 吳宗喬（System 整合、整合測試） | 2026-12-08 | | #21、#23（整合部分，待 review） | #21 元件與單元測試已進 main。2026-12-07 完成 System 接入並提交 #23：load / store 檢查與每 cycle coherence 檢查，`check_invariants` 真正控制建立／呼叫；逐 cycle 驗證開關不改狀態、時序、統計，two_harts / rv32im 有／無 cache 最終記憶體與 registers 相同（不比較 race 最終值）。待與 M4.1 第三部分 review / 合併後填完成日與 reviewer |
-| M4.4 | `ui/bus_panel.py`（原含 `events.py`） | 審查中 | 張毓倫 | 楊凱鈞（review） | 2026-12-09 | | #35 | 經團隊討論與 M2.3 合併送審（#35）；本 PR 僅實作唯讀 BUS 面板，完整 `events.py` 事件系統另拆為 M4.8，合併後待 M4.8 完成才算結案 |
+| M4.3 | `checker.py` + golden model 整合測試 | 完成 | 楊凱鈞 | 吳宗喬（System 整合、整合測試）、謝旻晏（合併 #23） | 2026-12-08 | 2026-12-08 | #21、#23 | #21 元件與單元測試。#23（2026-12-08）System 接入：load / store 檢查與每 cycle coherence 檢查，`check_invariants` 控制建立／呼叫；開關不改狀態、時序、統計；two_harts / rv32im 有／無 cache 最終記憶體與 registers 相同（不比較 race 最終值） |
+| M4.4 | `ui/bus_panel.py`（原含 `events.py`） | 進行中 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | | #35 | #35 已合併（2026-12-09）：唯讀 BUS 面板，與 M2.3 一起送審。完整 `events.py` 事件系統另拆為 M4.8；依原備註，M4.8 完成後本項才結案 |
 | M4.5 | 匯流排延遲抖動 `bus.latency_jitter` + `system.seed`（race 可依 seed 改變） | 完成 | 楊凱鈞 | 張毓倫（review）、謝旻晏（review、合併） | 2026-12-03 | 2026-12-01 | #10 | D043；目前加在暫時性 Bus 的 DMEM 交易上，接 cache（M4.1）時改為每次選中抽一次 |
 | M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
-| M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 進行中 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C） | 2026-12-10 | | #25（draft，疊在 #23 上） | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
+| M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 完成 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C）、謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #25 | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M4.8 | `rvcoh/events.py` 完整事件系統（由 M4.4 拆出） | 未開始 | | | | | | 原屬 M4.4；待 M4.4 BUS 面板（#35）合併後另開 PR 實作 |
 | M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
 | M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
-| M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 進行中 | 楊凱鈞 | | 2026-12-10 | | #26（draft） | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改回 MESI 等 #23 合併後另做 |
+| M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 完成 | 楊凱鈞 | 謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #26 | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改預設另開決策 |
 | M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
 | M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
 | M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | GUIDE 要寫明 padding 為 64 bytes（D014），line size > 64 時失效（config 不警告，D059） |
@@ -436,7 +436,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M6.5 | S5 MESI vs. MOESI | 未開始 | | | | | | |
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
-| M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 審查中 | 張毓倫 | 楊凱鈞（review） | 2026-12-09 | | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
+| M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
 | M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | RQ 前置 |
 | M7.1 | RQ1 False sharing | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
 | M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
