@@ -4,14 +4,13 @@
 > 誰在做哪個項目，以 [PROJECT_PLAN.md](PROJECT_PLAN.md) §6.1 追蹤表為準。
 
 **最後更新：** 2026-12-10
-**目前里程碑：** M0、M1、M3 的結案隨 #41 審查；M2 的 M2.7 已由 #38 合併，里程碑待補登；M4、M5 進行中。
+**目前里程碑：** M0、M1、M3 的結案已由 #41 合併；M2 的 M2.7 已由 #38 合併，里程碑待補登；M4、M5 進行中，M7.0 由 #42 送審。
 
 ## 目前狀態
-- #37 已合併追蹤表補登，#38 已合併 M2.7 啟動入口，#40 已合併 coherence 整合測試。#39 的驗證範圍調整已納入 #41，隨 #41 審查。
+- #39 的驗證範圍調整已隨 #41 合併。#42 提供 `run_headless()`、CLI `--headless`、MET-6 CSV 與 ELF workload 參數覆寫。
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
 - 開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；驗證：`python -m pytest -q`、`python -m ruff check .`、`python -m ruff format --check .`。
-- **M0 完成（本分支，待合併）**：M0.3 位址驗證、M0.5 architecture.md 對照實作；platform.md、isa.md 全部定案（D073、D074；ISA-5 不開 YAML 欄位）；Event 欄位移到 M4.8、不做 `build_programs.py`（D075）。
-- **M1 完成（本分支，待合併）**：config、ELF loader、IMEM / DMEM、decoder、RV32IM + FENCE + ECALL Hart、System、CLI（#5，吳宗喬）；補 `test_config.py`、`isa_tests/rv32i`（37 條 RV32I 逐條檢查），`rvcoh/` 與相關測試的中文註解改為英文。headless 就是 `python -m rvcoh run`，匯出統計屬 M7.0。
+- **M0、M1 結案已合併（#41）**：platform 與 ISA 定案（D073、D074），Event 欄位移到 M4.8（D075），補 config 與 RV32I ELF 測試。
 - **已合併元件**：cache（#11）、可插拔替換策略（#15）、MSI（#12）、MissClassifier（#13）、Stats（#17）、抖動（#10）、Checker（#21）、SnoopBus 與 cache 接入（#20，隨 #19）。
 - **目前模型**：預設 `Hart → L1 → SnoopBus → DMEM`；一次一筆、round-robin；System 每 cycle：bus 完成 → Hart 依 ID 推進 → bus 選中 → 可選 coherence 檢查，最後更新統計快照。
 - **觀測接點**：第一次 L1 access 計 hit / miss / upgrade 與 miss 分類，重試不重複計數；bus fill / snoop invalidation 更新分類，實際 load / store 比對／更新影子記憶體；retire、exit、實際 bus 交易、排隊／交易等待時間均已統計。
@@ -23,7 +22,7 @@
 - **workload 注意**：無鎖 `counter++` 緊迴圈在 MSI + round-robin 下可能不同 seed 仍同結果；共享存取間需留純運算且開抖動，才能呈現不同交錯（`test_race_jitter.py`）。golden 比對不使用這類 race 的最終值。
 
 ## 進行中與交接
-- **M0.10 範圍縮減（楊凱鈞，草稿，D072、D076）**：研究問題改為模擬器驗證（正確性 VAL-1～VAL-7 分四層 + RQ1、RQ2、RQ5 趨勢驗證）；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做，M5 只剩 MOESI。D076 把 #40（張毓倫）的故障注入與隨機壓力測試納入為 VAL-6、VAL-7，並要求轉移表涵蓋率；新增 M7.8。分支 `docs/m0.10-scope-validation`，**一位 reviewer 同意即可合併**。
+- **M0.10 範圍縮減（D072、D076）**：主線包含 VAL-1～VAL-7 與 RQ1、RQ2、RQ5。#40 的故障注入與隨機壓力測試已合併，轉移表涵蓋率由 M7.8 補上。
 - **UI 已進 main**：`python -m ui` 單步／連續／後退／重設、Hart 格（暫存器、反組譯、C 原始碼，D065）與 L1 表格（D067）分開排版（D070），H / V 切換與 MISS / race 高亮（D068、D069）。#27～#34 在 GitHub 上沒有 review 紀錄，由謝旻晏直接合併。
 - **已合併並補完追蹤表**：M1.5、M4.1、M4.3（#23）、M4.7（#25）、M5.3（#26）、M2.3、M6.8（#35、#36）。M4.4 的 BUS 面板已合併，依備註等 M4.8 `events.py` 完成才結案。#25、#26 在 GitHub 上也沒有 review 紀錄。
 - **#23 的 review 意見（楊凱鈞，2026-12-07）後續修正**：(1) Hart 只檢查 `classifier` 就呼叫 `stats.record_access()`，兩者只給一個會出錯或計數不一致；(2) `Hart.reset()` 取消排隊中的請求後，`Stats.queued_at` 沒清，下次 miss 會拋 ValueError（M2.1 UI 重設鍵會碰到）；(3) 全部 exit 後再呼叫 `step()` 仍會超過 `max_cycles`，與 D061 / CFG-3 文字不一致。
@@ -34,14 +33,13 @@
 - 其餘：`ui/`、`programs/scenarios/` 若還有中文註解再整理（`rvcoh/` 已改完）。
 
 ## 下一步
-1. 請協作者 review #41（M0、M1、M3 結案與驗證範圍）。#38 的 M2.7 與 M2 里程碑待補登。
-2. M5.4 MOESI、M7.0 `run_headless` 與匯出統計。
+1. 驗證並審查 #42 的 headless 執行、CSV 與 ELF 參數覆寫。#38 的 M2.7 與 M2 里程碑待補登。
+2. M5.4 MOESI；各 workload 隨使用它的驗證項目加入。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
 
 ## 待決定
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）。
-- D072 與 D076 隨 #41 審查；S5 的旗標同步寫法在做 S5 時決定。
-- M7.0 前：MET-8 的 ROI。
+- S5 的旗標同步寫法在做 S5 時決定。
 - M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。

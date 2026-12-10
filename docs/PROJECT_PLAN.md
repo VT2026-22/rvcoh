@@ -243,9 +243,9 @@ bus:
 每個計數器的精確定義、CSV 欄位格式見 [metrics.md](metrics.md)；miss 分類的判斷順序與邊界情況（寫到 S 算不算 miss 等）見 [cache_and_bus.md](cache_and_bus.md) §3.9。
 
 ### 2.7 無畫面執行與實驗
-- `rvcoh.system.run_headless(config, elf_path) -> Stats`（待實作）：不碰 pygame，給 pytest 與實驗共用；上限統一讀 `config.system.max_cycles`（D061），不另設參數。
-- CLI：`python -m rvcoh run <scenario 或 elf> --config ... --headless` 印出統計。
-- 參數掃描在 `experiments/rqN_*/run.py` 用普通的 `for` 迴圈組合參數（不引入掃描框架），結果寫到 `results/rqN/*.csv`；`plot.py` 用 matplotlib 讀 CSV 畫圖到 `results/rqN/*.png`。
+- `rvcoh.system.run_headless(config, image) -> System`：不碰 pygame，給 pytest 與實驗共用；建立有 L1 的 System 並呼叫 `System.run_to_end()`，統計從 `system.stats` 讀。上限統一讀 `config.system.max_cycles`（D061），不另設參數；達到上限時不拋錯，回傳 `finished = False` 的結果（MET-9、D078）。參數用 `ELFImage` 而不是路徑，實驗才能先設定 workload 參數（D078）。
+- CLI：`python -m rvcoh run <elf> --config ... --headless` 執行到全部 exit，印出 metrics.md 的指標與交叉檢查結果。
+- 參數掃描在 `experiments/<驗證>/run.py` 用普通的 `for` 迴圈組合參數（不引入掃描框架），共用的執行與 CSV 輸出在 `experiments/common.py`；結果寫到 `results/<驗證>/*.csv`；`plot.py` 用 matplotlib 讀 CSV 畫圖到 `results/rqN/*.png`。
 - 報告要用的最終圖，從 `results/` 複製到 `docs/report/figures/` 並 commit（`results/` 本身 gitignore）。
 
 ---
@@ -302,7 +302,7 @@ FP/
 │   ├── stats.py                 # 計數器；to_dict() 給 CSV 用
 │   ├── miss_classifier.py       # cold / capacity / conflict / coherence（影子 cache）
 │   ├── checker.py               # SWMR / data-value invariant
-│   └── system.py                # 組裝所有元件；step()、reset()、run_until()、run_headless()
+│   └── system.py                # 組裝所有元件；step()、run()、run_to_end()、run_headless()
 │
 ├── ui/                          # pygame 介面（只呼叫 System 的公開方法、讀狀態）
 │   ├── __main__.py              # python -m ui（入口）或 python -m ui <elf> --config <yaml>
@@ -470,7 +470,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
 | M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
-| M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | 驗證前置；只需支援 M7.1、M7.2、M7.5、M7.7 用到的參數（D072） |
+| M7.0 | `run_headless`、`programs/workloads/` | 完成 | 楊凱鈞 | | 2026-12-14 | 2026-12-14 | #42 | 驗證前置；只需支援 M7.1、M7.2、M7.5、M7.7 用到的參數（D072）。`run_headless`、CLI `--headless`、`experiments/common.py`（MET-6 輸出）、workload 參數慣例（D078）；MET-8 不加 ROI（D077）。各 workload 隨使用它的 RQ 一起加入 |
 | M7.1 | RQ1 False sharing（趨勢驗證） | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
 | M7.2 | RQ2 Protocol 比較（趨勢驗證） | 未開始 | | | | | | 只用 S4、S5 的程式（D072）；MOESI 部分等 M5.4 |
 | M7.3 | RQ3 Lock 寫法 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |

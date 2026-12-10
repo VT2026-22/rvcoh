@@ -1,6 +1,6 @@
 # 統計指標定義
 
-> **狀態：初版**——MET-1～MET-10 定案（D041、D045～D053）。M7 開始前定稿；MET-8 的量測區段（ROI）於 M7.0 前再議。
+> **狀態：定稿**——MET-1～MET-10 定案（D041、D045～D053）；MET-8 不加 ROI（D077）。
 > **讀者：** 寫 `stats.py`、`miss_classifier.py`、`experiments/*/` 的人。
 > **上層文件：** PLAN §1.4、§2.6、§2.7；計數時點依 [cache_and_bus.md](cache_and_bus.md) §3（D034～D042）。
 > **所有 RQ 共用本文件的定義**：不同人做的 RQ 結果才能互相比較。新增或修改指標要在同一個 PR 更新本文件；有取捨的另記 DECISIONS。
@@ -77,11 +77,12 @@
 
 ### MET-6 CSV 與 metadata 格式
 - **規格：** 一次 `experiments/rqN_*/run.py` 執行，輸出到 `results/rqN/`，三個長表（tidy）CSV 以 `run_id` 連結，另加一份 metadata：
-  - `runs.csv`：一次執行（一組參數）一列。欄位 = `run_id` + 攤平的**完整** config（`system.protocol`、`l1d.size`、`system.seed`…，合併預設值後的所有欄位，大小與延遲用解析後的整數）+ system / bus 指標 + 衍生指標 + hart 指標的總和（`total.hits`…）。
+  - `runs.csv`：一次執行（一組參數）一列。欄位 = `run_id` + `workload`（ELF 路徑）+ 實驗自訂的標籤欄 + `param.*`（workload 參數，D078）+ 攤平的**完整** config（`system.protocol`、`l1d.size`、`system.seed`…，合併預設值後的所有欄位，大小與延遲用解析後的整數）+ system / bus 指標 + 衍生指標 + hart 指標的總和（`total.hits`…）+ `exit_codes`（各核結束碼，空白分隔）+ `cross_check_errors`（§3 未通過的項目，空白 = 全部通過）。
   - `harts.csv`：一核一列 = `run_id`、`hart` + 各 hart 指標。
-  - `marks.csv`：一個標記一列 = `run_id`、`hart`、`id`、`begin_cycle`、`end_cycle`。
+  - `marks.csv`：一個標記一列 = `run_id`、`hart`、`id`、`begin_cycle`、`end_cycle`。標記的 ecall（PF-1b）屬 M5.2 選做，主線只輸出表頭。
   - `meta.json`：git commit、工作目錄有沒有未 commit 的修改、執行開始時間、Python 版本、`run.py` 的掃描參數。
 - `run_id` 是整數，依 `run.py` 掃描參數的順序從 0 編號，與平行執行的完成順序無關。
+- 自訂標籤與 `param.*` 欄位取所有執行記錄的聯集，依首次出現的順序加入表頭；某次執行缺少的值留空。
 - 大部分 RQ 只需要 `runs.csv`；要看各核差異（RQ3 誰搶到 lock、S2 兩核互打）時再讀 `harts.csv`。
 - 每一列的完整 config 都在 `runs.csv` 中，因此不另存 config 檔（config.md CFG-5）。開啟延遲抖動時 `system.seed` 一定在欄位中（D043）。
 - **狀態：** 定案（D049）
@@ -93,8 +94,8 @@
 
 ### MET-8 量測範圍
 - **規格：** 主線只量整次執行（reset 到模擬停止），包括 `crt0`、初始化與印出結果。workload 應讓主迴圈夠長，使初始化的影響可以忽略。
-- **保留選項：** 量測區段（region of interest, ROI）——程式用保留的標記圈出區段，System 在進出時對所有計數器拍快照，ROI 指標 = 兩次快照相減，另輸出 `roi.*` 欄位。M7.0（`run_headless`、workloads）之前再決定要不要加入；加入時只新增欄位，不改既有欄位。
-- **狀態：** 定案（D051）；ROI 待 M7.0 前決定
+- **不加量測區段（ROI）**（D077）：驗證只做相對比較，同一個 workload 在各組參數下的初始化成本相同。若之後真的需要，只新增 `roi.*` 欄位，不改既有欄位。
+- **狀態：** 定案（D051、D077）
 
 ### MET-9 `cycles` 與各核結束時間
 - **規格：**
@@ -129,7 +130,7 @@
 ## 4. System 整合與讀取統計
 
 - 有 cache 時，`System.stats` 已接收 Hart / SnoopBus 的事件；每個 `step()`（含拋錯）結尾更新 `cycles` 與在途 bus busy 快照。`run(steps)` 可暫停後續跑，快照不會重複累加 busy cycles；queue / bus stall 仍依 MET-9 在該段完成時才計入。
-- `system.stats.to_dict()` 讀系統／匯流排／總計，`hart_rows()` 讀各核，`check_consistency()` 回傳交叉檢查錯誤清單（空 list 表示通過）。CLI / CSV 匯出與正式 `run_headless()` 仍是後續工作，這裡不新增輸出格式。
+- `system.stats.to_dict()` 讀系統／匯流排／總計，`hart_rows()` 讀各核，`check_consistency()` 回傳交叉檢查錯誤清單（空 list 表示通過）。`run_headless()` 與 CLI `--headless` 執行到結束並讀取這些結果；CSV 由 `experiments/common.py` 依 MET-6 輸出（M7.0）。
 - `instructions` 在成功 write-back 時計數，含 ECALL exit；失敗的指令不 retire。ECALL write 的 debug read 不計為 load、不影響 miss 分類；eviction 的 `WriteBack` 與 snoop write-back 分開統計。
 - 關閉 Checker 仍保留 Stats / MissClassifier。無 cache 的 `use_cache=False` 僅作獨立功能 golden model，`stats=None`，不把直接 DMEM 存取偽記成 L1 hit / miss。
 - 初始測資應放入 ELFImage 再建立 System，確保 Checker 的影子記憶體包含初值；執行中直接改 `system.dmem` 不會同步 Checker。重新量測請建立新 System；單核 reset 不是整個 run 的 reset。

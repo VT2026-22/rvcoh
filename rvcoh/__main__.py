@@ -49,17 +49,29 @@ def print_run_result(system: System, cycles: int) -> None:
         print(f"Paused after {cycles} cycles (not program exit).")
 
 
-def run_and_print_output(system: System, steps: int) -> int:
-    """Display completed guest lines even if a later instruction fails."""
+def print_stats(system: System) -> None:
+    """Print the runs.csv metrics (docs/metrics.md) and the cross-check result."""
+    for name, value in system.stats.to_dict().items():
+        print(f"{name}: {'' if value is None else value}")
+    errors = system.stats.check_consistency()
+    print("cross-checks: " + ("all pass" if not errors else "; ".join(errors)))
+
+
+def run_and_print_output(system: System, steps: int | None) -> int:
+    """Run `steps` cycles (None = to the end); show guest lines even if it fails."""
+    start = system.cycle
     try:
+        if steps is None:
+            system.run_to_end()
+            return system.cycle - start
         return system.run(steps)
     finally:
         for hart_id, data in system.console.drain_lines():
             print(f"[hart {hart_id}] {data.decode('utf-8', errors='replace')}")
 
 
-def main() -> None:
-    """Resolve CLI paths, read explicit config overrides and report input errors."""
+def build_parser() -> argparse.ArgumentParser:
+    """Describe the `run` and `disasm` commands."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="Load an ELF and optionally step each Hart")
@@ -68,8 +80,19 @@ def main() -> None:
     run_parser.add_argument(
         "--steps", type=int, default=DEFAULT_STEPS, help="Maximum additional System cycles"
     )
+    run_parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run until every Hart exits (or system.max_cycles) and print statistics",
+    )
     disasm_parser = commands.add_parser("disasm", help="Disassemble ELF code without executing")
     disasm_parser.add_argument("elf", type=Path, help="Path to the ELF program")
+    return parser
+
+
+def main() -> None:
+    """Resolve CLI paths, read explicit config overrides and report input errors."""
+    parser = build_parser()
     args = parser.parse_args()
     if args.command == "run" and args.steps < 0:
         parser.error("--steps must be non-negative")
@@ -83,8 +106,10 @@ def main() -> None:
         system = System(config, image)
         print(f"ELF path: {elf_path}")
         print(f"Loaded {len(image.segments)} segments; entry=0x{image.entry_point:08x}")
-        cycles = run_and_print_output(system, args.steps)
+        cycles = run_and_print_output(system, None if args.headless else args.steps)
         print_run_result(system, cycles)
+        if args.headless:
+            print_stats(system)
     except (OSError, ValueError, TypeError, IndexError, YAMLError) as error:
         parser.exit(1, f"error: {error}\n")
     if system.failed:

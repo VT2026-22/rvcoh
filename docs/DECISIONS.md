@@ -488,3 +488,18 @@
   5. 追蹤表新增 M7.8（VAL-6、VAL-7），以 #40 為基礎；M7.7 輸出通過表與涵蓋率表。
 - **理由：** D072 的 VAL-1～VAL-5 只用真正的 C 程式。這些程式的存取模式溫和、競爭少，checker 零違規的說服力有限，而且沒有證明 checker 本身會抓錯。#40 的隨機壓力測試與故障注入補上這兩點，但「跑了很多 cycle」不等於「跑到了各種情況」：檢查 #40 時發現，SB litmus 在 20 個 seed × 3 組 cache 參數下，16 組結果全部是 `(1, 1)`，只測到一種交錯。所以用轉移表涵蓋率來衡量「測得夠深」：它和 VAL-3 的規格表同一張，報告裡可以直接寫成「N 列中跑到 N 列，零違規」。
 - **替代方案：** (a) 只用 D072 的 VAL-1～VAL-5：成本最低，但無法回應「checker 會不會根本沒在檢查」「測試是不是沒跑到少見的情況」。(b) 只用 #40 的手寫程式：抓 bug 的能力較強，但沒有驗證 demo 與 RQ 實際跑的 C 程式，也沒有經過編譯器與 ELF 流程。(c) 對轉移表每一列自動產生 bug 版本並計算 mutation score：最嚴謹，但工作量較大，列為 M8 選做。
+
+## D077 — 2026-12-10 — MET-8：不加量測區段（ROI）
+- **提出者：** 楊凱鈞
+- **決定：** 驗證實驗只量整次執行（reset 到模擬停止），不加 ROI 標記與 `roi.*` 欄位。metrics.md 改為定稿。
+- **理由：** D072 後的驗證只做相對比較與趨勢判斷；同一個 workload 在各組參數下的 `crt0` 與初始化成本相同，比較時會互相抵銷。workload 的主迴圈寫長一點，就能讓初始化的比例變小。ROI 需要新的 ecall、Hart 與 Stats 的快照邏輯，以及 platform.md 的編號，成本不小。
+- **替代方案：** 加 ROI（數字較乾淨，但要改 hart、stats、platform.md）。若之後的 RQ 真的需要，只新增欄位，不改既有欄位。
+
+## D078 — 2026-12-10 — 實驗的執行方式：`run_to_end()` 不拋錯、workload 參數用 ELF 中的具名全域變數
+- **提出者：** 楊凱鈞
+- **決定：**
+  1. `System.run_to_end()` 執行到全部 exit；達到 `system.max_cycles` 時吞掉 TimeoutError，回傳未完成的結果（`finished = False`，MET-9）。`run_headless(config, image) -> System` 建立 System 並呼叫它。參數是 `ELFImage` 而不是路徑，回傳 System 而不是 Stats（PLAN §2.7 原寫 `run_headless(config, elf_path) -> Stats`），實驗才能先設定參數，也能用 `debug_read()` 檢查結果。
+  2. workload 的參數（迭代次數、陣列大小…）寫成 `volatile int param_<名稱> = <非 0 初值>;`。`experiments/common.py` 的 `set_param()` 在建立 System 之前修改 ELF 映像中的初值，同一支 ELF 可以跑多組參數，不必重編、不必 commit 多支 ELF。
+  3. `runs.csv` 在 MET-6 的欄位前加上 `workload`、實驗自訂的標籤欄與 `param.*`，最後加 `exit_codes` 與 `cross_check_errors`。
+- **理由：** (1) 掃描時一個執行卡住不應中斷整批；MET-9 已定義未完成的列怎麼處理。(2) 改映像而不是改 DMEM，checker 的影子記憶體才會一致（STATUS「直接改 DMEM 不會同步 Checker」）。初值不可為 0，否則變數在 `.bss`、ELF 檔裡沒有它的 bytes。
+- **替代方案：** (a) 每組參數用 `-D` 重編一支 ELF：簡單直白，但 RQ 掃描要 commit 很多 ELF。(b) 由 config 傳參數給程式（例如放在暫存器）：要改 platform.md 的啟動慣例與 crt0。(c) `run_headless()` 照原規格回傳 Stats：VAL-1 需要 System 才能讀記憶體。

@@ -164,6 +164,20 @@ class System:
             cycles += 1
         return cycles
 
+    def run_to_end(self) -> None:
+        """Run until every Hart exits, or stop quietly at system.max_cycles.
+
+        Used by headless runs and experiments: a run that hits the limit is
+        kept as an unfinished result (finished = false, metrics.md MET-9)
+        instead of raising TimeoutError. Without max_cycles a program that
+        never exits runs forever, so experiments always set the limit.
+        """
+        try:
+            while not self.finished:
+                self.step()
+        except TimeoutError:
+            pass
+
     def debug_read(self, address: int, size: int) -> int:
         """Read DMEM as a program would see it now: a dirty L1 copy wins over DMEM.
 
@@ -174,3 +188,14 @@ class System:
             return self.dmem.read(address, size)
         data = self.bus.debug_read_bytes(None, address, size)
         return int.from_bytes(data, "little")
+
+
+def run_headless(config: Config, image: ELFImage) -> System:
+    """Build a System with L1 caches, run it to the end and return it (no UI).
+
+    Shared by pytest and experiments/: read results from system.stats
+    (metrics.md) or memory with system.debug_read().
+    """
+    system = System(config, image)
+    system.run_to_end()
+    return system

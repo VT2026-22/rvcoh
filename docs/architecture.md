@@ -54,6 +54,8 @@ main：讀取 config 與 ELF
 | `stats` / `classifiers` / `checker` | 有 cache 時為統計、每核分類器、可選檢查器；無 cache 時分別為 `None`、`[]`、`None`，保留獨立 golden model 路徑。 |
 | `debug_read(address, size) -> int` | 依 PF-8（D056）讀出程式此刻看到的值：dirty 的 L1 副本優先於 DMEM。不改任何狀態，給 UI、測試、golden model。 |
 | `run(steps: int) -> int` | 最多執行指定額外 cycles，所有 Hart exit 即提前停止，回傳本次實際推進 cycles。0 不執行，負值報 ValueError；分段步數不重置 config 的全域 max_cycles。 |
+| `run_to_end() -> None` | 一直執行到所有 Hart exit；達到 `system.max_cycles` 時**不拋錯**、直接停止，結果記為未完成（MET-9、D078）。給 headless 執行與實驗用；沒有設定上限時，不會 exit 的程式會一直跑。 |
+| `run_headless(config, image) -> System`（模組函式） | 建立有 L1 的 System、呼叫 `run_to_end()` 後回傳；統計從 `system.stats` 讀（PLAN §2.7）。 |
 | `finished` | 所有 Hart 都 exit 時為 True。 |
 | `failed` | 任一已 exit Hart 的 code 非 0 時為 True，不要求全部已結束。 |
 
