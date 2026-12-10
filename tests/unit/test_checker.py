@@ -224,3 +224,46 @@ def test_checker_changes_no_cache_and_no_dmem():
     checker.check_load(0, 0, DMEM_BASE, 4, 0xDEAD_BEEF)
 
     assert snapshot(caches, dmem) == before
+
+
+# ---- Line contents: every valid copy is the latest data (D080) --------------
+
+
+@pytest.mark.parametrize("geometry", GEOMETRIES)
+def test_stale_copy_breaks_line_contents(geometry):
+    """A clean S copy whose bytes are old fails even if no load ever reads them."""
+    caches, _, checker = make_system(cores=2, geometry=geometry)
+    put(caches[0], DMEM_BASE, "S")
+    put(caches[1], DMEM_BASE, "S")
+    caches[1].sets[0][caches[1].find_way(DMEM_BASE)].data[3] = 0x7F
+    with pytest.raises(CoherenceViolation) as error:
+        checker.check_states(cycle=12)
+    message = str(error.value)
+    assert "cycle 12: line contents violated: hart 1" in message
+    assert "0x80000000 in state S with byte 3 = 0x7f, but the last write was 0x00" in message
+
+
+def test_line_written_by_a_store_matches_the_shadow():
+    caches, _, checker = make_system(cores=1)
+    put(caches[0], DMEM_BASE, "M")
+    caches[0].sets[0][caches[0].find_way(DMEM_BASE)].data[4:8] = (0x1234).to_bytes(4, "little")
+    checker.record_store(DMEM_BASE + 4, 4, 0x1234)  # the hit path does both
+    checker.check_states(cycle=0)
+
+
+def test_invalid_lines_are_not_compared():
+    caches, _, checker = make_system(cores=1)
+    way, _ = caches[0].allocate(DMEM_BASE)  # reserved, still INVALID
+    caches[0].sets[0][way].data[0] = 0xFF
+    checker.check_states(cycle=0)
+
+
+def test_line_contents_use_no_state_names():
+    """The check is the same for a protocol with unusual state names."""
+    caches, _, checker = make_system(OwnedProtocol(), cores=2)
+    put(caches[0], DMEM_BASE, "owned")
+    put(caches[1], DMEM_BASE, "copy")
+    checker.check_states(cycle=0)
+    caches[1].sets[0][caches[1].find_way(DMEM_BASE)].data[0] = 1
+    with pytest.raises(CoherenceViolation, match="hart 1 holds line 0x80000000 in state copy"):
+        checker.check_states(cycle=1)

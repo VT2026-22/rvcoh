@@ -98,19 +98,32 @@ def test_checker_compares_load_bytes_before_sign_extension(monitored_system, wor
 
 
 @pytest.mark.parametrize("check", [True, False])
-def test_corrupted_load_is_checked_only_when_enabled(monitored_system, check):
+def test_corrupted_line_is_checked_only_when_enabled(monitored_system, check):
     system = monitored_system([[LW, *EXIT]], check=check)
     system.step()  # The line has filled, but the Hart has not consumed it yet.
     system.caches[0].sets[0][0].data[0] = 99
     if check:
-        with pytest.raises(CoherenceViolation, match="hart 0 pc=0x00000000.*0x80000000"):
+        # The per-cycle line-contents check (D080) sees it before any load does.
+        with pytest.raises(CoherenceViolation, match="line contents violated: hart 0.*0x63"):
             system.run(10)
         assert system.stats.harts[0].instructions == 0
-        assert system.stats.cycles == system.cycle == 4
+        assert system.stats.cycles == system.cycle == 2
     else:
         assert system.checker is None and system.harts[0].checker is None
         finish(system)
         assert system.harts[0].read_reg(5) == 99
+
+
+def test_corrupted_load_is_caught_on_the_hit_path(monitored_system, monkeypatch):
+    """Without the line-contents check, the load's own value check still catches it."""
+    system = monitored_system([[LW, *EXIT]])
+    monkeypatch.setattr(system.checker, "_check_line_contents", lambda cycle: None)
+    system.step()
+    system.caches[0].sets[0][0].data[0] = 99
+    with pytest.raises(CoherenceViolation, match="hart 0 pc=0x00000000.*0x80000000"):
+        system.run(10)
+    assert system.stats.harts[0].instructions == 0
+    assert system.stats.cycles == system.cycle == 4
 
 
 @pytest.mark.parametrize("check", [True, False])
