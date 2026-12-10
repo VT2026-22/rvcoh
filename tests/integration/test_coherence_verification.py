@@ -1,27 +1,4 @@
-"""Cache-coherence-targeted integration verification for `rvcoh`.
-
-Goes beyond component unit tests by verifying end-to-end multi-core MSI/MESI
-coherence across three pillars (zero modifications to `rvcoh/` core):
-
-1. Classic multi-core litmus tests under thrashing caches and bus jitter:
-   - MP (Message Passing): no stale data read after observing the flag.
-   - CoRR (Coherence of Read-Read): monotonic reads even across dirty evictions.
-   - SB (Store Buffering): no forbidden (0, 0) outcome under sequential consistency.
-2. Adversarial 4-core random coherence stress (ruby_random_test-style):
-   4 Harts issuing randomized mixed-width (lb/sb/lh/sh/lw/sw) loads and stores
-   to 6 hot shared cache lines on tiny thrashing L1s (32B 1-way, 64B 2-way) with
-   random bus jitter, checking SWMR and Shadow Scoreboard invariants every cycle.
-3. Fault-injection negative controls (mutation sanity proof):
-   Intentionally injects 3 classic coherence bugs (missed BusUpgr invalidation,
-   dropped dirty write-back on eviction, missed M->S downgrade on BusRd) to prove
-   `rvcoh.checker.Checker` catches real violations on the exact violating cycle.
-
-Run via pytest:
-    pytest tests/integration/test_coherence_verification.py -v
-
-Or run directly to print the full quantitative summary report:
-    python tests/integration/test_coherence_verification.py
-"""
+"""Integration tests for coherence litmus cases, stress, and checker fault injection."""
 
 from __future__ import annotations
 
@@ -30,181 +7,34 @@ import random
 import time
 
 import pytest
+from coherence_programs import (
+    _addi,
+    _beq,
+    _blt,
+    _build_system,
+    _exit_seq,
+    _jal,
+    _lb,
+    _lh,
+    _lw,
+    _sb,
+    _sh,
+    _sw,
+)
 
-import rvcoh.system as system_module
 from rvcoh.checker import CoherenceViolation
-from rvcoh.config import Config
-from rvcoh.elf_loader import ELFImage, ELFSegment
 from rvcoh.memory import DMEM_BASE
 from rvcoh.protocols.mesi import MESI
 from rvcoh.protocols.msi import MSI
 from rvcoh.system import System
 
 LITMUS_GEOMETRIES = ((32, 16, 1), (64, 16, 2), (256, 16, 2))
-STRESS_GEOMETRIES = ((32, 16, 1), (64, 16, 2))
+STRESS_GEOMETRIES = ((32, 16, 1), (64, 16, 2), (128, 32, 2))
 SEEDS = tuple(range(20))
 # MOESI arrives with M5.4 (#43); until this branch is rebased onto it, skip MOESI.
 HAS_MOESI = importlib.util.find_spec("rvcoh.protocols.moesi") is not None
 NEEDS_MOESI = pytest.mark.skipif(not HAS_MOESI, reason="MOESI is added by M5.4 (#43)")
 STRESS_PROTOCOLS = ("MSI", "MESI", pytest.param("MOESI", marks=NEEDS_MOESI))
-
-
-# ---- Minimal RV32I encoders (self-contained, no external GCC required) -------
-
-
-def _mask(value: int, bits: int) -> int:
-    return value & ((1 << bits) - 1)
-
-
-def _enc_i(imm: int, rs1: int, funct3: int, rd: int, opcode: int) -> int:
-    return (_mask(imm, 12) << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
-
-
-def _enc_s(imm: int, rs2: int, rs1: int, funct3: int) -> int:
-    im = _mask(imm, 12)
-    return (
-        ((im >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | ((im & 0x1F) << 7) | 0x23
-    )
-
-
-def _enc_b(imm: int, rs2: int, rs1: int, funct3: int) -> int:
-    im = _mask(imm, 13)
-    b12 = (im >> 12) & 1
-    b11 = (im >> 11) & 1
-    b10_5 = (im >> 5) & 0x3F
-    b4_1 = (im >> 1) & 0xF
-    return (
-        (b12 << 31)
-        | (b10_5 << 25)
-        | (rs2 << 20)
-        | (rs1 << 15)
-        | (funct3 << 12)
-        | (b4_1 << 8)
-        | (b11 << 7)
-        | 0x63
-    )
-
-
-def _enc_j(imm: int, rd: int) -> int:
-    im = _mask(imm, 21)
-    b20 = (im >> 20) & 1
-    b10_1 = (im >> 1) & 0x3FF
-    b11 = (im >> 11) & 1
-    b19_12 = (im >> 12) & 0xFF
-    return (b20 << 31) | (b10_1 << 21) | (b11 << 20) | (b19_12 << 12) | (rd << 7) | 0x6F
-
-
-def _addi(rd: int, rs1: int, imm: int) -> int:
-    return _enc_i(imm, rs1, 0x0, rd, 0x13)
-
-
-def _lb(rd: int, rs1: int, imm: int) -> int:
-    return _enc_i(imm, rs1, 0x0, rd, 0x03)
-
-
-def _lh(rd: int, rs1: int, imm: int) -> int:
-    return _enc_i(imm, rs1, 0x1, rd, 0x03)
-
-
-def _lw(rd: int, rs1: int, imm: int) -> int:
-    return _enc_i(imm, rs1, 0x2, rd, 0x03)
-
-
-def _sb(rs2: int, rs1: int, imm: int) -> int:
-    return _enc_s(imm, rs2, rs1, 0x0)
-
-
-def _sh(rs2: int, rs1: int, imm: int) -> int:
-    return _enc_s(imm, rs2, rs1, 0x1)
-
-
-def _sw(rs2: int, rs1: int, imm: int) -> int:
-    return _enc_s(imm, rs2, rs1, 0x2)
-
-
-def _beq(rs1: int, rs2: int, offset: int) -> int:
-    return _enc_b(offset, rs2, rs1, 0x0)
-
-
-def _blt(rs1: int, rs2: int, offset: int) -> int:
-    return _enc_b(offset, rs2, rs1, 0x4)
-
-
-def _jal(rd: int, offset: int) -> int:
-    return _enc_j(offset, rd)
-
-
-def _exit_seq() -> list[int]:
-    return [_addi(17, 0, 93), _addi(10, 0, 0), 0x00000073]
-
-
-def _pow2_str(size_bytes: int) -> str:
-    return f"2^{size_bytes.bit_length() - 1}"
-
-
-def _build_system(
-    protocol: str,
-    hart_programs: list[list[int]],
-    l1_size: int,
-    line_size: int,
-    assoc: int,
-    jitter: int,
-    seed: int,
-    *,
-    dmem_latency: int = 6,
-    c2c_latency: int = 3,
-    upgrade_latency: int = 1,
-    max_cycles: int = 80_000,
-    custom_protocol: object | None = None,
-) -> System:
-    """Pack per-Hart RV32I programs into IMEM and point each Hart's x1 at DMEM_BASE."""
-    offsets: list[int] = []
-    words: list[int] = []
-    for prog in hart_programs:
-        offsets.append(len(words) * 4)
-        words.extend(prog)
-    code = b"".join(word.to_bytes(4, "little") for word in words)
-    imem_size = 1 << max(10, (len(code) + 64).bit_length())
-
-    config = Config.from_mapping(
-        {
-            "system": {
-                "num_cores": len(hart_programs),
-                "protocol": protocol,
-                "check_invariants": True,
-                "seed": seed,
-                "max_cycles": max_cycles,
-            },
-            "imem": {"size": _pow2_str(imem_size)},
-            "dmem": {"size": "4KiB", "stack_size": "2^8", "latency": dmem_latency},
-            "l1d": {
-                "size": _pow2_str(l1_size),
-                "line_size": _pow2_str(line_size),
-                "assoc": assoc,
-            },
-            "bus": {
-                "c2c_latency": c2c_latency,
-                "upgrade_latency": upgrade_latency,
-                "latency_jitter": jitter,
-            },
-        }
-    )
-    image = ELFImage(0, (ELFSegment(0, len(code), 5, code),), {})
-
-    if custom_protocol is not None:
-        orig_make_protocol = system_module.make_protocol
-        system_module.make_protocol = lambda _name: custom_protocol
-        try:
-            system = System(config, image, use_cache=True)
-        finally:
-            system_module.make_protocol = orig_make_protocol
-    else:
-        system = System(config, image, use_cache=True)
-
-    for hart_id, hart in enumerate(system.harts):
-        hart.pc = offsets[hart_id]
-        hart.write_reg(1, DMEM_BASE)
-    return system
 
 
 # ---- Pillar 1: Classic Multi-Core Litmus Tests (MP, CoRR, SB) ---------------
@@ -328,7 +158,7 @@ def test_litmus_store_buffering_sc(protocol: str, geometry: tuple[int, int, int]
 
 
 def _gen_random_mem_stream(
-    rng: random.Random, hart_id: int, n_ops: int = 120, hot_lines: int = 6
+    rng: random.Random, hart_id: int, line_size: int, n_ops: int = 120, hot_lines: int = 6
 ) -> list[int]:
     """Generate mixed-width (lb/sb/lh/sh/lw/sw) RV32I memory traffic on a small hot pool."""
     prog = [
@@ -339,11 +169,11 @@ def _gen_random_mem_stream(
         line_idx = rng.randrange(hot_lines)
         kind = rng.choice(("lw", "sw", "sw", "lh", "sh", "lb", "sb"))
         if kind in ("lw", "sw"):
-            off = line_idx * 16 + rng.choice((0, 4, 8, 12))
+            off = line_idx * line_size + rng.choice(range(0, line_size, 4))
         elif kind in ("lh", "sh"):
-            off = line_idx * 16 + rng.choice((0, 2, 4, 6, 8, 10, 12, 14))
+            off = line_idx * line_size + rng.choice(range(0, line_size, 2))
         else:
-            off = line_idx * 16 + rng.randrange(16)
+            off = line_idx * line_size + rng.randrange(line_size)
 
         if kind == "lw":
             prog.append(_lw(6, 1, off))
@@ -373,7 +203,7 @@ def test_adversarial_four_core_random_stress(protocol: str, geometry: tuple[int,
     total_evicts = 0
     for seed in SEEDS:
         rng = random.Random(1000 * seed + l1_size + (0 if protocol == "MSI" else 500))
-        progs = [_gen_random_mem_stream(rng, hid, n_ops=120, hot_lines=6) for hid in range(4)]
+        progs = [_gen_random_mem_stream(rng, hid, line_size) for hid in range(4)]
         system = _build_system(protocol, progs, l1_size, line_size, assoc, jitter=4, seed=seed)
         system.run(80_000)
         assert system.finished and not system.failed
@@ -410,7 +240,7 @@ def test_moesi_four_core_stress_shares_owned_lines(geometry: tuple[int, int, int
     owner_with_sharers_cycles = 0
     for seed in SEEDS:
         rng = random.Random(7919 * seed + l1_size)
-        progs = [_gen_random_mem_stream(rng, hid, n_ops=150, hot_lines=6) for hid in range(4)]
+        progs = [_gen_random_mem_stream(rng, hid, line_size, n_ops=150) for hid in range(4)]
         system = _build_system("MOESI", progs, l1_size, line_size, assoc, jitter=4, seed=seed)
         while not system.finished and system.cycle < 80_000:
             system.step()  # the checker runs inside every step
@@ -451,7 +281,7 @@ class _MutantNoDowngradeOnBusRd(MSI):
 
 def _fault_injection_programs() -> list[list[int]]:
     rng = random.Random(42)
-    return [_gen_random_mem_stream(rng, hid, n_ops=120, hot_lines=6) for hid in range(4)]
+    return [_gen_random_mem_stream(rng, hid, line_size=16) for hid in range(4)]
 
 
 @pytest.mark.parametrize(
@@ -466,16 +296,11 @@ def test_fault_injection_catches_coherence_bugs(
     protocol: str, mutant_cls: type, expected_fragment: str
 ) -> None:
     """Prove Checker is not a no-op: each injected protocol bug raises CoherenceViolation."""
-    system = _build_system(
-        protocol,
-        _fault_injection_programs(),
-        l1_size=32,
-        line_size=16,
-        assoc=1,
-        jitter=2,
-        seed=42,
-        custom_protocol=mutant_cls(),
-    )
+    programs = _fault_injection_programs()
+    baseline = _build_system(protocol, programs, 32, 16, 1, jitter=2, seed=42)
+    baseline.run(20_000)
+    assert baseline.finished and not baseline.failed
+    system = _build_system(protocol, programs, 32, 16, 1, 2, 42, custom_protocol=mutant_cls())
     with pytest.raises(CoherenceViolation, match=expected_fragment):
         system.run(20_000)
 
@@ -483,10 +308,7 @@ def test_fault_injection_catches_coherence_bugs(
 # ---- Standalone Quantitative Summary Runner ---------------------------------
 
 
-def _run_summary_report() -> None:
-    t0 = time.perf_counter()
-
-    # Pillar 1
+def _summarize_litmus() -> str:
     mp_trials = corr_reads = sb_trials = 0
     mp_progs = _make_mp_programs(rounds=12)
     corr_progs = _make_corr_programs()
@@ -512,14 +334,19 @@ def _run_summary_report() -> None:
                     r1 = s_sb.debug_read(DMEM_BASE + 1280 + k * 4, 4)
                     assert not (r0 == 0 and r1 == 0)
                     sb_trials += 1
+    return (
+        f"[Litmus] MP={mp_trials} trials | CoRR={corr_reads:,} reads | "
+        f"SB={sb_trials} trials -> 0 forbidden"
+    )
 
-    # Pillar 2
+
+def _summarize_stress() -> str:
     cycles = loads = stores = rd = rdx = upgr = wb = c2c = inv = evict = 0
     for proto in ("MSI", "MESI"):
         for sz, ls, assoc in STRESS_GEOMETRIES:
             for seed in SEEDS:
                 rng = random.Random(1000 * seed + sz + (0 if proto == "MSI" else 500))
-                progs = [_gen_random_mem_stream(rng, hid) for hid in range(4)]
+                progs = [_gen_random_mem_stream(rng, hid, ls) for hid in range(4)]
                 s = _build_system(proto, progs, sz, ls, assoc, jitter=4, seed=seed)
                 s.run(80_000)
                 assert s.finished and not s.failed and s.stats.check_consistency() == []
@@ -533,8 +360,15 @@ def _run_summary_report() -> None:
                 wb += s.stats.bus.tx_WriteBack
                 c2c += s.stats.bus.c2c_transfers
                 inv += s.stats.bus.invalidations_caused
+    return (
+        f"[4-Core Stress] {2 * len(STRESS_GEOMETRIES) * len(SEEDS)} runs | "
+        f"{cycles:,} cycles | {loads:,} loads + {stores:,} stores | "
+        f"BusRd={rd:,} BusRdX={rdx:,} BusUpgr={upgr:,} WB={wb:,} C2C={c2c:,} Inv={inv:,} "
+        f"DirtyEvict={evict:,} -> 0 SWMR/Data-Value violations"
+    )
 
-    # Pillar 3
+
+def _summarize_faults() -> list[str]:
     fault_logs: list[str] = []
     for label, proto, mutant in (
         ("Mutant-1 (Missed BusUpgr Inv, MSI)", "MSI", _MutantNoInvOnBusUpgr()),
@@ -557,20 +391,20 @@ def _run_summary_report() -> None:
             fault_logs.append(f"  - [CAUGHT @ cyc {s.cycle}] {label}: {exc}")
         else:
             raise AssertionError(f"{label} was NOT caught by Checker!")
+    return fault_logs
 
-    elapsed = time.perf_counter() - t0
+
+def _run_summary_report() -> None:
+    started = time.perf_counter()
+    litmus = _summarize_litmus()
+    stress = _summarize_stress()
+    faults = _summarize_faults()
+    elapsed = time.perf_counter() - started
     print(f"=== RVCOH Cache Coherence Verification ({elapsed:.2f}s) ===")
-    print(
-        f"[Litmus] MP={mp_trials} trials | CoRR={corr_reads:,} reads | "
-        f"SB={sb_trials} trials -> 0 forbidden"
-    )
-    print(
-        f"[4-Core Stress] 80 runs | {cycles:,} cycles | {loads:,} loads + {stores:,} stores | "
-        f"BusRd={rd:,} BusRdX={rdx:,} BusUpgr={upgr:,} WB={wb:,} C2C={c2c:,} Inv={inv:,} "
-        f"DirtyEvict={evict:,} -> 0 SWMR/Data-Value violations"
-    )
+    print(litmus)
+    print(stress)
     print("[Fault Injection] 3/3 caught:")
-    for line in fault_logs:
+    for line in faults:
         print(line)
 
 
