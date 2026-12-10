@@ -18,15 +18,43 @@ P1～P4 是 PLAN §1.4 B 表在 #39 中事先寫下的預測，原文照錄；P5
 
 ## 設定
 
-（跑完後填寫）
+- `python -m experiments.rq5_l1_capacity.run`，再 `python -m experiments.rq5_l1_capacity.plot`；輸出在 `results/rq5/`。
+- 掃描：`l1d.size`（256 B、512 B、1 / 2 / 4 / 8 KiB）× assoc（1 / 2 / 4）× 每核工作集（512 B、2 KiB，即 `param_elems` 64、256），共 36 次執行。
+- 固定：2 核、MESI、16-byte line、每核掃描 8 趟（`param_passes`），其他為預設，不開抖動（D043），checker 開啟。
+- 36 次全部 `finished`，交叉檢查全過，checker 零違規。
 
 ## 結果
 
-（跑完後填寫）
+![RQ5](../../docs/report/figures/rq5_l1_capacity.png)
+
+工作集 2 KiB 的數字（兩核合計；虛線位置 = 工作集）：
+
+| assoc | L1 | cold | capacity | conflict | coherence | 總 cycle |
+|---|---|---|---|---|---|---|
+| 1 | 256 B | 260 | 1799 | 6144 | 8 | 164249 |
+| 1 | 2 KiB | 260 | 1792 | 6144 | 15 | 164018 |
+| 1 | 8 KiB | 260 | 0 | 7936 | 15 | 164018 |
+| 2 | 256 B | 260 | 1799 | 0 | 7 | 42764 |
+| 2 | 2 KiB | 260 | 28 | 0 | 7 | 18719 |
+| 2 | 4 KiB | 260 | 0 | 0 | 15 | 18284 |
+| 4 | 4 KiB | 260 | 0 | 0 | 15 | 18284 |
+
+| 預測 | 結果 | 一致？ |
+|---|---|---|
+| P1 cold miss 不隨容量改變 | 每個工作集各自固定（512 B：68；2 KiB：260），與容量、關聯度都無關 | 是 |
+| P2 容量大於工作集後 capacity miss 降到 0 | 兩個工作集都在「L1 > 工作集」的第一個點（1 KiB、4 KiB）降到 0；L1 剛好等於工作集時仍有少量（還要放 stack 與 `progress` line） | 是 |
+| P3 conflict miss 隨關聯度提高而減少 | 1-way 有數千次；2-way、4-way 在所有容量都是 0 | 是 |
+| P4 coherence miss 不會因容量變大而減少 | 不但沒減少，反而從 7～8 次**增加**到 15 次（見下方說明） | 是 |
+| P5 本 workload 的 conflict 在 2-way 以上為 0 | 是 | 是 |
+
+**說明：**
+- **P4 為什麼反而增加：** coherence miss 採「coherence 優先」的定義（D041）：line 在 cache 裡時被 invalidate，之後的 miss 才算 coherence。L1 很小時，`progress` line 在下一次被對方寫之前就先被工作集擠出去了，所以之後的 miss 算成 capacity；L1 夠大時它一直留在 cache 裡，每一趟都會被對方 invalidate，所以每核 8 趟中有 7～8 次算 coherence（第一次是 cold）。數量的上限由「趟數」決定，不由容量決定，符合 coherence miss 的本質。
+- **1-way 的 conflict miss 隨容量「變多」：** 總 miss 數幾乎不變（工作集 2 KiB 時都約 8200 次），只是分類改變了：全關聯影子 cache 變大後放得下工作集，原本算 capacity 的 miss 就改算 conflict。這個 workload 刻意讓 `a[i]` 與 `b[i]` 互相衝突，所以 direct-mapped 加大容量完全沒有幫助：總 cycle 從 164249 只降到 164018；2-way 則在容量超過工作集時從 42764 降到 18284（2.3 倍）。
+- **L1 = 工作集時，各關聯度的 capacity miss 不同**（工作集 2 KiB、L1 2 KiB 時，1-way 1792 次、2-way 28 次、4-way 31 次）：capacity miss 的定義是「實際 cache miss，且同容量的全關聯 LRU 也 miss」。循環掃描剛好比容量大一點時，全關聯 LRU 每次都把馬上要用的 line 換掉，反而比 set-associative 差；所以有些全關聯會 miss 的存取，在 2-way 中是 hit，不計入。這是 LRU 的已知特性，不是 bug。
 
 ## 結論
 
-（跑完後填寫）
+五條預測全部一致：模擬器的 miss 分類符合 3C（加上 coherence）模型。cold miss 只由程式決定；capacity miss 在容量超過工作集後消失；conflict miss 由關聯度決定；coherence miss 由其他核的寫入決定，加大容量不會讓它減少。direct-mapped 在位址互相衝突時，加大容量幾乎沒有效果，2-way 才能消除這類 miss。
 
 ## 限制
 

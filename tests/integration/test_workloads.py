@@ -52,3 +52,19 @@ def test_rq1_reports_failed_sweep_and_keeps_results(monkeypatch, tmp_path, finis
 
     assert rq1_run.main() == 1
     assert (tmp_path / "runs.csv").is_file()
+
+
+@pytest.mark.parametrize("assoc", [1, 2])
+@pytest.mark.parametrize("size", ["2^8", "2^10"])
+def test_capacity(assoc, size):
+    system, golden = run_both(
+        "programs/workloads/capacity/main.elf",
+        {"param_elems": 16, "param_passes": 3},
+        {
+            "system": {"num_cores": 2, "protocol": "MESI", "max_cycles": 200_000},
+            "l1d": {"size": size, "line_size": "2^4", "assoc": assoc},
+        },
+    )
+    assert_same_result(system, golden)
+    conflict_misses = system.stats.total("miss_conflict")
+    assert (conflict_misses > 0) == (assoc == 1)  # a[i] and b[i] share a set
