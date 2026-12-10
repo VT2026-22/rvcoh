@@ -9,10 +9,10 @@ rvcoh 是一個給大學生看的教學模擬器：多顆 RV32IM 核心跑 C 程
 
 本報告回答一個問題：**這個模擬器算出來的結果能不能信？** 我們分兩部分回答：
 
-1. **正確性驗證：** 10 支程式 × 3 個 protocol × 27 種 L1 配置，共 810 次執行。checker 全程開啟，結果是零次 coherence 違規、零次統計交叉檢查失敗，可比對的 729 次執行最終記憶體都與無 cache 的參考模型完全相同。protocol 實作與規格文件的轉移表逐列一致。
+1. **正確性驗證：** 10 支 C 程式 × 3 個 protocol × 27 種 L1 配置共 810 次執行，加上 600 次 4 核隨機壓力測試。checker 全程開啟，結果是零次 coherence 違規、零次統計交叉檢查失敗，可比對的 729 次執行最終記憶體都與無 cache 的參考模型完全相同。protocol 實作與規格文件的轉移表逐列一致；壓力測試執行到了三個 protocol 規格表中每一條可能發生的列。故意植入的 10 種 protocol bug，只要被觸發，425 次中有 424 次被 checker 抓到。
 2. **趨勢驗證：** 針對 false sharing（RQ1）、protocol 差異（RQ2）、L1 容量與 miss 組成（RQ5）三個問題，**先寫下教科書預測的方向，再執行實驗**。16 條預測全部與結果一致。
 
-M7.8 仍須完成第一層的 checker 故障注入驗證（VAL-6）與第三層的轉移表涵蓋率驗證（VAL-7）。目前的正確性結論限於已測程式與設定。第 5 節列出各項驗證的判斷依據與限制。
+唯一沒被抓到的那一次揭露了 checker 的一個限制：它只檢查被讀到的值，看不到留在 cache 裡、從未被讀到的舊資料（3.1 節）。為此壓力測試另外加上更嚴格的檢查：每個 cycle 每條有效 cache line 都必須等於最新的資料。正確的 protocol 在約 155 萬個 cycle 中一次都沒有違反。整個驗證過程沒有在模擬器本體中發現 bug；找到的 bug 都在這次新寫的實驗工具與一個測試裡，已在產生最終數字前修正（3.3 節）。第 5 節逐項說明每一種驗證能證明什麼、看不到什麼錯，以及哪些結論可以相信、哪些還不能。
 
 ## 1. 模擬器概要
 
@@ -48,9 +48,9 @@ M7.8 仍須完成第一層的 checker 故障注入驗證（VAL-6）與第三層�
 
 | 層次 | 要回答的問題 | 驗證項目 | 狀態 |
 |---|---|---|---|
-| 1. 判斷依據可信 | 有 cache 與無 cache 的結果是否一致？checker 能否抓到植入的錯誤？ | VAL-1 golden model 一致；VAL-6 checker 故障注入 | VAL-1 完成；VAL-6 待 M7.8 |
+| 1. 判斷依據可信 | 有 cache 與無 cache 的結果是否一致？checker 能否抓到植入的錯誤？ | VAL-1 golden model 一致；VAL-6 checker 故障注入 | 完成 |
 | 2. 實作符合規格 | 程式和規格文件一致嗎？ | VAL-3 轉移表逐列；VAL-4 miss 分類；VAL-5 統計自洽 | 完成 |
-| 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 隨機壓力測試與轉移表涵蓋率 | 待 M7.8 |
+| 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 隨機壓力測試與轉移表涵蓋率 | 完成 |
 | 4. 報告用的執行沒有出錯 | demo 與實驗實際跑的程式有沒有違規？ | VAL-2 checker 零違規 | 完成 |
 
 ### 2.2 趨勢驗證：先預測、再實驗
@@ -73,25 +73,75 @@ M7.8 仍須完成第一層的 checker 故障注入驗證（VAL-6）與第三層�
 
 ## 3. 正確性驗證結果
 
-`python -m experiments.val_correctness.run` 的結果。掃描範圍：10 支程式 × MSI / MESI / MOESI × `l1d.size` 256 B / 1 KiB / 4 KiB × line size 16 / 32 / 64 bytes × 1 / 2 / 4-way。
+`python -m experiments.val_correctness.run` 的結果（明細見 `experiments/val_correctness/README.md`）。C 程式的掃描範圍：10 支程式 × MSI / MESI / MOESI × `l1d.size` 256 B / 1 KiB / 4 KiB × line size 16 / 32 / 64 bytes × 1 / 2 / 4-way。壓力測試：4 核、隨機的 byte / half / word 讀寫集中在 6 個共用的 16-byte 區塊、5 組很小的 L1（含 32 與 64-byte line）、開啟延遲抖動，3 個 protocol × 5 組 L1 × 40 個 seed。
 
 | 項目 | 範圍 | 結果 |
 |---|---|---|
-| 正常結束 | 810 次執行 | 810 次全部以結束碼 0 結束 |
+| 正常結束 | 810 次 C 程式 + 600 次壓力測試 | 全部正常結束 |
 | VAL-1 golden model 一致 | 9 支程式 × 81 種設定 = 729 次 | 全部相同 |
-| VAL-2 checker 零違規 | 810 次 | 0 次違規 |
-| VAL-5 統計自洽 | 810 次 | 0 次交叉檢查失敗 |
+| VAL-2 checker 零違規 | 810 次 C 程式 + 600 次壓力測試 | 0 次違規 |
+| VAL-5 統計自洽 | 同上 1410 次 | 0 次交叉檢查失敗 |
+| VAL-6 故障注入 | 10 個 mutant × 50 次 | 觸發 bug 的 425 次中抓到 424 次（3.1 節） |
+| VAL-7 涵蓋率 | 規格表中可能發生的列 | 壓力測試 100%（MSI 16 / 16、MESI 22 / 22、MOESI 28 / 28）（3.2 節） |
+| VAL-7 嚴格檢查：每條有效 line 都等於影子記憶體 | 600 次壓力測試，約 155 萬個 cycle | 0 次不相等（3.1、3.3 節） |
 | VAL-1 單元與整合測試 | `test_system_golden.py`、`test_workloads.py` | 58 passed |
 | VAL-2 單元與整合測試 | `test_checker.py`、`test_mesi_system.py`、`test_moesi_system.py` | 69 passed |
 | VAL-3 轉移表逐列符合規格 | `test_msi.py`、`test_mesi.py`、`test_moesi.py` | 194 passed |
 | VAL-4 miss 分類與手算一致 | `test_miss_classifier.py` | 31 passed |
 | VAL-5 單元與整合測試 | `test_stats.py`、`test_stats_resume.py`、`test_system_monitoring.py` | 68 passed |
-| VAL-6、VAL-7 | M7.8 | 尚未完成 |
+| VAL-6 單元與整合測試 | `test_system_monitoring.py`、`test_val_fault_injection.py` | 31 passed |
+| VAL-7 單元與整合測試 | `test_val_stress_coverage.py` | 9 passed |
 
 - **程式：** 三個教學情境（two_harts、hello_harts、matmul）、matmul 故意有 race 的對照程式、兩個 ISA 測試（RV32I 37 條指令、RV32IM）與四個驗證用 workload。有 race 的程式最終值取決於交錯，不做 golden 比對，只靠 checker。
 - **VAL-3 的做法：** 測試程式直接讀取 `docs/protocols/*.md` 的 Markdown 表格，逐列呼叫 protocol 比對（D054）。只改程式不改文件，或只改文件不改程式，測試都會失敗。
-- **M7.8 的既有基礎（#40，張毓倫，已合併）：** 測試分別植入三種 protocol bug（`S` 收到 `BusUpgr` 不 invalidate、evict dirty line 不寫回、`M` 收到 `BusRd` 不降級），並驗證 checker 會報錯。M7.8 會把故障注入與轉移表涵蓋率納入正式的 VAL 結果。
-- **4 核壓力測試：** 上表的掃描最多只有 2 核。#40 的隨機壓力測試用 4 核，結果見 5.3 節。
+- **壓力測試與故障注入**改寫自 #40（張毓倫）。#40 原有的 litmus 測試（MP、CoRR、SB）沒有納入，原因見 3.3 節。
+
+### 3.1 VAL-6：checker 抓得到錯嗎？
+
+每個 mutant 只把某個 protocol 規格表的**一列**改成典型的 coherence bug，並取代所有地方的 protocol，包括 checker 內部，就和真的寫錯 protocol 檔一樣。每個 mutant 在壓力測試上跑 50 次。
+
+mutant 在被改的那一列第一次被用到之前，行為和正確的 protocol 完全相同。所以只要看正確 protocol 在同一組設定與 seed 下有沒有用到那一列，就能區分「bug 沒被觸發」與「bug 觸發了卻沒被抓到」。
+
+| mutant（被改的那一列） | 觸發 bug / 執行 | 抓到 | 由哪個檢查抓到 |
+|---|---|---|---|
+| MSI：snoop `S` + `BusUpgr` → 仍是 `S`（#40） | 50 / 50 | 50 | 狀態檢查：Single-Writer |
+| MSI：snoop `M` + `BusRd` → 仍是 `M`（#40） | 50 / 50 | 50 | 狀態檢查：Single-Writer |
+| MESI：evict `M` → 不寫回（#40） | 20 / 50 | 20 | 值的檢查 |
+| MSI：snoop `M` + `BusRd` → `S` 但不寫回 | 50 / 50 | 50 | 值的檢查 |
+| MSI：snoop `M` + `BusRdX` → `I` 但不供應 | 50 / 50 | 50 | 值的檢查 |
+| MESI：snoop `E` + `BusRd` → 仍是 `E` | 35 / 50 | 35 | 狀態檢查：Single-Writer |
+| MESI：fill `BusRd`（有共享）→ `E` | 50 / 50 | 50 | 狀態檢查：Single-Writer |
+| MOESI：snoop `O` + `BusRd` → 不供應 | 50 / 50 | **49** | 值的檢查 |
+| MOESI：snoop `O` + `BusUpgr` → 仍是 `O` | 50 / 50 | 50 | 狀態檢查：Single-Writer |
+| MOESI：evict `O` → 不寫回 | 20 / 50 | 20 | 值的檢查 |
+
+- **沒觸發的 75 次**發生在 L1 較大的設定：dirty line 沒被擠出，或沒發生 `E` 被讀。bug 沒有出現，不算 checker 漏看。
+- **觸發了卻沒抓到的 1 次**（MOESI `O` 不供應，32 B 1-way，seed 1）：bug 觸發了 7 次，讀的一方從 DMEM 拿到部分過時的 line，cache 裡累計有 1234 個（cycle × line）持有舊的 byte。但程式讀的字剛好都不是舊的，那些 line 之後又被 invalidate，舊資料始終沒被任何 load 讀到，程式的結果也是對的。checker 只檢查被讀到的值，所以沒有報錯。為此壓力測試另外加上**嚴格檢查**：每個 cycle 檢查「每條有效的 cache line 都等於 checker 的影子記憶體」，它在同一次執行中抓得到這個 bug。嚴格檢查只放在 `experiments/` 裡，不改 `rvcoh/`；要不要升級成 checker 的正式檢查（需修改 cache_and_bus.md §3.10），列為待決定。
+- 兩個「evict 不寫回」的 mutant 同時改變了 checker 判斷「dirty」的依據，checker 的「最多一個 owner」檢查因此失效，全部靠值的檢查抓到。這是第 5 節「同源」問題的實例。
+
+### 3.2 VAL-7：測得夠深嗎？
+
+在 cache、匯流排與 protocol 之間放一個記錄器，數規格表每一列被用了幾次。checker 自己的詢問與 debug read 不算。目標是「可能發生的列」：標為「報錯」的不可能組合不算；snoop 與 evict 表中狀態為 `I` 的列也不算，因為 cache 沒有這條 line 時根本不會詢問 protocol。
+
+| protocol | 目標列數 | 壓力測試涵蓋 | 真實 C 程式涵蓋 | C 程式沒跑到的列 |
+|---|---|---|---|---|
+| MSI | 16 | 16 | 16 | — |
+| MESI | 22 | 22 | 20 | snoop `S` + `BusRd`、`S` + `BusRdX` |
+| MOESI | 28 | 28 | 23 | snoop `S` + `BusRd`、`S` + `BusRdX`、`O` + `BusRd`、`O` + `BusRdX`；evict `O` |
+
+C 程式最多 2 核，沒跑到的列都需要第三個 cache 在旁邊持有 `S` 或 `O`，或 `O` 被擠出 cache。這說明壓力測試是必要的：只靠 C 程式，MOESI 有 5 列從未被驗證。MOESI 的 200 次壓力測試都出現了「一個 `O` 加至少兩個 `S`」這個只有 3 核以上才會發生的情況。
+
+### 3.3 驗證過程中發現的問題
+
+| 問題 | 在哪裡 | 是 bug 嗎？ | 對報告數字的影響 | 處理 |
+|---|---|---|---|---|
+| checker 只比對被讀到的值，看不到留在 cache 裡、沒人讀的舊資料 | `rvcoh/checker.py` | **不是**：checker 照規格（cache_and_bus.md §3.10）運作，這是規格的範圍限制。只有 protocol 寫錯時才會出現這種舊資料 | 無 | 壓力測試加上嚴格檢查，正確 protocol 下 0 次違反；升級為正式檢查與否待決定（D079） |
+| #40 的 SB litmus 在 20 個 seed × 3 組 cache 參數下，16 組結果全是 `(1, 1)`，只測到一種交錯 | #40 的測試 | 測試設計的弱點：兩核同時起跑，延遲抖動不足以讓其中一核跑到前面 | 無（不納入本報告） | 改用轉移表涵蓋率衡量「測得夠深」（D076）。另外，本模擬器在設計上就是 sequential consistency，litmus 的結果由設計保證 |
+| 寫 CSV 時，欄位只取第一列；不同 workload 的 `param.*` 欄位會被丟掉 | `experiments/common.py` | 是 | 只影響 RQ2 的 CSV；發現時就修正了，所有數字都是修正後重跑的 | 改為取所有列欄位的聯集，並補測試 |
+| 涵蓋率解析器讀錯 MSI 只有兩欄的 fill 表 | `experiments/val_correctness/coverage.py` | 是 | 無：在產生任何結果前就直接報錯 | 兩欄的表視為不看 `shared` |
+| MOESI 整合測試中，兩個 Hart 的程式在 IMEM 重疊，測試失敗 | `tests/integration/test_moesi_system.py` | 是（測試本身寫錯） | 無 | 加大每個 Hart 的程式空間 |
+
+**整個驗證過程沒有在模擬器本體（`rvcoh/`）中發現 bug。** 這句話可能有兩種解讀：模擬器確實寫得正確，或是驗證不夠敏感、bug 沒被找到。目前前者較有根據：VAL-6 證明 checker 抓得到 10 種典型的 protocol bug（觸發後 425 次中抓到 424 次），壓力測試涵蓋了規格表每一條可能發生的列，嚴格檢查也沒有發現任何舊資料。但這不能完全排除後者，第 5 節說明了各項檢查仍看不到的錯。
 
 ## 4. 趨勢驗證結果
 
@@ -171,12 +221,12 @@ M7.8 仍須完成第一層的 checker 故障注入驗證（VAL-6）與第三層�
 | 項目 | 它真正證明的 | 它看不到的錯 | 可信度 |
 |---|---|---|---|
 | **VAL-1** golden model 一致 | 加上 cache 與匯流排之後，程式的最終記憶體與不經 cache 時相同 | golden model 與有 cache 的模擬共用 decoder、ALU、ELF loader，指令本身算錯時兩邊一起錯（這部分由 ISA 測試負責）。只比較最終結果，有 race 的程式不比較 | 對 coherence 高 |
-| **VAL-2** checker 零違規 | **值的檢查**：每個 load 都讀到最後寫入的值。這不依賴 protocol，是整套驗證最可靠的一環 | **狀態檢查**中的「可寫」「dirty」是從 protocol 本身推導出來的，protocol 的狀態定義錯了，checker 會跟著錯。「最後寫入」依模擬器自己的執行順序，所以看不出時序或仲裁的錯。零違規只代表被執行到的情況沒出錯 | 值的檢查高；狀態檢查中等 |
+| **VAL-2** checker 零違規 | **值的檢查**：每個 load 都讀到最後寫入的值。這不依賴 protocol，是整套驗證最可靠的一環 | **狀態檢查**中的「可寫」「dirty」是從 protocol 本身推導出來的，protocol 的狀態定義錯了，checker 會跟著錯。「最後寫入」依模擬器自己的執行順序，所以看不出時序或仲裁的錯。值的檢查只看被讀到的值，看不到留在 cache 裡、從未被讀到的舊資料（3.1 節；壓力測試以嚴格檢查補上）。零違規只代表被執行到的情況沒出錯 | 值的檢查高；狀態檢查中等 |
 | **VAL-3** 轉移表符合規格 | 程式與 `docs/protocols/*.md` 逐列相同 | **規格文件本身設計錯誤**：文件與程式出自同一批人，這項只證明「照文件做」，不證明「文件對」。也不檢查 cache 與匯流排有沒有正確套用 protocol 的回答（那部分靠 VAL-1、VAL-2） | 對「照規格做」高；對「規格正確」沒有證明力 |
 | **VAL-4** miss 分類 | 與手算的存取序列一致 | 手算的人與寫分類器的是同一批人；「coherence 優先」等定義本身是一種選擇（D041）；沒測到的邊界情況 | 中等 |
 | **VAL-5** 統計自洽 | 各計數器之間的交叉檢查（metrics.md §3）都成立 | **一致地算錯**：例如 miss 與 `BusRd` 同時多算，交叉檢查照樣通過。它只證明自洽，不證明每個數字都對 | 低到中 |
-| **VAL-6** checker 故障注入 | 尚未完成（M7.8）。初步結果：#40 植入的 3 種 bug 都被抓到 | 3 種 bug 是挑過的。其中「evict 不寫回」那個 bug 改的方法剛好也是 checker 判斷 dirty 的依據，它把 checker 的「最多一個 owner」檢查也一起關掉了，最後是靠值的檢查才抓到。這正是同源問題的實例 | 尚未建立 |
-| **VAL-7** 涵蓋率 | 尚未完成（M7.8） | 不知道轉移表中有哪幾列從來沒被執行過；沒被執行的列，零違規對它沒有意義 | 尚未建立 |
+| **VAL-6** checker 故障注入 | 10 種植入的 bug，觸發後 425 次中抓到 424 次；兩種檢查（值、狀態）都各自抓到過 bug | 10 個 mutant 是挑過的典型 bug，不是每一列都做了 mutant。「evict 不寫回」的 mutant 改的方法剛好也是 checker 判斷 dirty 的依據，checker 的「最多一個 owner」檢查因此失效，最後是靠值的檢查抓到，這正是同源問題的實例 | 高，但只限這 10 種 bug |
+| **VAL-7** 涵蓋率 | 壓力測試執行到了三個 protocol 規格表中每一條可能發生的列，而且零違規；每個 cycle 每條有效 line 都等於最新的資料 | 只數「每一列有沒有被執行」，不數各種前後情境；壓力測試是手寫的指令序列，不經過 C 編譯器 | 對「每一列都被測到」高 |
 
 ### 5.2 不依賴上述檢查的旁證：手算吻合
 
@@ -192,12 +242,9 @@ VAL-5 只證明計數器彼此一致。下面幾個數字可以不靠模擬器�
 
 RQ5 cold miss 多出的 4 條是參數、`progress` 等非陣列的 line，沒有逐條核對。
 
-### 5.3 補上「2 核以上」的缺口：4 核壓力測試
+### 5.3 補上「2 核以上」的缺口
 
-VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 line 在一個 cache 是 `O`、在另外兩個以上的 cache 是 `S`」，至少要 3 核才會出現。為此另外用 #40 的隨機壓力測試：4 核各自隨機地以 byte、half、word 大小讀寫 6 條共用的 line，L1 很小（32～128 B），開啟匯流排延遲抖動。
-
-- **共用壓力測試（#40、#43）：** 3 個 protocol × 3 組 cache 參數 × 20 個 seed，共 180 次執行。
-- **MOESI 專項（#43）：** 4 組 cache 參數 × 20 個 seed，共 80 次執行。測試要求每組參數至少出現一次「一個 `O` 加至少兩個 `S`」，且所有執行均無 checker 違規與 snoop 寫回。兩套測試都已在 `main` 啟用，可執行 `python -m pytest -q tests/integration/test_coherence_verification.py` 重現。
+VAL 掃描用的 C 程式最多 2 核，但 MOESI 最關鍵的情況是「一條 line 在一個 cache 是 `O`、在另外兩個以上的 cache 是 `S`」，至少要 3 核才會出現。3.2 節的涵蓋率表顯示，只靠 C 程式，MOESI 有 5 列、MESI 有 2 列從未被執行。VAL-7 的 4 核壓力測試補上了這個缺口：600 次執行零違規，MOESI 的 200 次都出現了「一個 `O` 加至少兩個 `S`」，三個 protocol 的每一條可能發生的列都被執行到。
 
 ### 5.4 該相信什麼、還不能相信什麼
 
@@ -205,10 +252,13 @@ VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 li
 - **這些程式在這些設定下，資料是對的。** golden model 與 checker 的值檢查是兩個不同的判斷依據，兩者都通過。
 - **程式碼與 protocol 規格文件一致。**
 - **三個 RQ 的趨勢方向在這個模型裡成立**，而且好幾個關鍵數字可以用手算驗證（5.2 節）。
-- **高競爭的 4 核隨機存取下沒有出現 coherence 違規**，三個 protocol 都一樣（5.3 節）。
+- **高競爭的 4 核隨機存取下沒有出現 coherence 違規**，三個 protocol 都一樣，而且規格表的每一條可能發生的列都被執行到（3.2、5.3 節）。
+- **checker 抓得到典型的 protocol bug**：值的檢查與狀態檢查都各自抓到過 bug（3.1 節）。
+- **壓力測試中，cache 裡沒有舊資料**：正確的 protocol 下，每個 cycle 每條有效 line 都等於最新的資料（3.3 節）。
 
 **還不能相信：**
-- **「模擬器在任何程式下都正確」**：涵蓋率不明（VAL-7），也還沒證明 checker 一定抓得到錯（VAL-6）。
+- **「模擬器在任何程式下都正確」**：涵蓋率只證明每一列都被執行過，不證明每一列在所有前後情境下都正確；故障注入只測了 10 種挑過的 bug。
+- **「任何執行中 cache 裡都不會有舊資料」**：嚴格檢查只在壓力測試中做；C 程式的掃描、教學情境與 UI 執行時只有 checker，而 checker 看不到沒被讀到的舊資料（3.1 節）。這類錯誤不影響程式結果，但會讓 UI 上看到的 cache 內容是錯的。
 - **protocol 規格文件本身正確**：VAL-3 只證明程式照文件做；文件是否正確，要靠人對照教科書審。
 - **時序與 cycle 數**：沒有獨立的判斷依據。checker 與 golden model 都不檢查時間，只有少數手算 cycle 數的單元測試。RQ 的 cycle 比較建立在「時序照規格實作」的假設上，而規格本身就是簡化模型。
 - **miss 分類的邊界情況**，以及和定義有關的解讀（例如 RQ5 的 coherence miss 隨容量增加）。
@@ -218,10 +268,10 @@ VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 li
 
 本專案的模擬器程式、測試、workload、預測與本報告，大部分由同一位成員以 AI 工具（Claude Code）協助撰寫。這代表盲點可能是**相關的**：如果對某條規則的理解錯了，程式、測試與文件會一致地錯，所有檢查都會通過。最有效的對策是由**沒參與撰寫的成員**獨立審查。依效益排序，下一步是：
 
-1. **M7.8**：補上轉移表涵蓋率表，並彙整已合併的 4 核壓力測試（5.3 節）。
-2. **獨立審查 protocol 規格**：由其他成員對照教科書審 `docs/protocols/*.md`。這是 VAL-3 無法涵蓋的部分。
+1. **獨立審查 protocol 規格**：由其他成員對照教科書審 `docs/protocols/*.md`。這是 VAL-3 無法涵蓋的部分。
+2. **把嚴格檢查升級為 checker 的正式檢查**：讓 C 程式、教學情境與 UI 執行時也受到檢查（需要設計決定，修改 cache_and_bus.md §3.10）。
 3. **時序的獨立檢查**：挑 2～3 個短程式，由人逐 cycle 手算，與模擬器比對。
-4. **選做**：單核情況下，miss 分類與獨立的 cache 模擬器（例如 Dinero IV）比對。
+4. **選做**：對規格表的每一列自動產生 mutant，計算 mutation score；單核情況下，miss 分類與獨立的 cache 模擬器（例如 Dinero IV）比對。
 
 ## 6. 討論
 
@@ -239,8 +289,8 @@ VAL 掃描用的程式最多 2 核，但 MOESI 最關鍵的情況是「一條 li
 - **時序是簡化的：** 固定延遲、atomic bus、in-order、沒有 store buffer、snoop 寫回不計時、沒有 write-back buffer。**絕對 cycle 數不代表真實硬體**，本報告只做相對比較。
 - **workload 是小型、刻意設計的 C 程式。** 它們把每一種效果放大到最明顯，真實程式的影響通常較小。
 - **替換策略是真正的 LRU。** 真實硬體在高關聯度時多用 PLRU，4-way 的結果可能不同。
-- **故障注入與轉移表涵蓋率待 M7.8 彙整。** 第 3 節的正確性結果僅涵蓋已測程式與設定（詳見第 5 節）。
-- **真實 C 程式只驗證到 2 核。** 4 核只有隨機壓力測試（5.3 節）。核心數擴展（原 RQ4）與 lock 寫法（原 RQ3）依 D072 移到選做。
+- **正確性驗證的範圍有限。** 故障注入只測了 10 種挑過的 bug；涵蓋率只證明每一列都被執行過；checker 看不到從未被讀到的舊資料（詳見第 3、5 節）。
+- **真實 C 程式只驗證到 2 核。** 4 核只有手寫指令的隨機壓力測試（5.3 節）。核心數擴展（原 RQ4）與 lock 寫法（原 RQ3）依 D072 移到選做。
 
 ## 8. 重現方式
 
@@ -267,11 +317,12 @@ python -m experiments.rq2_protocols.plot
 | RQ2 | 12 | `48cd09a18fcca3c4a7bdcab64c2b4892e7bd9c4a` |
 | RQ5 | 36 | `71138ebff746d22fe731d6a5869cf2486f9e5625` |
 
+- 上表的 VAL 記錄涵蓋 VAL-1～VAL-5 掃描。#49 重跑完整 VAL runner 時，`results/val/meta.json` 記錄的 `HEAD` 為 `0090c33b0b96509376e78fb8303ba0c6520f5cad`，`git_dirty` 為 `true`，Python 為 3.10.10，runner 結束碼為 0。
 - 報告中的圖由 `plot.py` 產生，複製到 `docs/report/figures/`。
 
 | 驗證 | 程式 | 說明 |
 |---|---|---|
-| VAL | `experiments/val_correctness/` | 通過表 |
+| VAL | `experiments/val_correctness/`（`run.py`、`stress.py`、`mutants.py`、`coverage.py`） | 通過表、涵蓋率表、故障注入表 |
 | RQ1 | `experiments/rq1_false_sharing/`、`programs/workloads/false_sharing/` | |
 | RQ2 | `experiments/rq2_protocols/`、`programs/workloads/private_rw/`、`programs/workloads/producer_consumer/` | |
 | RQ5 | `experiments/rq5_l1_capacity/`、`programs/workloads/capacity/` | |
