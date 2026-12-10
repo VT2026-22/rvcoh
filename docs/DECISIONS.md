@@ -442,3 +442,21 @@
 - **理由：** tkinter 是 Python 內建，有現成的檔案對話框、下拉選單與可捲動文字框；用 pygame 自己畫輸入框與檔案選擇，程式碼多很多，也更難讓學生看懂。驗證只寫一份，表單、YAML 和 headless 實驗的錯誤訊息才會一致。只收一個 C 檔，與現有情境（一個 `main.c`）的做法相同，介面與錯誤訊息最簡單。
 - **替代方案：** pygame 畫入口畫面；可選多個 `.c` 檔；表單只在記憶體中、不讀寫 YAML；ELF 輸出在 C 檔旁邊（會弄髒 `programs/`，且要決定是否 commit）。
 - **限制：** tkinter 與 pygame 都沒有開 DPI 感知，高 DPI 螢幕上由 Windows 放大，看起來略糊，但兩個視窗的大小一致。
+
+## D073 — 2026-12-10 — platform.md 全部定案：PF-1b、PF-3、PF-4 照原建議
+- **提出者：** 楊凱鈞（照文件原建議定案，M0.6）
+- **決定：** (1) PF-1b：`mark_begin` / `mark_end` 用 rvcoh 自訂的 `a7 = 0x1000` / `0x1001`，`a0` = 標記編號。(2) PF-3：`spin_lock_tas`、`spin_lock_ttas` 用 `__atomic_exchange_n`，`spin_lock_lrsc` 用 inline asm 的 `lr.w` / `sc.w`，`spin_unlock` 用 `__atomic_store_n`（表格見 platform.md）。(3) PF-4：sense-reversing centralized barrier，計數器與 sense 旗標各佔一個 64-byte 區塊。三項都在 M5.2 實作。PLAN §2.3、§2.5 縮成摘要，以 platform.md 為準。
+- **理由：** 三項都有寫好的建議且沒有人提出異議；它們只影響尚未開始的 M5.2，先定案可以讓 M0 結案，實作時不必再討論。大編號不會和 Linux 呼叫衝突；LR/SC 用 inline asm 是因為 `__atomic_compare_exchange` 產生的序列依 GCC 版本而變。
+- **替代方案：** 留到 M5.2 開工時再決定（M0 無法結案）；標記改用 CSR 讀 cycle（本專案不做 CSR）。
+
+## D074 — 2026-12-10 — isa.md 全部定案：ISA-2～ISA-4、ISA-7 照原建議，ISA-5 照現有實作
+- **提出者：** 楊凱鈞（M0.7）
+- **決定：** (1) ISA-2：reservation 範圍是一條 cache line；本 hart 執行 SC、該 line 被其他核 invalidate 或被 evict、本 hart 對其他位址再做 LR 時失效；SC 時已失效就立即失敗、不上匯流排。(2) ISA-3：LR 當一般讀（`op="read"`）。(3) ISA-4：AMO 一律以 `op="write"` 存取，取得權限後在同一 cycle 完成讀–改–寫。(4) ISA-7：golden model 以 line 大小的位址範圍當 reservation，其他 hart 寫入該範圍即失效。(5) ISA-5：逐指令 cycle 表就是 `rvcoh/config.py` 的 `INSTRUCTION_CYCLES`（原名 `STUB_INSTRUCTION_CYCLES`，不再是暫用），每條 1 cycle；**不提供 YAML 欄位**。
+- **理由：** (1)～(4) 有寫好的建議，只影響 M5.1，先定案讓 M0 結案。(5) 照現有實作：沒有任何情境或實驗需要改指令耗時；PLAN §8 的延遲敏感度測試改的是 `dmem.latency` 等 config 欄位。少一個 YAML 欄位，config 表單、驗證與文件都比較簡單；真的需要時在 Python 改 `hart.instruction_cycles`，或另開決策加欄位。
+- **替代方案：** ISA-3 讓 LR 直接要求寫入權限（SC 必定 hit，較接近真實實作，但 protocol 要多一種 op）；ISA-5 開一個 `instructions:` YAML section（mnemonic → cycles），要多寫驗證與表單，目前沒有使用者。
+
+## D075 — 2026-12-10 — M0 收尾：Event 欄位移到 M4.8；不做 `tools/build_programs.py`
+- **提出者：** 楊凱鈞
+- **決定：** (1) M0.5 原本包含「architecture.md 的 Event 欄位」。`events.py` 已拆為 M4.8（見追蹤表），Event 欄位改由 M4.8 實作時寫進 architecture.md；M0.5 以「architecture.md 與現有實作一致」結案。(2) README 與 PR 模板原本預告由 `tools/build_programs.py` 統一編譯所有程式，這支腳本不做；每支程式依自己的 `GUIDE.md` 重編（AGENTS.md 本來就這樣規定），PR 模板的檢查項目跟著改。
+- **理由：** (1) 先寫欄位、之後才實作，欄位很可能要改；和 `events.py` 一起設計比較準。(2) 各測資的編譯參數不同（例如 rv32im 用 `-march=rv32im`、matmul 另編 `race.elf`），GUIDE 已經寫清楚；統一腳本要另外維護一份清單，好處不大。
+- **替代方案：** 現在先猜 Event 欄位（之後很可能要改）；寫 `build_programs.py` 讀取各 GUIDE 的指令（要解析 Markdown，不直白）。

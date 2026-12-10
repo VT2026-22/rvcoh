@@ -113,9 +113,9 @@
 ```
 
 ### 2.1 一個 cycle 發生什麼（`System.step()`）
-> 以下是含 cache / bus 的目標時序；目前 System 已實作 Hart → Bus → DMEM cycle 模型，Bus 暫時直接轉送、允許多筆重疊等待，尚無 cache / Event。「一次一筆＋round-robin」保留為後續目標，實作介面見 [architecture.md](architecture.md)（D032）。
+> 以下時序已實作（M4.1，D058）；第 5 步的 `Event` 清單屬 M4.8，尚未實作。實作介面見 [architecture.md](architecture.md)。
 
-指令基本執行時間依 ISA-5 / D028 各自設定；正式 config 格式待定，暫以 stub config 將每條指令設為 1 cycle。Hart 已支援基本耗時倒數與完成寫回，以下 cache / bus 流程先描述 1-cycle stub 情況；與未來交易的整合仍依 CB 待決規則處理。
+指令基本執行時間依 ISA-5 各自設定，目前每條 1 cycle（D028、D074）；以下以 1-cycle 指令描述。
 
 1. 匯流排若有進行中的交易，倒數延遲；完成時核心解除 stall（狀態與資料在第 3 步被選中時就已生效，cache_and_bus.md §3.2）。
 2. 每顆沒被 stall 的核心：fetch → decode → execute。load/store 先問自己的 L1：
@@ -156,10 +156,8 @@ def on_evict(self, state):            # my line is chosen as the LRU victim
 | IMEM | `0x0000_0000` | `imem.size` | `.text` | 只有 fetch；load/store 碰到 → 錯誤 |
 | DMEM | `0x8000_0000` | `dmem.size` | `.rodata` `.data` `.bss`、各核 stack | 只有 load/store/AMO，一律經 L1 |
 
-- 這是合法的 RISC-V 系統：同一位址空間、實體分開的記憶體（類似嵌入式核心的 ICCM/DCCM）。
-- 越界或打錯區域 → 模擬器停止並報錯，指出 hart、PC、位址。
-- 各核 stack 從 DMEM 尾端往下切，每核 `stack_size` bytes（須為 line size 倍數，避免 stack 之間 false sharing）。
-- C 程式看到的完整環境（ecall、程式結束條件、lock/barrier 寫法、資料擺放）見 [platform.md](platform.md)。
+- 這是合法的 RISC-V 系統：同一位址空間、實體分開的記憶體（類似嵌入式核心的 ICCM/DCCM）。越界或打錯區域 → 停止並報錯，指出 hart、PC、位址。
+- stack 配置、ecall、程式結束條件、lock / barrier、資料擺放等 C 程式看到的完整環境以 [platform.md](platform.md) 為準。
 
 ### 2.4 Config（YAML）
 ```yaml
@@ -186,18 +184,11 @@ bus:
 載入時驗證：大小皆為 2 的冪、`l1d.size % (line_size × assoc) == 0`、ELF 各段放得進 IMEM/DMEM、stacks 不與資料重疊。預設值刻意很小（cache 只有幾十條 line），畫面才放得下、現象才明顯。完整欄位表、單位、預設值、合併規則見 [config.md](config.md)。
 
 ### 2.5 C 程式與執行環境（bare-metal）
-- 工具鏈：**xPack GNU RISC-V Embedded GCC**（`riscv-none-elf-gcc`，Windows 解壓即用）。
-- 編譯參數：`-march=rv32ima -mabi=ilp32 -O1 -ffreestanding -nostdlib -msmall-data-limit=0 -mno-relax -T programs/runtime/link.ld`
-  （關掉 small-data 與 relax，反組譯出來的位址存取比較直白、好講解。）
-- 開機：模擬器在 reset 時直接設定每核 `pc = _start`、`a0 = hartid`、`a1 = num_cores`、`sp = 該核 stack 頂端`（取代 bootloader，學生不用讀 CSR）。程式因此能依核心數自動分工，RQ4 不用為每種核心數重編。
-- `programs/runtime/`：
-  - `crt0.S`：`_start: call main` → `ecall` exit（Linux 慣例 `a7=93`，見 platform.md §2）
-  - `link.ld`：IMEM/DMEM 位址對應
-  - `rvcoh.h`：`hart_exit()`、`putchar()`（ecall）、`spin_lock()`/`spin_unlock()`、`barrier()`（用 `__atomic` builtin，編成 LR/SC/AMO）
-  - `mini_lib.c`：`memset`、`memcpy`、`memmove`、`memcmp`（GCC 可能自動呼叫）、`print_str`、`print_int`
-- 所有核心跑同一個 ELF，`main(int hartid, int num_cores)` 依 hartid 分工。共享變數宣告為 `volatile`，避免被最佳化掉。
+摘要如下，完整規格（編譯參數、開機、ecall、stack、資料擺放、runtime 檔案、lock / barrier）以 [platform.md](platform.md) 為準。
+- 工具鏈：**xPack GNU RISC-V Embedded GCC**（`riscv-none-elf-gcc`，Windows 解壓即用）；關掉 small-data 與 relax，反組譯出來的位址存取比較直白。
+- 開機時模擬器直接設定每核 `pc`、`a0 = hartid`、`a1 = num_cores`、`sp`（取代 bootloader，學生不用讀 CSR）；所有核心跑同一個 ELF，`main(int hartid, int num_cores)` 依 hartid 分工，共享變數宣告為 `volatile`。
 - **編好的 `.elf` 一起 commit**，學生沒裝工具鏈也能直接跑 demo；改了 C 就依該測資的 `GUIDE.md` 重編。
-- 支援的指令清單與規格中「由實作決定」的部分（未對齊存取、LR/SC reservation、AMO）見 [isa.md](isa.md)。
+- 支援的指令清單與規格中「由實作決定」的部分（未對齊存取、LR/SC reservation、AMO、指令 cycle）見 [isa.md](isa.md)。
 
 ### 2.6 統計與 miss 分類
 每核：指令數、load/store 數、hit/miss、invalidation 次數、write-back 次數、lock 取得延遲（由 `rvcoh.h` 的 lock 函式透過 ecall 標記開始/結束）。
@@ -371,7 +362,7 @@ FP/
 
 | 里程碑 | 內容 | 完成條件 | 狀態 | 預計完成 | 實際完成 |
 |---|---|---|---|---|---|
-| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、測資編譯指令；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 進行中 | — | — |
+| **M0 骨架與工具鏈** | pyproject、資料夾、pytest/ruff、安裝 xPack GCC、`runtime/`（crt0、link.ld）、測資編譯指令；`architecture` / `platform` / `isa` / `config` 文件定案 | 一支最小 C 程式成功編成 ELF，反組譯確認位址在 IMEM/DMEM 範圍 | 完成 | 2026-12-12 | 2026-12-12 |
 | **M1 單核 ISS** | config、elf_loader、memory、decoder（含反組譯）、hart（RV32IM）、ecall 結束/putchar；`--headless` 執行 | `isa_tests/` 全過；C 程式跑出正確結果；越界存取正確報錯 | 進行中 | — | — |
 | **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 進行中 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 進行中 | — | — |
@@ -396,11 +387,11 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 |---|---|---|---|---|---|---|---|---|
 | M0.1 | Repo 設定：`.gitignore`、`pyproject.toml`、空套件、pytest/ruff、GitHub remote 與 `main` 保護規則 | 完成 | 楊凱鈞 | | 2026-11-24 | 2026-11-24 | #2 | `.gitattributes`、PR 模板、GitHub repo、squash-only 已完成；`main` 不設分支保護（D015）；Python ≥ 3.10（D016）；`test_layering.py` 自動檢查 `rvcoh/` 不 import UI/繪圖套件 |
 | M0.2 | `programs/runtime/`：crt0.S、link.ld、rvcoh.h、mini_lib.c | 完成 | 楊凱鈞 | | 2026-11-27 | 2026-11-27 | #4 | ecall 採 Linux 慣例（D017）；`.bss` 由 ELF loader 清零（D018）；已用 xPack GCC 15.2.0-1 手動編譯驗證位址 |
-| M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 進行中 | 吳宗喬 | 楊凱鈞（重編、review） | | | #5、#32 | #5 已合併（2026-11-30）。#32 以 xPack GCC 15.2.0-1 加 `-g -fdebug-prefix-map` 重編 two_harts / hello_harts / rv32im，更新 GUIDE 與測試期望值。其餘位址驗證由原負責人確認。 |
+| M0.3 | 編譯指令 + 最小 C 程式、objdump 確認位址 | 完成 | 吳宗喬 | 楊凱鈞（重編、review、位址驗證） | | 2026-12-12 | #5、#32 | #5 已合併（2026-11-30）；#32 以 xPack GCC 15.2.0-1 加 `-g -fdebug-prefix-map` 重編 two_harts / hello_harts / rv32im。2026-12-10 楊凱鈞以 objdump 確認 repo 內 7 支 ELF 的 `.text` 與 entry 都在 IMEM `0x0`、資料段從 DMEM `0x8000_0000` 開始，且不含本機路徑。統一編譯腳本不做，各測資依 GUIDE 重編（D075） |
 | M0.4 | 工具鏈安裝說明（README：xPack GCC、Python 環境） | 完成 | 楊凱鈞 | 吳宗喬（合併） | | 2026-11-30 | #7 | 每位協作者裝好後在備註登記 |
-| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 進行中 | 吳宗喬 | 楊凱鈞（review） | | | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console 與 yield 時序已記錄。待補：Event 欄位與 cache / 仲裁架構 |
-| M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 未開始 | | | | | | 骨架已建立；PF-1、PF-2、PF-5、PF-7 已隨 M0.2 定案（D017、D018），新增 PF-1b、PF-8；定案後 PLAN §2.3、§2.5 縮成摘要 |
-| M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 未開始 | | | | | | 骨架已建立；M1 前完成。含指令 cycle 的 YAML 格式（ISA-5，由 M0.8 移來，D059） |
+| M0.5 | `docs/architecture.md` 初版（類別關係、`step()`、Event 欄位） | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-12-12 | #5 | #5 已合併（2026-11-30）：System / Hart / Bus / DMEM、ALU、Console。之後隨 #20、#23、#25 補上 SnoopBus、Cache、觀測元件與 Hart 狀態機（§3.1）。2026-12-10 楊凱鈞對照實作更新狀態；Event 欄位移到 M4.8（D075） |
+| M0.6 | `docs/platform.md` 定案（PF-1～PF-7） | 完成 | 楊凱鈞 | |  | 2026-12-12 | | PF-1、PF-2、PF-5、PF-7（D017、D018）、PF-6（D033）、PF-8（D056）、執行上限（D061）；PF-1b、PF-3、PF-4 照原建議定案（D073），M5.2 實作。PLAN §2.3、§2.5 已縮成摘要 |
+| M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 完成 | 楊凱鈞 | |  | 2026-12-12 | | ISA-1（D022）、ISA-6（D060）；ISA-2～ISA-4、ISA-7 照原建議定案、M5.1 實作；ISA-5 照現有實作：`INSTRUCTION_CYCLES` 每條 1 cycle、不提供 YAML 欄位（D074） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-08 | 2026-12-08 | #29 | D066 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 進行中 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | | #5 | #5 已合併（2026-11-30），實作已 review。待補：`tests/unit/test_config.py`（`parse_size`、未知欄位、各驗證錯誤、多組大小 parametrize）；目前只在整合測試間接使用 |

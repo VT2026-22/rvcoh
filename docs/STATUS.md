@@ -10,7 +10,7 @@
 - **M2**：M2.1～M2.6 的實作與 #37 追蹤表補登均已合併。#38 的 M2.7 啟動入口已 rebase 到 `main`，含情境選擇、C／ELF、YAML 和 GCC 設定。依 README §4 於 2026-12-10 完成原版手動驗證；本次另修正建置目錄、YAML 與偏好設定寫入失敗的處理。
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
 - 開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；驗證：`python -m pytest -q`、`python -m ruff check .`、`python -m ruff format --check .`。
-- **M0**：M0.1（#2）、M0.2 runtime（#4）、M0.4 README（#7）、M0.8 config 文件（#22，D059）完成；M0.3、M0.5 進行中，M0.6 / M0.7 未開始。
+- **M0 完成（本分支，待合併）**：M0.3 位址驗證、M0.5 architecture.md 對照實作；platform.md、isa.md 全部定案（D073、D074；ISA-5 不開 YAML 欄位）；Event 欄位移到 M4.8、不做 `build_programs.py`（D075）。
 - **M1**（#5，吳宗喬）：config、ELF loader、IMEM / DMEM、decoder、RV32IM + FENCE + ECALL Hart、暫時性 Bus、System、CLI；其他待補見下節。
 - **已合併元件**：cache（#11）、可插拔替換策略（#15）、MSI（#12）、MissClassifier（#13）、Stats（#17）、抖動（#10）、Checker（#21）、SnoopBus 與 cache 接入（#20，隨 #19）。
 - **目前模型**：預設 `Hart → L1 → SnoopBus → DMEM`；一次一筆、round-robin；System 每 cycle：bus 完成 → Hart 依 ID 推進 → bus 選中 → 可選 coherence 檢查，最後更新統計快照。
@@ -40,9 +40,7 @@
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
 
 ## 待決定
-- ISA-5 的指令 cycle YAML 格式（M0.7）；ISA-6 已定案（D060）。
 - issue #24 第 3 點：Hart 狀態表的測試要不要比照 D054 直接讀 architecture.md §3.1 表格（目前在測試 docstring 註明對應的列）；在 #25 review 時決定。
 - 執行上限已定案並實作於 config（PF-2、CFG-3、D061）；正式 run_headless 介面仍待完成。
-- M5 前：ISA-2～ISA-4、ISA-7（LR/SC、AMO）；PF-1b（mark ECALL 編號）、PF-3 / PF-4（lock / barrier）。
 - M7.0 前：MET-8 的 ROI。
 - M2、M4.4、M5、M6、M7 等尚無負責人的項目，由分工會議填 PLAN。

@@ -17,7 +17,7 @@ DEFAULT_PROTOCOL = "MSI"  # MESI is available; switching the default replaces D0
 DEFAULT_CHECK_INVARIANTS = True  # 是否每 cycle 檢查 coherence invariant
 DEFAULT_SEED = 0  # seed for every random choice the simulator makes
 DEFAULT_MAX_CYCLES = None  # no cycle limit unless configured
-STUB_INSTRUCTION_CYCLES = {  # 暫用逐指令 cycle 設定；正式 YAML 格式待定
+INSTRUCTION_CYCLES = {  # base cycles per instruction (isa.md ISA-5, D074)
     op: 1
     for op in (
         "LUI AUIPC JAL JALR BEQ BNE BLT BGE BLTU BGEU "

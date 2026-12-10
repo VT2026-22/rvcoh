@@ -76,7 +76,7 @@ python -m rvcoh run $env:TEMP/two_harts.elf --config programs/scenarios/two_hart
 ```
 最後一行應印出 `[hart 0] My Hart ID: 0`、`[hart 1] My Hart ID: 1` 與 `Program exited: all Harts finished.`。
 
-之後會由 `tools/build_programs.py`（M0.3）統一編譯所有程式；完成前先用上面的指令。
+每支程式的完整編譯指令寫在它的 `GUIDE.md`（D075）。
 
 ### 裝好之後
 在 [PROJECT_PLAN.md](docs/PROJECT_PLAN.md) §6.1 追蹤表 M0.4 的「備註」登記你的名字與 `riscv-none-elf-gcc --version` 的版本，讓大家知道誰的環境可以重編 ELF。
