@@ -7,7 +7,7 @@ plays that role. It never changes a cache, the bus or the timing, so turning
 system.check_invariants on or off gives exactly the same simulation
 (docs/cache_and_bus.md §3.10).
 
-It checks two kinds of invariant:
+It checks three kinds of invariant:
 
 1. Data value, on the Hart's hit path, where data is really read or written
    (this includes the re-access after a miss):
@@ -18,12 +18,18 @@ It checks two kinds of invariant:
      consistency.
    A debug read is neither checked nor recorded. An AMO (M5) calls
    check_load() first and then record_store().
+   The load check only sees bytes that a load really reads; stale bytes
+   that nobody reads are caught by the line-contents check below.
 
 2. Coherence state, once per cycle in step 4 of System.step(), by
    check_states(), over every line of every cache:
    - Single-Writer: if one cache may write a line without the bus, every
      other cache holds that line INVALID;
    - single owner: at most one cache holds the line dirty.
+
+3. Line contents, in the same per-cycle pass: every valid line in every
+   cache holds exactly the shadow bytes of its address. Every copy of a line
+   must be the latest data, whether or not a load ever reads it (D080).
 
 No state name appears in this file. "May write without the bus" means the
 protocol's on_cpu(state, "write") is a hit; "dirty" means on_evict(state) is
@@ -71,7 +77,7 @@ class Checker:
     # ---- Coherence state: called once per cycle -------------------------
 
     def check_states(self, cycle: int) -> None:
-        """Check Single-Writer and single owner for every line held anywhere."""
+        """Check Single-Writer, single owner and line contents for every valid line."""
         for line_address, holders in self._holders().items():
             writers = [hart for hart, state in holders if self._is_writable(state)]
             owners = [hart for hart, state in holders if self._is_dirty(state)]
@@ -83,6 +89,7 @@ class Checker:
                 raise CoherenceViolation(
                     self._describe("single owner", cycle, line_address, holders)
                 )
+        self._check_line_contents(cycle)
 
     def _holders(self) -> dict[int, list[tuple[int, str]]]:
         """Map each line address to the (hart id, state) of every cache holding it."""
@@ -95,6 +102,29 @@ class Checker:
                     line_address = cache.line_address(line.tag, index)
                     holders.setdefault(line_address, []).append((hart_id, line.state))
         return holders
+
+    def _check_line_contents(self, cycle: int) -> None:
+        """Every valid copy of a line must equal the shadow bytes (the latest data)."""
+        for hart_id, cache in enumerate(self.caches):
+            for index, cache_set in enumerate(cache.sets):
+                for line in cache_set:
+                    if line.state == self.protocol.INVALID:
+                        continue
+                    line_address = cache.line_address(line.tag, index)
+                    offset = self._offset(line_address, cache.line_size)
+                    latest = self.shadow[offset : offset + cache.line_size]
+                    if line.data != latest:
+                        raise CoherenceViolation(
+                            self._describe_stale(cycle, hart_id, line_address, line, latest)
+                        )
+
+    def _describe_stale(self, cycle, hart_id, line_address, line, latest) -> str:
+        byte = next(i for i, (a, b) in enumerate(zip(line.data, latest, strict=True)) if a != b)
+        return (
+            f"cycle {cycle}: line contents violated: hart {hart_id} holds line "
+            f"0x{line_address:08x} in state {line.state} with byte {byte} = "
+            f"0x{line.data[byte]:02x}, but the last write was 0x{latest[byte]:02x}"
+        )
 
     def _is_writable(self, state: str) -> bool:
         """A write in this state is a hit: no bus transaction is needed."""

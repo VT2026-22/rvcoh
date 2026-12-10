@@ -479,6 +479,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 | M7.6 | `docs/report/` 驗證報告 | 完成 | 楊凱鈞 | | 2026-12-16 | 2026-12-16 | #48 | D072：正確性驗證 + RQ1、RQ2、RQ5 趨勢驗證。`validation_report.md`；VAL-6、VAL-7 待 M7.8 完成後補進第 3 節 |
 | M7.7 | 正確性驗證 `experiments/val_correctness/`（VAL-1～VAL-7 通過表與涵蓋率表） | 完成 | 楊凱鈞 | | 2026-12-15 | 2026-12-15 | #47 | D072、D076；彙整既有測試，另跑「程式 × protocol × `l1d.size` × line size × assoc」組合；M7.8 加入 VAL-6、VAL-7 與涵蓋率表（同一個 `run.py`） |
 | M7.8 | VAL-6 故障注入、VAL-7 隨機壓力測試與轉移表涵蓋率 | 完成 | 楊凱鈞 | 張毓倫（#40 的故障注入與隨機壓力測試） | 2026-12-17 | 2026-12-17 | #49 | D076、D079；改寫並拆分 #40（張毓倫）：10 個 mutant（觸發後 425 次抓到 424 次）、4 核壓力測試 600 次零違規、壓力測試涵蓋三個 protocol 全部可能發生的列（MSI 16、MESI 22、MOESI 28）；不納入 litmus。checker 看不到未被讀到的舊資料，壓力測試另加「每條有效 line = 影子記憶體」的嚴格檢查（0 次違反），升級為 checker 正式檢查與否待決定 |
+| M7.9 | checker 加入「每條有效 cache line 都等於影子記憶體」的每 cycle 檢查 | 完成 | 楊凱鈞 | | 2026-12-17 | 2026-12-17 | #50 | D080（取代 D079 第 6 點的待決定）：`check_states()` 每 cycle 加查 line 內容；M7.8 的壓力測試改由 checker 檢查，實驗端的嚴格檢查移除 |
 | M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
 | M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
 | M8.3 | `l1d.replacement` 替換策略選項（LRU / PLRU） | 未開始 | | | | | | 選做；主線採真正的 LRU（D040），PLRU 用於 RQ5 的 4-way 敏感度比較 |
@@ -491,7 +492,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 1. **ISA 測試**：`programs/isa_tests/` 每類指令一支小程式，跑完檢查暫存器 / 記憶體期望值。
 2. **Cache 單元測試**：set/tag 計算、LRU、write-back；用 `pytest.mark.parametrize` 跑多組 `l1d.size`、`line_size`、`assoc`、`dmem.size`。
 3. **Protocol 轉移表測試**：逐列對照 `docs/protocols/<p>.md`。
-4. **Invariant checker**：每 cycle 檢查同一條 line 最多一個 M/E（MOESI 另含最多一個 O）、有 M/E 時其他核必為 I；每次 load 檢查讀到的值等於最後寫入值。checker 不寫死狀態名稱，以 protocol 介面推導「可寫」與「dirty」（cache_and_bus.md §3.10）。
+4. **Invariant checker**：每 cycle 檢查同一條 line 最多一個 M/E（MOESI 另含最多一個 O）、有 M/E 時其他核必為 I；每次 load 檢查讀到的值等於最後寫入值；每 cycle 檢查每條有效 line 的內容都等於最後寫入值（D080）。checker 不寫死狀態名稱，以 protocol 介面推導「可寫」與「dirty」（cache_and_bus.md §3.10）。
 5. **Golden model**：同一程式關掉 cache（直接讀寫 DMEM）執行，最終 DMEM 必須一致（有 cache 的一方用「cache 優先」的 debug read 讀出，dirty 資料可能還在 cache 裡）。**只適用於最終結果與執行交錯無關的程式**：各核只寫自己的區域，或共享資料只做可交換的更新（例如用 lock / AMO 保護的計數器累加）。結果取決於誰先搶到 lock 的程式（例如依取得順序寫入陣列）不做 golden 比對，只靠第 4 點的 checker。每支測試程式在註解標明是否適用。
 6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。

@@ -11,10 +11,10 @@ from experiments.val_correctness.mutants import MoesiOwnedNoSupply
 from experiments.val_correctness.stress import (
     GEOMETRIES,
     run_stress,
-    stale_lines,
     stress_mapping,
     stress_programs,
 )
+from rvcoh.checker import CoherenceViolation
 from rvcoh.memory import DMEM_BASE
 
 PROTOCOLS = ["MSI", "MESI", "MOESI"]
@@ -28,7 +28,6 @@ def test_stress_is_coherent_and_covers_every_reachable_row(protocol):
             row, run_counts = run_stress((protocol, geometry, seed))
             assert row["violation"] == "", row["violation"]
             assert row["finished"] and row["cross_check_errors"] == ""
-            assert row["stale_line_cycles"] == 0  # no stale bytes in any valid line
             counts.update(run_counts)
     rows = [r for r in coverage_rows(protocol, {"stress": counts}) if r["reachable"]]
     missed = [f"{r['table']} {r['row']}" for r in rows if r["stress"] == 0]
@@ -63,18 +62,14 @@ def test_recording_skips_the_checker_and_debug_reads():
     assert recorder.counts == before
 
 
-def test_stale_line_check_sees_what_the_checker_missed():
-    """The one triggered mutant the checker missed (D079): stale bytes nobody read.
+def test_checker_now_catches_stale_bytes_nobody_reads():
+    """M7.8 found one mutant run whose stale bytes were never read (D079).
 
-    With the stricter check, the same run shows stale lines; the checker
-    itself (which only checks loads) still finishes without an error.
+    The load check could not see them; the line-contents check (D080) does.
     """
     geometry, seed = (32, 16, 1), 1
     programs = stress_programs(geometry, seed)
     with mock.patch("rvcoh.system.make_protocol", lambda _name: MoesiOwnedNoSupply()):
         system = build_system(programs, stress_mapping("MOESI", geometry, seed))
-    stale = 0
-    while not system.finished:
-        system.step()
-        stale += stale_lines(system)
-    assert stale > 0
+    with pytest.raises(CoherenceViolation, match="line contents violated"):
+        system.run_to_end()

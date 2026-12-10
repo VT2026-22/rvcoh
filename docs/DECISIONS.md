@@ -515,3 +515,10 @@
   6. 發現 checker 看不到「留在 cache 裡、從未被讀到的舊資料」（MOESI `O` 不供應的 mutant 有 1 次觸發後沒被抓到）。**本次不修改 checker**，改在 VAL-7 壓力測試中（`experiments/` 內）每個 cycle 檢查「每條有效 line 都等於影子記憶體」：它抓得到那一次，而正確的 protocol 在 600 次、約 155 萬個 cycle 中都是 0。是否把它升級為 checker 的正式檢查，另行決定。
 - **理由：** (1) 不可能發生的列放進目標，涵蓋率永遠到不了 100%，數字會失去意義。(2) 只在 cache 與匯流排換掉 protocol、checker 保留正確的版本，會高估 checker 的能力，因為真實的 protocol bug 也會改變 checker 推導出的 invariant。(3) 若只看「抓到幾次」，沒觸發的執行會被誤當成 checker 漏看。(6) 加強 checker 會改變 cache_and_bus.md §3.10 的規格，屬於設計變更，需要另外討論。
 - **替代方案：** (a) 涵蓋率以全部列為目標，在報告中解釋差額。(b) checker 保留正確的 protocol（較容易抓到 bug，但不代表真實情況）。(c) 每個 mutant 只跑到第一次被抓到為止（較快，但看不出偵測率與漏看）。
+
+## D080 — 2026-12-10 — checker 每 cycle 檢查每條有效 cache line 的內容（取代 D079 第 6 點的待決定）
+- **提出者：** 楊凱鈞
+- **決定：** `Checker.check_states()` 在 Single-Writer 與「最多一個 owner」之外，加上第 3 條 invariant：每個 cache 中每條不是 `INVALID` 的 line，內容都必須等於影子記憶體中同一段位址的 bytes。違規時拋 `CoherenceViolation`，訊息列出 cycle、hart、line 位址、狀態與第一個不同的 byte。這條檢查與既有檢查一樣由 `system.check_invariants` 控制，不改任何 cache、匯流排或時序。M7.8 壓力測試中原本放在 `experiments/` 的嚴格檢查因此移除。
+- **理由：** M7.8 的故障注入發現，load 的值檢查只看得到被讀到的 bytes：MOESI「`O` 不供應」的 mutant 有 1 次讓 cache 裡留下舊資料，但沒有 load 讀到，checker 沒有報錯（D079）。對教學模擬器而言，UI 會直接顯示 cache 內容，舊資料即使不影響程式結果也會誤導學生。這條檢查不依賴 protocol 介面，所以也不受「判斷依據與被檢查的程式同源」的影響。在加入 checker 之前，它在實驗端對 600 次壓力測試、約 155 萬個 cycle 檢查過，正確的 protocol 下一次都沒有違反。
+- **影響：** 每 cycle 多比對一次所有有效 line 的內容，多核、大 L1 的 headless 實驗會變慢；需要時可關掉 `check_invariants`。`test_system_monitoring.py` 中「竄改 cache 資料」的測試，現在在同一個 cycle 就被抓到，不必等到 load；load 本身的值檢查另以測試覆蓋。
+- **替代方案：** (a) 維持只在實驗端檢查：教學情境、UI 與 C 程式的掃描都不受保護。(b) 只在執行結束時比對一次：抓不到中途出現、之後被覆蓋的舊資料。

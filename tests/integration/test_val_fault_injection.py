@@ -34,6 +34,11 @@ def test_which_check_names_the_check():
     assert which_check(stale) == "value check (stale load)"
     assert which_check(writer) == "state check: Single-Writer"
     assert which_check(owner) == "state check: single owner"
+    line = CoherenceViolation(
+        "cycle 5: line contents violated: hart 1 holds line 0x80000000 in state S "
+        "with byte 0 = 0x01, but the last write was 0x02"
+    )
+    assert which_check(line) == "line-contents check (stale copy)"
     assert which_check(ValueError("bus")).startswith("other: ValueError")
 
 

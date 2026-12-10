@@ -5,12 +5,10 @@ of every width, on tiny L1s, with bus latency jitter. The checker runs every
 cycle; any stale read or broken invariant raises CoherenceViolation. Each
 run also counts which protocol table rows were used (coverage.py).
 
-The checker only compares values that a load really reads. Stale bytes that
-sit in a cache and are never read slip past it (found with a mutant, D079).
-So these runs add a stricter check of their own, outside rvcoh/: every
-cycle, every valid line in every cache must equal the checker's shadow copy
-of memory. With a correct protocol this always holds, because a fill copies
-the latest data and every write updates the line and the shadow together.
+The checker also compares every valid cache line with its shadow memory
+every cycle (D080), so stale bytes that no load reads are caught too. That
+check started here, as an extra check in these runs (D079), and moved into
+the checker after M7.8.
 
 Based on the random stress test of #40 (張毓倫).
 """
@@ -62,19 +60,6 @@ def owner_with_sharers(system) -> bool:
     return any(s.count("O") == 1 and s.count("S") >= 2 for s in holders.values())
 
 
-def stale_lines(system) -> int:
-    """How many valid cache lines differ from the shadow memory right now."""
-    shadow = system.checker.shadow
-    count = 0
-    for cache in system.caches:
-        for index, cache_set in enumerate(cache.sets):
-            for line in cache_set:
-                if line.state != cache.protocol.INVALID:
-                    offset = cache.line_address(line.tag, index) - system.dmem.base_address
-                    count += bytes(line.data) != bytes(shadow[offset : offset + cache.line_size])
-    return count
-
-
 def run_stress(job: tuple[str, tuple[int, int, int], int]) -> tuple[dict, dict]:
     """One stress run; returns (result row, coverage counts)."""
     protocol, geometry, seed = job
@@ -85,11 +70,9 @@ def run_stress(job: tuple[str, tuple[int, int, int], int]) -> tuple[dict, dict]:
     row = {"protocol": protocol, "geometry": "/".join(map(str, geometry)), "seed": seed}
     row["violation"] = ""
     row["owner_with_sharers_cycles"] = 0
-    row["stale_line_cycles"] = 0  # the stricter check: should stay 0
     try:
         while not system.finished:
             system.step()
-            row["stale_line_cycles"] += stale_lines(system)
             if protocol == "MOESI":
                 row["owner_with_sharers_cycles"] += owner_with_sharers(system)
     except (CoherenceViolation, TimeoutError) as error:

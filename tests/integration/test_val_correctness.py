@@ -64,14 +64,14 @@ def test_validation_exit_status(changes, pytest_result, expected):
 
 
 def test_m78_exit_status_covers_stress_coverage_and_mutants():
-    stress = {"finished": True, "violation": "", "cross_check_errors": "", "stale_line_cycles": 0}
+    stress = {"finished": True, "violation": "", "cross_check_errors": ""}
     covered = {"reachable": True, "stress": 1, "programs": 0}
     detected = [
-        {"mutant": cls.__name__, "row_ran": True, "caught_by": "value check (stale load)"}
+        {"mutant": cls.__name__, "row_ran": True, "caught_by": "line-contents check (stale copy)"}
         for _, cls, _, _ in MUTANTS
     ]
     assert not m78_failed([stress], [covered], detected)
-    assert m78_failed([{**stress, "stale_line_cycles": 1}], [covered], detected)
+    assert m78_failed([{**stress, "violation": "line contents violated"}], [covered], detected)
     assert m78_failed([stress], [{**covered, "stress": 0}], detected)
     assert m78_failed([stress], [covered], detected[1:])
     assert m78_failed([stress], [covered], [{**detected[0], "row_ran": False}, *detected[1:]])

@@ -256,17 +256,19 @@ hook 也不增加模擬週期。
   - load：從 line 讀出值的同時，與影子記憶體的 bytes 比對；不一致**當場報錯**，列出 hart、PC、位址、期望值、實際值。
 - **「最後寫入」= 模擬器實際執行寫入的順序。** 本模擬器是 blocking、in-order 加 atomic bus，每個 load 都應剛好讀到影子記憶體的值，這等於檢查 sequential consistency。
 - debug read 不比對、不更新（§3.8）。M5：AMO 先比對讀到的值、再更新；SC 失敗不更新。
+- load 的比對只看得到「被讀到的 bytes」；留在 cache 裡、沒人讀的舊資料由下面的第 3 條 invariant 檢查（D080）。
 
 **狀態的檢查（第 4 步，每個 cycle）：** 掃一次所有 cache 的所有 line。不寫死任何狀態名稱，用 D013 介面推導：
 - **可寫的狀態** = `on_cpu(state, "write")` 直接 hit、不需要匯流排（例：M，以及 MESI / MOESI 的 E）。
 - **dirty 的狀態** = `on_evict(state)` 回傳 true（例：M，以及 MOESI 的 O）。
 
-檢查兩條 invariant：
+檢查三條 invariant：
 1. **Single-Writer：** 任何 cache 的某條 line 是可寫的 → 其他 cache 的該 line 都必須是 `INVALID`。
 2. **只有一個 owner：** 同一條 line 最多一個 cache 是 dirty 的。
+3. **line 內容（D080）：** 任何 cache 中每條不是 `INVALID` 的 line，內容都必須等於影子記憶體中同一段位址的 bytes。也就是每一份副本都是最新的資料，不論之後有沒有 load 讀它。這條不需要 protocol 介面：fill 一定拿到最新資料，store 在 hit 路徑上同時寫 line 與影子記憶體，所以正確的模擬器中這條永遠成立。
 
 套用到三個 protocol，與 PLAN §7 第 4 點「最多一個 M / E（MOESI 另含最多一個 O）；有 M / E 時其他核必為 I」等價。**前提：** protocol 的四個方法都是沒有副作用的純函式，只依參數回傳結果（protocol 單元測試要檢查）。
 
 - 值的檢查與狀態的檢查都由 `system.check_invariants` 控制；核心數多的 headless 實驗可以關掉。
-- **介面（`checker.py`）：** `record_store()`、`check_load()` 給 hit 路徑，`check_states(cycle)` 給第 4 步；違規拋 `CoherenceViolation`，訊息列出違反的規則、cycle、line 位址與各核狀態（值的檢查則列 hart、PC、位址、實際值與最後寫入值）。
+- **介面（`checker.py`）：** `record_store()`、`check_load()` 給 hit 路徑，`check_states(cycle)` 給第 4 步；違規拋 `CoherenceViolation`，訊息列出違反的規則、cycle、line 位址與各核狀態（值的檢查則列 hart、PC、位址、實際值與最後寫入值；line 內容的檢查列 cycle、hart、line 位址、狀態、第一個不同的 byte 與兩邊的值）。
 - **Golden model 的提醒（PLAN §7 第 5 點）：** 執行結束時 dirty 資料可能還在 cache 裡，比對最終記憶體要用「cache 優先」的 debug read 讀出，不能直接讀 DMEM。
