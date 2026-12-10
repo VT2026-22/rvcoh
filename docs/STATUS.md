@@ -34,7 +34,7 @@
 - 其餘：M0.5 Event 欄位、M1.1 `test_config.py` 其餘部分、M1.6 正式 headless；既有中文程式註解尚待整理。本次不擴充 atomic、Event 或 CSV 輸出。
 
 ## 下一步
-1. 在 Python 環境驗證 #38 的錯誤處理修補，並請協作者 review。#38 合併後更新 M2.7 與 M2 里程碑。
+1. #38 的啟動入口已合併，待補 M2.7 與 M2 里程碑。#40 已在本機 rebase，待在 Python 環境重跑 coherence 整合測試（含 16／32-byte line 與故障注入對照）後送審。
 2. M5.4 MOESI、M1.6 正式 headless 與 M7.0 匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
