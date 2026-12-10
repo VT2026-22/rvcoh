@@ -20,7 +20,9 @@ workload 為 `programs/workloads/false_sharing`：2 核，每核把自己的計�
 
 ## 設定
 
+- 繪圖需要 `matplotlib`。在執行實驗用的 Python 環境中安裝專案的實驗相依套件：`python -m pip install -e ".[exp]"`。
 - `python -m experiments.rq1_false_sharing.run`，再 `python -m experiments.rq1_false_sharing.plot`；輸出在 `results/rq1/`。
+- 有任何未完成或交叉檢查失敗的執行時，runner 會先保留 CSV，再以結束碼 1 結束。繪圖使用已完成且交叉檢查通過的資料，每個預定迭代數須有一筆樣本。
 - 掃描：protocol（MSI / MESI / MOESI）× line size（16 / 32 / 64）× 擺放（packed / padded）× 每核迭代次數 N（50 / 100 / 200 / 400），共 72 次執行。
 - 固定：2 核、`l1d.size` 1 KiB、2-way、其他為預設（`dmem.latency` 20、`c2c_latency` 5、`upgrade_latency` 1），不開抖動（D043），checker 開啟。
 - 72 次全部 `finished`，交叉檢查全過，checker 零違規。

@@ -3,6 +3,7 @@
 import pytest
 
 from experiments.common import load_image
+from experiments.rq1_false_sharing import run as rq1_run
 from rvcoh.config import Config
 from rvcoh.memory import DMEM_BASE
 from rvcoh.system import System, run_headless
@@ -27,7 +28,7 @@ def assert_same_result(system, golden):
 
 @pytest.mark.parametrize("padded", [0, 1])
 @pytest.mark.parametrize("protocol", ["MSI", "MESI", "MOESI"])
-@pytest.mark.parametrize("line_size", ["2^4", "2^6"])
+@pytest.mark.parametrize("line_size", ["2^4", "2^5", "2^6"])
 def test_false_sharing(padded, protocol, line_size):
     system, golden = run_both(
         "programs/workloads/false_sharing/main.elf",
@@ -40,3 +41,14 @@ def test_false_sharing(padded, protocol, line_size):
     assert_same_result(system, golden)
     coherence_misses = system.stats.total("miss_coherence")
     assert (coherence_misses == 0) == bool(padded)  # only packed counters share a line
+
+
+@pytest.mark.parametrize(("finished", "errors"), [(False, ""), (True, "bad counter")])
+def test_rq1_reports_failed_sweep_and_keeps_results(monkeypatch, tmp_path, finished, errors):
+    row = {"run_id": 0, "finished": finished, "cross_check_errors": errors}
+    monkeypatch.setattr(rq1_run, "run_sweep", lambda points, workers: ([row], [], []))
+    monkeypatch.setattr(rq1_run, "make_meta", lambda sweep: {})
+    monkeypatch.setattr(rq1_run, "OUT_DIR", tmp_path)
+
+    assert rq1_run.main() == 1
+    assert (tmp_path / "runs.csv").is_file()

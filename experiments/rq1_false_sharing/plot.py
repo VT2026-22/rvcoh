@@ -14,14 +14,20 @@ SHOWN_LINE_SIZE = "64"
 
 def series(runs: list[dict], layout: str, column: str) -> list[int]:
     """`column` for one layout, in ITERATIONS order (one protocol, one line size)."""
-    picked = {
-        int(r["param.param_iterations"]): int(r[column])
-        for r in runs
-        if r["layout"] == layout
-        and r["system.protocol"] == SHOWN_PROTOCOL
-        and r["l1d.line_size"] == SHOWN_LINE_SIZE
-        and r["finished"] == "True"
-    }
+    picked = {}
+    for row in runs:
+        point = (row["layout"], row["system.protocol"], row["l1d.line_size"])
+        if point != (layout, SHOWN_PROTOCOL, SHOWN_LINE_SIZE):
+            continue
+        iterations = int(row["param.param_iterations"])
+        if row["finished"] != "True" or row["cross_check_errors"]:
+            raise ValueError(f"RQ1 run {row['run_id']} did not finish with passing checks")
+        if iterations in picked:
+            raise ValueError(f"duplicate RQ1 sample for {layout}, N={iterations}")
+        picked[iterations] = int(row[column])
+    missing = sorted(set(ITERATIONS) - picked.keys())
+    if missing:
+        raise ValueError(f"missing RQ1 samples for {layout}, N={missing}")
     return [picked[n] for n in ITERATIONS]
 
 
