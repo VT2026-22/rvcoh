@@ -59,7 +59,7 @@
 
 | 層次 | 要回答的問題 | 驗證項目 |
 |---|---|---|
-| 1. 判斷依據可信 | checker 與 golden model 抓得到錯嗎？ | VAL-1、VAL-6 |
+| 1. 判斷依據可信 | 有快取與無快取的結果是否一致？checker 能否抓到植入的錯誤？ | VAL-1、VAL-6 |
 | 2. 實作符合規格 | 程式和規格文件一致嗎？ | VAL-3、VAL-4、VAL-5 |
 | 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 |
 | 4. 報告用的執行沒有出錯 | demo 與 RQ 實際跑的程式有沒有違規？ | VAL-2 |
@@ -72,11 +72,11 @@
 | VAL-4 | miss 分類正確 | 手工構造的存取序列與手算一致 | `test_miss_classifier.py` |
 | VAL-5 | 統計數字自洽 | `Stats.check_consistency()` 的交叉檢查全部成立 | metrics.md §3 |
 | VAL-6 | checker 抓得到錯 | 在測試中故意植入錯誤，每一個都必須被 checker 抓到：(a) 竄改 load 讀到的資料；(b) 植入 protocol bug（測試用的 protocol 類別，例如 `S` 收到 `BusUpgr` 不 invalidate、`M` 收到 `BusRd` 不降級、evict dirty line 不寫回） | (a) `test_system_monitoring.py`；(b) #40 |
-| VAL-7 | 高競爭下也不違規，且轉移表每一列都跑到 | 4 核隨機、混合寬度（byte / half / word）的 load / store 集中存取少數共享 line，搭配很小的 L1、開啟匯流排抖動、跑多個 seed，checker 零違規；同時記錄轉移表每一列被執行的次數，`docs/protocols/<p>.md` 中標為「報錯」以外的列都至少要跑到一次 | #40 |
+| VAL-7 | 高競爭下也不違規，且轉移表的可達列都有覆蓋 | 4 核隨機、混合寬度（byte / half / word）的 load / store 集中存取少數共享 line，搭配很小的 L1、開啟匯流排抖動、跑多個 seed，checker 零違規；記錄 `docs/protocols/<p>.md` 每一列的執行次數，要求每個可達且非「報錯」的列至少執行一次 | #40 |
 
 - **VAL-6 與 VAL-7 是 VAL-2 的前提。** VAL-6 排除「零違規是因為 checker 沒在檢查」，VAL-7 的涵蓋率排除「零違規是因為根本沒跑到」。缺了任何一項，VAL-2 的零違規都沒有說服力。
 - **VAL-7 用手寫的指令序列，不經 C 編譯器**：C 程式很難精準製造競爭。這些程式的最終結果取決於執行交錯，不適用 golden model，只靠 checker 判斷。
-- **涵蓋率在測試裡記錄，不改 `rvcoh/`。** 跑不到的列要在 README 說明原因，不能直接略過。
+- **涵蓋率在測試裡記錄，不改 `rvcoh/`。** 涵蓋率表保留零次列。README 須依規格與測試範圍說明排除列的理由；可達列若仍為零次，就列為覆蓋缺口。
 - **litmus 測試（MP、SB 等）只當補充。** 本模擬器在設計上就是 sequential consistency（D002），litmus 的結果是由設計保證的，不是發現。若要採用，必須讓各核錯開起跑，並確認所有允許的結果都出現過，否則只測到一種交錯。
 - **選做（M8）：** 對轉移表的每一列自動產生一個 bug 版本，統計 checker 抓到幾成（mutation score），取代 VAL-6 中手挑的 bug。
 
@@ -492,7 +492,7 @@ M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。
 8. **實驗合理性檢查**：每個 RQ 先寫下預期趨勢（例：padding 後 coherence miss 應接近 0），結果違反預期時先懷疑模擬器 bug，查清楚才寫結論。
 9. **Checker 故障注入**：故意植入錯誤的資料或 protocol bug，確認 checker 會抓到（§1.4 VAL-6）。
-10. **隨機壓力測試與轉移表涵蓋率**：多核隨機存取少數共享 line，checker 零違規，並記錄轉移表每一列都至少跑到一次（§1.4 VAL-7）。
+10. **隨機壓力測試與轉移表涵蓋率**：多核隨機存取少數共享 line，checker 零違規，並依 §1.4 VAL-7 記錄可達列的覆蓋與缺口。
 
 ---
 

@@ -7,6 +7,7 @@
 **目前里程碑：** M0、M1、M3 完成（M0、M1 在分支 `chore/m0-m3-cleanup`，待合併）；M2 只剩 M2.7（#38 送審中）；M4、M5 進行中。2026-12-08 合併 #23、#25～#34，2026-12-09 合併 #35、#36。
 
 ## 目前狀態
+- #37 已合併追蹤表補登，#38 已合併 M2.7 啟動入口。#39 的基底是仍在審查的 #41（`chore/m0-m3-cleanup`）。
 - `main` 已包含 #23（`ab03ca5`）與 #25（`523f78d`），設計依 DECISIONS D005～D062。
 - 開發環境：`python -m venv .venv` → `pip install -e ".[dev]"`；驗證：`python -m pytest -q`、`python -m ruff check .`、`python -m ruff format --check .`。
 - **M0 完成（本分支，待合併）**：M0.3 位址驗證、M0.5 architecture.md 對照實作；platform.md、isa.md 全部定案（D073、D074；ISA-5 不開 YAML 欄位）；Event 欄位移到 M4.8、不做 `build_programs.py`（D075）。
@@ -33,7 +34,7 @@
 - 其餘：`ui/`、`programs/scenarios/` 若還有中文註解再整理（`rvcoh/` 已改完）。
 
 ## 下一步
-1. 請協作者 review #37（補表）、#38（M2.7 入口）與 `chore/m0-m3-cleanup`（M0、M1、M3 結案，疊在 #37 上）；#37 合併後其餘兩個 rebase。
+1. 請協作者 review #41（M0、M1、M3 結案）與 #39（驗證範圍）。#41 合併後，將 #39 rebase 到 `main` 並更新 PR 基底。
 2. M5.4 MOESI、M7.0 `run_headless` 與匯出統計。
 3. 切換預設 protocol 時另增決策取代 D057，並讓依賴 MSI 時序的測試明確選 MSI。
 4. 通知協作者確認各自的工具已載入 #29 合併的 `AGENTS.md`；之後合併前請在 GitHub 留 review 紀錄。
