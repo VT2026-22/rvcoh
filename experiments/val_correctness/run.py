@@ -258,6 +258,7 @@ def summarize_stress(rows: list[dict]) -> list[dict]:
             "not_finished": sum(not r["finished"] for r in mine),
             "checker_violations": sum(bool(r["violation"]) for r in mine),
             "cross_check_failures": sum(bool(r["cross_check_errors"]) for r in mine),
+            "runs_with_stale_lines": sum(r["stale_line_cycles"] > 0 for r in mine),
         }
         if protocol == "MOESI":
             line["runs_with_O_and_2_S"] = sum(r["owner_with_sharers_cycles"] > 0 for r in mine)
