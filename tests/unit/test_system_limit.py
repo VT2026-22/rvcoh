@@ -47,6 +47,25 @@ def test_exit_on_or_before_the_last_cycle_is_allowed(use_cache, limit):
     assert system.run(100) == 0
 
 
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_finished_run_does_not_step_past_the_limit(use_cache):
+    system = make_system(EXIT, 3, use_cache)
+    assert system.run(100) == 3 and system.finished
+    for _ in range(2):
+        system.step()  # D061: no cycle runs after the limit, finished or not
+    assert system.cycle == 3
+    if use_cache:
+        assert system.stats.cycles == 3
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_finished_run_without_a_limit_still_steps(use_cache):
+    system = make_system(EXIT, None, use_cache)
+    assert system.run(100) == 3
+    system.step()
+    assert system.cycle == 4
+
+
 def test_timeout_reports_only_harts_that_have_not_exited():
     system = make_system([*EXIT, *SPIN], 3, cores=2)
     system.harts[1].pc = 12

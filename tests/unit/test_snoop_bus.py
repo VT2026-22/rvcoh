@@ -160,12 +160,6 @@ def test_a_hart_has_at_most_one_request():
         bus.enqueue(0, DMEM_BASE + 64, "read")
 
 
-def test_cancelled_request_is_dropped():
-    bus = make_bus()
-    bus.enqueue(0, DMEM_BASE, "read").cancelled = True
-    assert bus.select(0) is None and bus.queue == [None, None]
-
-
 def test_transaction_is_decided_when_selected_not_when_queued():
     bus = make_bus()
     serve(bus, 0, DMEM_BASE, "read", cycle=0)

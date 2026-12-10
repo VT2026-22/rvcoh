@@ -69,6 +69,8 @@ class Hart:
         classifier: MissClassifier | None = None,
         checker: Checker | None = None,
     ):
+        if (stats is None) != (classifier is None):  # every miss is counted with its kind
+            raise ValueError("stats and classifier must be given together (or neither)")
         self.hart_id = hart_id
         self.imem = imem
         self.bus = bus  # SnoopBus when this Hart has an L1, otherwise the direct Bus
@@ -103,6 +105,8 @@ class Hart:
 
     def reset(self, entry_point: int, stack_pointer: int, num_cores: int) -> None:
         """Clear registers and apply the platform's startup register values."""
+        if self.state == WAIT_BUS:  # D081: the request is already counted; build a new System
+            raise RuntimeError(self._context("cannot reset while waiting for the bus"))
         self.regs[:] = [0] * REGISTER_COUNT
         self.pc = entry_point & WORD_MASK
         self.write_reg(SP_REG, stack_pointer)
@@ -110,10 +114,7 @@ class Hart:
         self.write_reg(A1_REG, num_cores)
         self.state = IDLE
         self.exit_code = None
-        if self.pending_request is not None:
-            self.pending_request.cancelled = True
         self.pending_result = None
-        self.pending_request = None
         self.remaining_cycles = 0
         self.console.pending.pop(self.hart_id, None)  # reset drops this Hart's unfinished line
 

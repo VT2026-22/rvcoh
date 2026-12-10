@@ -55,7 +55,7 @@
 
 | Method | 責任 |
 |---|---|
-| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，`state` 回到 `IDLE`、清除 pending 狀態並取消本核未完成的匯流排 request；不清 memory，不改 cycle 設定。 |
+| `reset(entry_point, stack_pointer, num_cores)` | 清空 registers，設定 PC、x2/sp、x10/a0 = hart_id、x11/a1 = num_cores，`state` 回到 `IDLE`、清除 pending 狀態；不清 memory，不改 cycle 設定。在 `WAIT_BUS`（等匯流排）時拋 `RuntimeError`、不改任何狀態（D081）。建構時 `stats` 與 `classifier` 必須一起給或都不給，否則 `ValueError`。 |
 | `read_reg(index)` / `write_reg(index, value)` | 集中 register 存取；x0 讀取為 0、寫入忽略，寫回截斷為 32 bits。外部要修改 registers 時也使用 `write_reg()`。 |
 | `fetch()` | 只從 IMEM 的 PC 位址讀取 4 bytes，不推進 PC。 |
 | `decode(word)` | 呼叫純 Decoder；解碼錯誤補上 Hart / PC。 |
@@ -67,7 +67,7 @@
 
 - 執行範圍為 48 條非 atomic 指令（含 ISA-6 的 EBREAK 拋錯處理）。Load / store 預設經 L1 與 SnoopBus（cache_and_bus.md §3，D058），有 L1 時不能用功能路徑 `step()`；沒有 L1 時只能用 `step()`，經直接 Bus 立即讀寫 DMEM，`tick()` 遇到 load / store 報錯（D062）。尚無通用 event queue。ECALL write 使用無時序 debug read（PF-8，D056）。
 - `alu.py` 集中整數與 M 運算，Hart 保留取 operand 與 write-back。乘法使用完整精度後取高／低位；signed 除法只用整數、向零截斷，餘數符號跟隨被除數，最後寫回截斷 32 bits。M 與 FENCE 各有獨立 cycle 設定，stub 皆為 1；M 不額外送 memory request。
-- 時序控制是顯式狀態機（D062，取代 D030）：`state` 加上 `pending_result`、`pending_request`、`remaining_cycles` 就是完整的執行狀態，外部直接讀取；reset 取消本核未完成交易並回到 `IDLE`。
+- 時序控制是顯式狀態機（D062，取代 D030）：`state` 加上 `pending_result`、`pending_request`、`remaining_cycles` 就是完整的執行狀態，外部直接讀取；reset 回到 `IDLE`，等匯流排時不能 reset（D081）。
 - `ExecutionResult` 包含 `instruction`、`next_pc`、`value`、`address`、`exit_code`，供單條指令傳值；timed 路徑保存到 `pending_result` 跨 cycle 使用，不是 architectural register 或 event。不模擬多條指令重疊的 pipeline（D023、D029）。
 - 功能路徑的 store 在 `memory_access()` 更新 DMEM；timed 路徑在 L1 hit（或 miss 後的重新存取）時更新 L1。兩者的 register / PC 都在 write-back 更新，錯誤不寫回。詳細 cycle 邊界見 architecture.md §3。
 - PC、register 寫回與有效位址限制為 32 bits；signed 比較、算術右移與 LB / LH 符號延伸在執行時處理。

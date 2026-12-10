@@ -161,19 +161,29 @@ def test_bad_access_does_not_queue_or_write_back(word, offset, error):
         assert hart.pending_request is None and system.bus.queue == [None]
 
 
-def test_reset_cancels_pending_store():
-    system = make_system([SW_X5, ECALL])
-    hart = system.harts[0]
-    hart.write_reg(5, 42)
-    system.step()
-    request = hart.pending_request
-    hart.reset(4, system.dmem.end_address, 1)
-    hart.write_reg(17, 93)
-    assert request.cancelled and hart.pending_result is None and hart.pending_request is None
-    assert hart.remaining_cycles == 0 and hart.state == "IDLE"
-    for _ in range(4):
-        system.step()
-    assert hart.state == "EXITED" and system.debug_read(DMEM_BASE, 4) == 0
+def test_reset_is_refused_while_waiting_for_the_bus():
+    """D081: a waiting request is already counted, so reset() raises and changes nothing."""
+    system = make_system([SW_X5, ECALL], cores=2)
+    for hart in system.harts:
+        hart.write_reg(5, 42)
+        hart.write_reg(10, 0)  # exit code
+        hart.write_reg(17, 93)  # exit syscall
+    system.step()  # both miss: Hart 0 is selected, Hart 1 waits in the queue
+    first, second = system.harts
+    assert system.bus.active is first.pending_request
+    assert system.bus.queue[1] is second.pending_request
+    for hart in system.harts:
+        request = hart.pending_request
+        message = f"Hart {hart.hart_id}, PC=0x00000000: cannot reset while waiting for the bus"
+        with pytest.raises(RuntimeError, match=message):
+            hart.reset(4, system.dmem.end_address, 2)
+        assert hart.state == "WAIT_BUS" and hart.pending_request is request
+        assert hart.read_reg(5) == 42 and hart.pending_result is not None
+    system.run(100)  # the run goes on as if reset() was never called
+    assert system.finished and not system.failed and system.debug_read(DMEM_BASE, 4) == 42
+    assert system.stats.check_consistency() == []
+    first.reset(4, system.dmem.end_address, 2)  # nothing in flight any more: allowed
+    assert first.state == "IDLE" and first.pc == 4
 
 
 def test_timed_and_functional_steps_cannot_mix_mid_instruction():

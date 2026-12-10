@@ -522,3 +522,13 @@
 - **理由：** M7.8 的故障注入發現，load 的值檢查只看得到被讀到的 bytes：MOESI「`O` 不供應」的 mutant 有 1 次讓 cache 裡留下舊資料，但沒有 load 讀到，checker 沒有報錯（D079）。對教學模擬器而言，UI 會直接顯示 cache 內容，舊資料即使不影響程式結果也會誤導學生。這條檢查不依賴 protocol 介面，所以也不受「判斷依據與被檢查的程式同源」的影響。在加入 checker 之前，它在實驗端對 600 次壓力測試、約 155 萬個 cycle 檢查過，正確的 protocol 下一次都沒有違反。
 - **影響：** 每 cycle 多比對一次所有有效 line 的內容，多核、大 L1 的 headless 實驗會變慢；需要時可關掉 `check_invariants`。`test_system_monitoring.py` 中「竄改 cache 資料」的測試，現在在同一個 cycle 就被抓到，不必等到 load；load 本身的值檢查另以測試覆蓋。
 - **替代方案：** (a) 維持只在實驗端檢查：教學情境、UI 與 C 程式的掃描都不受保護。(b) 只在執行結束時比對一次：抓不到中途出現、之後被覆蓋的舊資料。
+
+## D081 — 2026-12-10 — 等匯流排時不允許 `Hart.reset()`；#23 review 的其他兩點照規格修正
+- **提出者：** 楊凱鈞（#23 review，2026-12-07）
+- **背景：** 修正最早在 2026-12-08 寫好，當時暫定編號 D063，但沒有推上 GitHub；#25 改成狀態機後在新的 main 上重做，依「只追加」改用下一個空號（D080 已由 #50 使用）。D063 從未使用。
+- **決定：**
+  1. Hart 在 `WAIT_BUS` 時呼叫 `reset()`，拋 `RuntimeError`（含 Hart ID / PC），不改任何狀態；其他狀態照常 reset。D006 的「重設／後退一步」本來就是建立新的 `System`，不依賴單核 reset。`BusRequest.cancelled` 因此沒有用處，一併刪除（SnoopBus 與 UI 的 BUS 面板不再檢查它）。
+  2. `Hart` 的 `stats` 與 `classifier` 必須一起給或都不給，否則建構時拋 `ValueError`。
+  3. 達 `system.max_cycles` 後 `System.step()` 不再前進，全部 Hart 已 exit 時也一樣（照 D061、CFG-3 的文字）。
+- **理由：** (1) 請求在入列時已計入 `misses` / `upgrades` 與 Stats 的排隊時間，被選中後也已改變 cache 狀態並佔住匯流排。中途取消會讓 Stats 的 `queued_at` / `selected_at` 殘留，交叉檢查 1 不成立（實測：被選中後 reset，`hits + misses + upgrades != loads + stores`）。目前沒有需要中途 reset 的使用者，報錯最簡單，也讓誤用當場現形。(2) 只給 classifier 時，第一次存取就 `AttributeError`；只給 stats 時，miss 沒有分類，交叉檢查 1、2 不成立。(3) 原本全部 exit 後直接呼叫 `step()` 仍會超過上限，與規格文字不符。
+- **替代方案：** 新增 `SnoopBus.cancel()` 與 `Stats.record_cancelled()`，並在 metrics.md 加取消計數（支援中途 reset，但多一個欄位與交叉檢查要講解）。

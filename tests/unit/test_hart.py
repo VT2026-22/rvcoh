@@ -3,9 +3,12 @@
 import pytest
 
 from rvcoh.bus import Bus
+from rvcoh.config import CacheConfig
 from rvcoh.decoder import Instruction
 from rvcoh.hart import Hart
 from rvcoh.memory import DataMemory, InstructionMemory
+from rvcoh.miss_classifier import MissClassifier
+from rvcoh.stats import Stats
 
 
 @pytest.fixture
@@ -256,3 +259,12 @@ def test_pc_and_link_wrap_to_32_bits(hart):
     assert hart.pc == 0xFFFFFFFC
     hart.write_back(result)
     assert hart.pc == 4 and hart.read_reg(1) == 0
+
+
+@pytest.mark.parametrize("given", ["stats", "classifier"])
+def test_stats_and_classifier_must_be_given_together(given):
+    """Every miss is counted together with its kind, so one without the other is an error."""
+    classifier = MissClassifier(CacheConfig(size=64, line_size=16, assoc=1))
+    observers = {"stats": {"stats": Stats(1)}, "classifier": {"classifier": classifier}}
+    with pytest.raises(ValueError, match="stats and classifier must be given together"):
+        Hart(0, InstructionMemory(16), Bus(DataMemory(64)), **observers[given])
