@@ -1,6 +1,6 @@
 # Emulator 架構：Hart / Bus / Memory 的 cycle 模型
 
-> **狀態：初版，待 review。** M4.1（D058）接上 L1 與 `SnoopBus`：預設資料路徑為 Hart → L1 → SnoopBus → DMEM；`use_cache=False` 是不計時間的功能式 golden model（Hart → 直接 Bus → DMEM，D062）。Hart 的時序是一個顯式狀態機（§3.1）。尚無 Event。
+> **狀態：定案，與實作一致（M0.5）。** M4.1（D058）接上 L1 與 `SnoopBus`：預設資料路徑為 Hart → L1 → SnoopBus → DMEM；`use_cache=False` 是不計時間的功能式 golden model（Hart → 直接 Bus → DMEM，D062）。Hart 的時序是一個顯式狀態機（§3.1）。Event 欄位由 M4.8 實作 `events.py` 時寫進本文件（D075）。
 
 ## 1. 責任與資料流
 
@@ -71,7 +71,7 @@ cycles = system.run(256)
 
 ## 3. 時序與資料可見性
 
-- `config.py` 的 `STUB_INSTRUCTION_CYCLES` 按已支援的 mnemonic 各自設為 1；每個 Hart 複製成 `instruction_cycles`。正式 YAML 格式待定，此 dict 只作為 stub，可在 Python 中調整各指令值驗證時序。
+- `config.py` 的 `INSTRUCTION_CYCLES` 按已支援的 mnemonic 各自設為 1；每個 Hart 複製成 `instruction_cycles`。不提供 YAML 欄位（isa.md ISA-5，D074），要驗證時序時在 Python 中調整各指令值。
 - 基本耗時為正整數 C：cycle t 開始 fetch / decode / execute 並保存結果，在 t + C − 1 完成基本執行；期間 PC / registers 不提前更新。IMEM / Decode 無獨立延遲，不模擬 pipeline。
 - 非 memory 指令在基本執行完成時 write-back。Load / Store 在該 cycle 存取 L1：hit 含在基本 cycles 內；miss / upgrade 為 C + 排隊等待 + 匯流排忙碌 cycles（[cache_and_bus.md](cache_and_bus.md) §3.2～§3.4）。
 - ECALL write 為執行環境服務：execute 以無時序 debug read 取得 buffer bytes 快照（PF-8，D056），write-back 才輸出並回傳長度；不送 Bus request，不額外 stall；程式本身的 load / store 不受影響。
@@ -108,7 +108,7 @@ cycles = system.run(256)
 
 ## 4. 後續範圍
 
-- 尚無通用 Event / event queue 或 System reset / replay；`Stats`、`MissClassifier`、`Checker` 已完成 System 整合（M4.1 第三部分）。一次量測對應一個 System；需要重新開始完整量測時，建立新的 System，不以單核 `Hart.reset()` 重設整體統計。
+- 尚無通用 Event / event queue 或 System reset / replay；Event 欄位與 `events.py` 屬 M4.8（D075）。UI 的「後退一步」是建立新的 System 再重跑到 cycle − 1（D006），不需要 System reset。`Stats`、`MissClassifier`、`Checker` 已完成 System 整合（M4.1 第三部分）。一次量測對應一個 System；需要重新開始完整量測時，建立新的 System，不以單核 `Hart.reset()` 重設整體統計。
 - 原先「一次一筆＋round-robin」的後續目標已由 #20 的 `SnoopBus` 實作；`Bus` 只剩 golden model 的直接存取（D062）。CB-1～CB-10 見 [cache_and_bus.md](cache_and_bus.md) §3（D034～D042），cache 模式的 `System.step()` 已依 §3.1 更新順序。
 - 元件測試：`tests/unit/test_miss_classifier.py`、`tests/unit/test_checker.py`、`tests/unit/test_cache.py`、`tests/unit/test_bus.py`、`tests/unit/test_snoop_bus.py`、`tests/unit/test_config.py`。
 - 整合與時序測試：`tests/unit/test_system_cache.py`、`tests/unit/test_timing.py`、`tests/unit/test_system.py`、`tests/integration/test_race_jitter.py`、`tests/integration/test_elf_program.py`、`tests/unit/test_cli.py`.

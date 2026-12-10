@@ -8,7 +8,7 @@ the test changes instruction_cycles.
 import pytest
 
 from rvcoh.checker import CoherenceViolation
-from rvcoh.config import STUB_INSTRUCTION_CYCLES, Config
+from rvcoh.config import INSTRUCTION_CYCLES, Config
 from rvcoh.elf_loader import ELFImage, ELFSegment
 from rvcoh.memory import DMEM_BASE
 from rvcoh.system import System
@@ -51,7 +51,7 @@ def test_alu_commits_only_after_its_own_cycles(duration):
     system.step()
     assert system.cycle == duration and hart.pc == 4 and hart.read_reg(5) == 1
     assert hart.read_reg(6) == 0 and hart.pending_result is None and hart.state == "IDLE"
-    assert STUB_INSTRUCTION_CYCLES["ADDI"] == 1
+    assert INSTRUCTION_CYCLES["ADDI"] == 1
 
 
 @pytest.mark.parametrize("latency", [1, 3, 20])

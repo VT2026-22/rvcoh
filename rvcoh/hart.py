@@ -14,7 +14,7 @@ from rvcoh.alu import signed as _signed
 from rvcoh.bus import Bus
 from rvcoh.cache import HIT, MISS, Cache
 from rvcoh.checker import Checker
-from rvcoh.config import STUB_INSTRUCTION_CYCLES
+from rvcoh.config import INSTRUCTION_CYCLES
 from rvcoh.console import Console
 from rvcoh.decoder import Instruction
 from rvcoh.decoder import decode as decode_instruction
@@ -81,7 +81,7 @@ class Hart:
         self.pc = imem.base_address  # 下一次 fetch 的位址
         self.state = IDLE  # where the current instruction is; see the state table
         self.exit_code: int | None = None  # set by ECALL exit
-        self.instruction_cycles = STUB_INSTRUCTION_CYCLES.copy()  # base cycles per instruction
+        self.instruction_cycles = INSTRUCTION_CYCLES.copy()  # base cycles per instruction
         self.pending_result: ExecutionResult | None = None  # executed, not yet written back
         self.pending_request: BusRequest | None = None  # the bus request in WAIT_BUS
         self.remaining_cycles = 0  # base cycles left in EXECUTE, this tick included
