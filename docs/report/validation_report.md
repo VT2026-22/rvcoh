@@ -2,7 +2,6 @@
 
 > 專案：rvcoh，RISC-V 多核心 L1 cache coherence 教學模擬器
 > 範圍：PLAN §1.4（D072、D076）的正確性驗證（VAL）與趨勢驗證（RQ1、RQ2、RQ5）
-> 精簡版：[validation_summary.md](validation_summary.md)
 
 ## 摘要
 
