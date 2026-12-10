@@ -1,6 +1,6 @@
 # rvcoh：RISC-V 多核心 L1 Cache Coherence 教學模擬器
 
-多顆 RV32IMA 核心跑 C 程式（GCC → ELF），每核一個 private L1 D-cache，透過 snooping bus 維持 coherence（MSI / MESI / MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。同一個模擬器也以無畫面模式做研究實驗（RQ1–RQ5）。
+多顆 RV32IM 核心跑 C 程式（GCC → ELF），每核一個 private L1 D-cache，透過 snooping bus 維持 coherence（MSI / MESI / MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。同一個模擬器也以無畫面模式驗證自己的正確性，並確認量測趨勢與教科書的預測一致（PROJECT_PLAN §1.4）。
 
 - 整體規劃：[docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - 目前進度：[docs/STATUS.md](docs/STATUS.md)

@@ -23,7 +23,7 @@
 ### 1.1 一句話
 做一個**給大學生看的 cache coherence 教學 demo**：多顆 RISC-V 核心跑 C 程式，用 pygame 畫面逐 cycle 顯示每顆核心的 L1 cache 狀態、匯流排上的訊息，讓學生「看見」MSI / MESI / MOESI 在做什麼。
 
-同一個模擬器也用來做**研究實驗**（§1.4）：以無畫面批次執行跑參數掃描，回答 RQ1–RQ5，產出 CSV 與圖表。教學情境負責「看見現象」，研究問題負責「量化現象」，兩者共用同一組 C 程式。
+同一個模擬器也用來做**模擬器驗證**（§1.4，D072）：以無畫面批次執行，證明模擬器正確（正確性驗證），並確認 RQ1、RQ2、RQ5 的量測趨勢與教科書的預測方向一致（趨勢驗證），產出 CSV 與圖表。教學情境負責「看見現象」，驗證負責「證明畫面上看到的現象可信」，兩者共用同一組 C 程式。
 
 ### 1.2 設計哲學：以 CHIP-8 模擬器為範本，但複雜一級
 典型的 CHIP-8 模擬器是一個 class、一個 `memory = [0] * 4096`、一個 `cycle()` 裡用 `if/elif` 解碼，pygame 畫畫面，300–500 行，學生一個下午讀得完。本專案保留這種**直白、可逐行講解**的風格，只是內容更多：
@@ -31,7 +31,7 @@
 | | CHIP-8 | rvcoh |
 |---|---|---|
 | 核心數 | 1 | ~~1–8~~ 1–256（可設定；UI 最多顯示 4 核，5–256 核只用於 headless 實驗；D021） |
-| 指令 | 35 條自訂指令 | RV32IMA（59 條真實 RISC-V 指令，清單見 `isa.md`） |
+| 指令 | 35 條自訂指令 | RV32IM（48 條真實 RISC-V 指令，清單見 `isa.md`）；A 擴充（11 條）為選做（D072） |
 | 記憶體 | 一塊 4 KiB | IMEM + DMEM（大小可設定）+ 每核 L1 D-cache（大小可設定） |
 | 程式來源 | ROM 檔 | C 程式 → GCC → ELF |
 | 新概念 | — | 匯流排、snooping、coherence 狀態機、atomic 指令 |
@@ -45,47 +45,83 @@
 |---|---|---|
 | S1 | MSI 基本：兩核讀同一變數、其中一核寫入 | I→S、S→M、另一核被 invalidate |
 | S2 | False sharing vs. padding | 兩核各寫自己的變數，但同一條 line 來回 ping-pong；加 padding 後消失 |
-| S3 | Spinlock：test-and-set vs. test-and-test-and-set | TAS 每次自旋都產生 BusRdX；TTAS 在 S 狀態本地自旋 |
+| S3（選做，D072） | Spinlock：test-and-set vs. test-and-test-and-set | TAS 每次自旋都產生 BusRdX；TTAS 在 S 狀態本地自旋。需要 A 擴充 |
 | S4 | MSI vs. MESI | 私有資料「先讀後寫」：MESI 的 E 狀態省下一次 BusUpgr |
 | S5 | MESI vs. MOESI | 生產者寫、消費者讀：MOESI 的 O 狀態免寫回記憶體 |
 | S6 | L1 容量 | 同一程式在不同 `l1d.size` 下，capacity miss 與 coherence miss 的變化 |
 
-### 1.4 研究問題（Research Questions）
-| 編號 | 問題 | 主要變因 | 觀察指標 | 對應情境 |
-|---|---|---|---|---|
-| RQ1 | False sharing 對效能的影響有多大？ | line size（16/32/64）× 資料擺放（有無 padding） | coherence miss、invalidation 次數、總 cycle 數 | S2 |
-| RQ2 | MSI → MESI → MOESI 各省下了什麼？ | protocol × 多支 workload | 匯流排交易數（依類型）、write-back 數、cache-to-cache 傳輸數 | S4、S5 |
-| RQ3 | 不同 lock 寫法的 coherence 成本？ | LR/SC spin、test-and-set、test-and-test-and-set × 核心數 | 取得 lock 的平均延遲、匯流排交易數 | S3 |
-| RQ4 | 核心數增加時 coherence 流量怎麼成長？ | 核心數 1/2/4/8 × workload | 每條指令的匯流排交易數、匯流排忙碌比例 | — |
-| RQ5 | L1 容量改變時 miss 組成怎麼變？ | `l1d.size`（256B–8KiB）× assoc（1/2/4） | cold / capacity / conflict / coherence miss 的比例、總 cycle 數 | S6 |
+### 1.4 模擬器驗證（原「研究問題」，D072）
+驗證不是要產生新的架構知識，而是回答一個問題：**這個模擬器算出來的結果能不能信？** 分成兩部分。
 
-**研究方法：**
-- 每個 RQ 一個資料夾 `experiments/rqN_*/`：`run.py` 跑參數掃描（headless）、寫 CSV，`plot.py` 從 CSV 畫圖，`README.md` 記錄假設、設定、結果與結論。
+**A. 正確性驗證（VAL，D076）**
+
+光說「checker 零違規」不夠：還要證明 checker 真的抓得到錯，而且測試真的跑到了各種情況。所以正確性驗證分四層，每一層回答一個問題：
+
+| 層次 | 要回答的問題 | 驗證項目 |
+|---|---|---|
+| 1. 判斷依據可信 | 有快取與無快取的結果是否一致？checker 能否抓到植入的錯誤？ | VAL-1、VAL-6 |
+| 2. 實作符合規格 | 程式和規格文件一致嗎？ | VAL-3、VAL-4、VAL-5 |
+| 3. 測得夠深 | 少見的競爭情況有跑到嗎？ | VAL-7 |
+| 4. 報告用的執行沒有出錯 | demo 與 RQ 實際跑的程式有沒有違規？ | VAL-2 |
+
+| 編號 | 驗證什麼 | 怎麼驗證 | 已有的基礎 |
+|---|---|---|---|
+| VAL-1 | 有 cache 與無 cache 的結果一致 | 適用 golden model 的程式（§7 第 5 點）在兩種模式下最終 DMEM 相同 | `use_cache=False`（D062）、整合測試 |
+| VAL-2 | 報告用的程式從不違反 coherence invariant | 每支 C 程式（情境、workload）× 每種 protocol × 多組 cache 參數（`l1d.size`、line size、assoc），checker 零違規 | `checker.py`（§7 第 4 點） |
+| VAL-3 | protocol 實作與規格一致 | 轉移表逐列對照 `docs/protocols/<p>.md` | `test_msi.py`、`test_mesi.py`（D054） |
+| VAL-4 | miss 分類正確 | 手工構造的存取序列與手算一致 | `test_miss_classifier.py` |
+| VAL-5 | 統計數字自洽 | `Stats.check_consistency()` 的交叉檢查全部成立 | metrics.md §3 |
+| VAL-6 | checker 抓得到錯 | 在測試中故意植入錯誤，每一個都必須被 checker 抓到：(a) 竄改 load 讀到的資料；(b) 植入 protocol bug（測試用的 protocol 類別，例如 `S` 收到 `BusUpgr` 不 invalidate、`M` 收到 `BusRd` 不降級、evict dirty line 不寫回） | (a) `test_system_monitoring.py`；(b) #40 |
+| VAL-7 | 高競爭下也不違規，且轉移表的可達列都有覆蓋 | 4 核隨機、混合寬度（byte / half / word）的 load / store 集中存取少數共享 line，搭配很小的 L1、開啟匯流排抖動、跑多個 seed，checker 零違規；記錄 `docs/protocols/<p>.md` 每一列的執行次數，要求每個可達且非「報錯」的列至少執行一次 | #40 |
+
+- **VAL-6 與 VAL-7 是 VAL-2 的前提。** VAL-6 排除「零違規是因為 checker 沒在檢查」，VAL-7 的涵蓋率排除「零違規是因為根本沒跑到」。缺了任何一項，VAL-2 的零違規都沒有說服力。
+- **VAL-7 用手寫的指令序列，不經 C 編譯器**：C 程式很難精準製造競爭。這些程式的最終結果取決於執行交錯，不適用 golden model，只靠 checker 判斷。
+- **涵蓋率在測試裡記錄，不改 `rvcoh/`。** 涵蓋率表保留零次列。README 須依規格與測試範圍說明排除列的理由；可達列若仍為零次，就列為覆蓋缺口。
+- **litmus 測試（MP、SB 等）只當補充。** 本模擬器在設計上就是 sequential consistency（D002），litmus 的結果是由設計保證的，不是發現。若要採用，必須讓各核錯開起跑，並確認所有允許的結果都出現過，否則只測到一種交錯。
+- **選做（M8）：** 對轉移表的每一列自動產生一個 bug 版本，統計 checker 抓到幾成（mutation score），取代 VAL-6 中手挑的 bug。
+
+VAL-1～VAL-7 平常就在 pytest 裡跑（VAL-7 在 pytest 中可以少跑幾個 seed）。`experiments/val_correctness/run.py` 另外輸出兩張表（CSV）放進報告：VAL-2 的**通過表**（程式 × protocol × `l1d.size` × line size × assoc）與 VAL-7 的**涵蓋率表**（每個 protocol 的每一列各被執行幾次）。
+
+**B. 趨勢驗證（RQ1、RQ2、RQ5）**
+
+沿用原本的編號，因為其他文件已經引用這些編號。每個 RQ 先在 README 寫下**預測與出處**（教科書或 protocol 的設計意圖），跑完只判斷方向是否一致；不一致時先查模擬器 bug。
+
+| 編號 | 問題 | 主要變因 | 觀察指標 | 預測（方向） | 對應情境 |
+|---|---|---|---|---|---|
+| RQ1 | 模擬器有沒有重現 false sharing？ | line size（16/32/64）× 資料擺放（有無 padding） | coherence miss、invalidation 次數、總 cycle 數 | 沒有 padding 時 coherence miss 隨迭代次數增加；加了 padding 後 coherence miss 接近 0、總 cycle 下降 | S2、matmul |
+| RQ2 | MSI → MESI → MOESI 的差異是否符合 protocol 的設計意圖？ | protocol × S4、S5 的程式 | 匯流排交易數（依類型）、write-back 數、cache-to-cache 傳輸數 | MESI 在「私有資料先讀後寫」時 `BusUpgr` 比 MSI 少；MOESI 在「生產者寫、消費者讀」時 `writebacks_snoop` 比 MESI 少；其他指標差異不大 | S4、S5 |
+| RQ5 | L1 容量與關聯度改變時，miss 組成是否符合 3C 模型？ | `l1d.size`（256B–8KiB）× assoc（1/2/4） | cold / capacity / conflict / coherence miss 的比例、總 cycle 數 | cold miss 不隨容量改變；容量大於工作集後 capacity miss 降到 0；conflict miss 隨關聯度提高而減少；coherence miss 不會因容量變大而減少 | S6 |
+
+**選做（D072）：** 原 RQ3（lock 寫法的 coherence 成本，需要 A 擴充）與 RQ4（核心數擴展）移到 M8，主線完成後才做。
+
+**驗證方法：**
+- 每個驗證一個資料夾 `experiments/val_correctness/`、`experiments/rqN_*/`：`run.py` 跑參數掃描（headless）、寫 CSV，`plot.py` 從 CSV 畫圖，`README.md` 記錄預測、設定、結果與結論。
 - 模擬器唯一的亂數來源是匯流排延遲抖動（`bus.latency_jitter`，預設 0 = 關閉），由 `system.seed` 控制（D043）；同一組參數（含 seed）必定得到相同結果。實驗預設不開抖動，若開啟須固定 seed 並記入 metadata。workload 若需要亂數資料，在 C 程式內用固定種子的簡單 LCG 產生（種子寫在程式裡，不是模擬器參數）。
 - `run.py` 跑完把 git commit 編號與完整 config 一起記錄成 metadata（格式見 `metrics.md`）。
 - 所有 RQ 使用同一套指標定義（`metrics.md`），不同人做的 RQ 結果才能互相比較。
 - **RQ1 / S2 的 padding 一律補到 64 bytes**（掃描的最大 line size）：同一支 ELF 適用所有 line size，不必為每種 line size 重編（D014）。
 
-**研究的限制（報告中要寫明）：**
+**驗證的限制（報告中要寫明）：**
+- 趨勢驗證的預測來自教科書與 protocol 的設計意圖，不是真實硬體的量測。方向一致只代表「模擬器沒有違反已知的行為」，不代表接近真實硬體，也不是新的研究發現。
 - 時序模型是簡化的（固定延遲、atomic bus、in-order、無 store buffer），**絕對 cycle 數不代表真實硬體**；結論以**相對比較**與**趨勢**為主（例如「MESI 比 MSI 少 X% 匯流排交易」）。
 - Workload 是小型 C 程式，不代表大型應用；RQ 結果應理解為「在這些存取模式下」的行為。
 - 替換策略採**真正的 LRU**；真實硬體在高關聯度時多用 PLRU。RQ5 的 4-way 結果可能因此不同，1 / 2-way 不受影響。capacity / conflict miss 的分類（§2.6）也以 LRU 為準：主 cache 與影子 cache 都用 LRU，比較的才只有「關聯度」一個變數（D040）。
 
 ### 1.5 範圍
 **做：**
-- RV32IMA（完整 RV32I 使用者層指令 + M 乘除法 + A 原子指令），不支援壓縮指令（C extension）
+- RV32IM（完整 RV32I 使用者層指令 + M 乘除法），不支援壓縮指令（C extension）；A 原子指令為選做（D072）
 - C 程式用 GCC 編成 ELF，自寫的精簡 ELF loader 載入
 - 哈佛式記憶體：IMEM、DMEM 實體分開，放在同一位址空間的不重疊範圍（§2.3）
 - 每核 private L1 D-cache：容量、line size、associativity 皆可設定；真正的 LRU（非 PLRU，D040）；write-back + write-allocate
 - Snooping bus + **MSI / MESI / MOESI**
 - Coherence invariant checker、統計計數
 - pygame 視覺化：逐 cycle 前進 / 後退、連續執行、重設
-- 無畫面批次執行 + 參數掃描 + CSV + matplotlib 圖表（研究用）
+- 無畫面批次執行 + 參數掃描 + CSV + matplotlib 圖表（模擬器驗證用）
 - Miss 分類：cold / capacity / conflict / coherence（§2.6）
 
 **不做：** I-cache、L2、虛擬記憶體、特權模式、中斷、CSR、OoO、store buffer、弱記憶體模型、精確時序、directory protocol、標準 C 函式庫（printf/malloc/pthread）
 
-**選做（主線完成後）：** 雙畫面對照模式（同一程式左 MSI 右 MESI 同步執行）、coherence miss 再細分 true / false sharing
+**選做（主線完成後）：** 雙畫面對照模式（同一程式左 MSI 右 MESI 同步執行）、coherence miss 再細分 true / false sharing；A 擴充（LR/SC、AMO）與 `rvcoh.h` 的 lock / barrier、S3、RQ3、RQ4（D072）
 
 ---
 
@@ -252,7 +288,7 @@ FP/
 │   ├── elf_loader.py            # 精簡 ELF32 loader：載入 PT_LOAD 段、讀符號表
 │   ├── memory.py                # InstructionMemory, DataMemory
 │   ├── decoder.py               # 32-bit word → Instruction；disassemble() 給 UI 用
-│   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IMA 的大 if/elif）
+│   ├── hart.py                  # 一顆核心：暫存器、PC、execute（RV32IM 的大 if/elif；A 擴充為選做）
 │   ├── cache.py                 # CacheLine, Cache：set/way/LRU；狀態欄位交給 protocol 決定
 │   ├── snoop_bus.py             # SnoopBus：請求佇列、round-robin、廣播 snoop（D058）
 │   ├── bus.py                   # 無 cache 模式（golden model）：立即轉送 DMEM、不計時間
@@ -293,7 +329,7 @@ FP/
 │   │       └── main.elf         # 編好的檔案（commit 進 repo）
 │   └── workloads/               # 研究用的較大程式（可共用 scenarios 的 C 檔，只是迭代次數較多）
 │
-├── experiments/                 # 每個研究問題一個資料夾
+├── experiments/                 # 每個驗證一個資料夾（val_correctness/、rq1_*、rq2_*、rq5_*；D072）
 │   └── rq1_false_sharing/
 │       ├── README.md            # 假設、參數、結果摘要、結論
 │       ├── run.py               # 參數掃描 → results/rq1/*.csv
@@ -367,12 +403,12 @@ FP/
 | **M2 UI 雛形** | pygame 主迴圈、core_panel、memory_panel、按鍵控制（含後退） | 單核程式可以逐 cycle 看暫存器與記憶體變化 | 進行中 | — | — |
 | **M3 單核 + L1** | `cache_and_bus` / `metrics` 文件定案；cache.py（大小可設定）、stats、miss_classifier、cache_panel | 結果與無 cache 一致；多組 `l1d.size` 參數化測試通過；miss 分類與手算一致；畫面看得到 hit/miss | 完成 | — | 2026-12-08 |
 | **M4 多核 + MSI** | system 多核、bus、MSI、checker、bus_panel、events | 適用 golden model 的多核程式（§7 第 5 點）最終記憶體一致；所有程式 checker 無違規；S1 可 demo | 進行中 | — | — |
-| **M5 A 擴充 + MESI/MOESI** | LR/SC、AMO、FENCE（no-op）、`rvcoh.h` 的 lock/barrier、MESI、MOESI | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 進行中 | — | — |
-| **M6 教學情境** | S1–S6 的 C 程式、config、GUIDE.md；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
-| **M7 研究實驗** | `run_headless`、workloads、`experiments/rq1`–`rq5` 的 run/plot/README、`docs/report/` | 五個 RQ 都有可重現的 CSV + 圖 + 寫好結論的 README | 未開始 | — | — |
-| **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項 | — | 未開始 | — | — |
+| **M5 MESI/MOESI** | MESI、MOESI（A 擴充與 lock/barrier 移到 M8，D072） | 三種 protocol 通過同一套整合測試；每個 protocol 的轉移表逐列測試 | 進行中 | — | — |
+| **M6 教學情境** | S1、S2、S4–S6 的 C 程式、config、GUIDE.md（S3 移到 M8，D072）；UI 打磨（高亮、圖例、事件句子） | 每個情境照 GUIDE 操作能看到預期現象 | 未開始 | — | — |
+| **M7 模擬器驗證** | `run_headless`、workloads、`experiments/val_correctness` 與 `rq1`、`rq2`、`rq5` 的 run/plot/README、`docs/report/`（D072） | 正確性通過表、涵蓋率表與 RQ1、RQ2、RQ5 都有可重現的 CSV + 圖 + 寫好預測與結論的 README | 未開始 | — | — |
+| **M8 選做** | 雙畫面對照模式、true/false sharing 細分、PLRU 選項；A 擴充、lock/barrier、S3、RQ3、RQ4（D072） | — | 未開始 | — | — |
 
-M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
+M6 與 M7 互相獨立。M5 只剩 MOESI（D072），只有 S5 與 RQ2 的 MOESI 部分要等它；其餘情境與驗證不必等 M5，可以依期限調整先後。
 
 **為什麼 UI 提前到 M2：** demo 是本專案的產品；UI 早出來，之後每加一個功能（cache、多核、protocol）都能馬上在畫面上驗證，也最容易發現 bug。
 
@@ -394,6 +430,7 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M0.7 | `docs/isa.md` 定案（ISA-1～ISA-7） | 完成 | 楊凱鈞 | |  | 2026-12-12 | #41 | ISA-1（D022）、ISA-6（D060）；ISA-2～ISA-4、ISA-7 照原建議定案、M5.1 實作；ISA-5 照現有實作：`INSTRUCTION_CYCLES` 每條 1 cycle、不提供 YAML 欄位（D074） |
 | M0.8 | `docs/config.md` 定案（CFG-1～CFG-5） | 完成 | 楊凱鈞 | | 2026-12-07 | 2026-12-07 | #22 | 以 M1.1 的 `config.py` 為準定案（D059）：不提供 `system.max_cycles`（PF-2 deadlock 判定尚未實作）、CFG-4 不做警告、指令 cycle 格式移到 M0.7 |
 | M0.9 | 規則主檔改為 `AGENTS.md`，`CLAUDE.md` 只引入它（讓不同 AI 工具都讀到同一份規則） | 完成 | 楊凱鈞 | 謝旻晏（合併） | 2026-12-08 | 2026-12-08 | #29 | D066 |
+| M0.10 | 範圍縮減：研究問題改為模擬器驗證；A 擴充、lock / barrier、S3、RQ3、RQ4 移到選做 | 進行中 | 楊凱鈞 | | 2026-12-12 | | #39（draft） | D072、D076；草稿，一位 reviewer 同意後即可合併 |
 | M1.1 | `config.py`：YAML → dataclass + 驗證 | 完成 | 吳宗喬 | 楊凱鈞（review、補單元測試） | 2026-11-26 | 2026-12-12 | #5、#41 | #5 已合併（2026-11-30），實作已 review。2026-12-10 楊凱鈞補齊 `tests/unit/test_config.py`：`parse_size`、預設值、各 section 的未知欄位、各驗證錯誤、合法 cache 形狀（4 組 parametrize）與 YAML 檔讀取 |
 | M1.2 | `elf_loader.py` | 完成 | 吳宗喬 | 楊凱鈞（review） | | 2026-11-30 | #5 | ELF32 PT_LOAD、binary、BSS、symbols、stack 重疊檢查（D025）與真實 ELF 測試 |
 | M1.3 | `memory.py`：IMEM / DMEM、越界報錯 | 完成 | 吳宗喬 | 楊凱鈞（review） | 2026-11-26 | 2026-11-30 | #5 | 共用讀寫、越界報錯、DMEM request 的 yield 等待／公開狀態／取消（D031） |
@@ -421,25 +458,27 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 | M4.6 | `config.py` 的 `bus.c2c_latency`（由 `l1d` 移來）、`bus.upgrade_latency` | 完成 | 楊凱鈞 | | 2026-12-06 | 2026-12-06 | #19 | D036；只改 config 與 `test_config.py`，Bus 在 M4.1 接 cache 時才使用 |
 | M4.7 | Hart 時序改為顯式狀態機、golden model 改為功能式（issue #24） | 完成 | 楊凱鈞 | 吳宗喬（D030 提出者，issue 中同意選項 C）、謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #25 | D062 取代 D030、D031、D058 第 (1) 點的保留理由；`hart.py` 不再用 generator，`bus.py` / `memory.py` 刪掉時序；`test_timing.py` 改為 cache 模式並對照 architecture.md §3.1 狀態表；cache 模式 cycle 數不變 |
 | M4.8 | `rvcoh/events.py` 完整事件系統（由 M4.4 拆出） | 未開始 | | | | | | 原屬 M4.4；待 M4.4 BUS 面板（#35）合併後另開 PR 實作 |
-| M5.1 | A 擴充：LR/SC、AMO、FENCE | 未開始 | | | | | | |
-| M5.2 | `rvcoh.h` lock / barrier | 未開始 | | | | | | |
+| M5.1 | A 擴充：LR/SC、AMO、FENCE | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；FENCE 已在 M1.4 / M1.5 實作 |
+| M5.2 | `rvcoh.h` lock / barrier | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1 |
 | M5.3 | MESI：`mesi.md` + `mesi.py` + 測試 | 完成 | 楊凱鈞 | 謝旻晏（合併；GitHub 上無 review 紀錄） | 2026-12-10 | 2026-12-08 | #26 | `test_mesi.py` 直接讀 `mesi.md` 表格逐列比對（D054）；E 不供應資料（D038）、`E` 寫入當場變 `M` 不上匯流排；`System` 可選 `protocol: MESI`，S4 的省下 `BusUpgr` 與 two_harts / hello_harts 的 golden 比對有整合測試。預設 protocol 仍為 MSI（D057），改預設另開決策 |
 | M5.4 | MOESI：`moesi.md` + `moesi.py` + 測試 | 未開始 | | | | | | |
 | M6.1 | S1 MSI 基本 | 未開始 | | | | | | |
 | M6.2 | S2 False sharing vs. padding | 未開始 | | | | | | GUIDE 要寫明 padding 為 64 bytes（D014），line size > 64 時失效（config 不警告，D059） |
-| M6.3 | S3 Spinlock TAS vs. TTAS | 未開始 | | | | | | |
+| M6.3 | S3 Spinlock TAS vs. TTAS | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |
 | M6.4 | S4 MSI vs. MESI | 未開始 | | | | | | |
 | M6.5 | S5 MESI vs. MOESI | 未開始 | | | | | | |
 | M6.6 | S6 L1 容量 | 未開始 | | | | | | |
 | M6.7 | UI 打磨：高亮、圖例、事件句子 | 未開始 | | | | | | |
 | M6.8 | 矩陣乘法教學情境（`programs/scenarios/matmul/`：false sharing + `race.elf` 對照） | 完成 | 張毓倫 | 楊凱鈞（review、合併） | 2026-12-09 | 2026-12-09 | #36 | 分支名沿用已開 PR 的 `pr/matmul-demo`；32B L1 報告專用設定（不改系統預設），兩支 ELF 以 xPack GCC 15.2.0-1 編譯並通過相對路徑 DWARF 測試 |
-| M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | RQ 前置 |
-| M7.1 | RQ1 False sharing | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
-| M7.2 | RQ2 Protocol 比較 | 未開始 | | | | | | |
-| M7.3 | RQ3 Lock 寫法 | 未開始 | | | | | | |
-| M7.4 | RQ4 核心數擴展 | 未開始 | | | | | | |
-| M7.5 | RQ5 L1 容量 → miss 組成 | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
-| M7.6 | `docs/report/` 研究報告 | 未開始 | | | | | | |
+| M7.0 | `run_headless`、`programs/workloads/` | 未開始 | | | | | | 驗證前置；只需支援 M7.1、M7.2、M7.5、M7.7 用到的參數（D072） |
+| M7.1 | RQ1 False sharing（趨勢驗證） | 未開始 | | | | | | README 的限制段落寫明 padding 為 64 bytes、line size 只掃 16 / 32 / 64（D014、D059） |
+| M7.2 | RQ2 Protocol 比較（趨勢驗證） | 未開始 | | | | | | 只用 S4、S5 的程式（D072）；MOESI 部分等 M5.4 |
+| M7.3 | RQ3 Lock 寫法 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做；依賴 M5.1、M5.2 |
+| M7.4 | RQ4 核心數擴展 | 暫停 | | | | | | D072：移到選做（M8），主線完成後才做 |
+| M7.5 | RQ5 L1 容量 → miss 組成（趨勢驗證） | 未開始 | | | | | | README 的限制段落須註明採真正的 LRU 與對 4-way 的影響（D040），以及 coherence miss 採「coherence 優先」的定義（D041） |
+| M7.6 | `docs/report/` 驗證報告 | 未開始 | | | | | | D072：正確性驗證 + RQ1、RQ2、RQ5 趨勢驗證 |
+| M7.7 | 正確性驗證 `experiments/val_correctness/`（VAL-1～VAL-7 通過表與涵蓋率表） | 未開始 | | | | | | D072、D076；彙整既有測試，另跑「程式 × protocol × `l1d.size` × line size × assoc」組合；涵蓋率表來自 M7.8 |
+| M7.8 | VAL-6 故障注入、VAL-7 隨機壓力測試與轉移表涵蓋率 | 未開始 | | | | | | D076；以 #40（張毓倫）為基礎：補上涵蓋率、line size 掃描，檔案與函式長度符合規定 |
 | M8.1 | 雙畫面對照模式 | 未開始 | | | | | | 選做 |
 | M8.2 | Coherence miss 細分 true / false sharing | 未開始 | | | | | | 選做 |
 | M8.3 | `l1d.replacement` 替換策略選項（LRU / PLRU） | 未開始 | | | | | | 選做；主線採真正的 LRU（D040），PLRU 用於 RQ5 的 4-way 敏感度比較 |
@@ -457,6 +496,8 @@ M6 與 M7 互相獨立，M5 完成後可以並行或依期限調整先後。
 6. **情境回歸**：每個 scenario 的關鍵統計（bus 交易數等）存成期望值，改程式後比對。
 7. **Miss 分類測試**：手工構造存取序列（例：直接映射下兩個位址輪流存取 → conflict），檢查分類結果。
 8. **實驗合理性檢查**：每個 RQ 先寫下預期趨勢（例：padding 後 coherence miss 應接近 0），結果違反預期時先懷疑模擬器 bug，查清楚才寫結論。
+9. **Checker 故障注入**：故意植入錯誤的資料或 protocol bug，確認 checker 會抓到（§1.4 VAL-6）。
+10. **隨機壓力測試與轉移表涵蓋率**：多核隨機存取少數共享 line，checker 零違規，並依 §1.4 VAL-7 記錄可達列的覆蓋與缺口。
 
 ---
 

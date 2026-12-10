@@ -1,6 +1,6 @@
 # 指令集：支援清單與實作選擇
 
-> **狀態：全部定案、部分實作**——ISA-1～ISA-7 已定案（D022、D028、D060、D074）。48 條非 atomic 指令已完成 Decode / 反組譯與 Hart 處理（含 M、FENCE、ECALL exit / write、EBREAK 拋錯）；A extension 依 ISA-2～ISA-4、ISA-7 在 M5.1 實作。
+> **狀態：全部定案、部分實作**——ISA-1～ISA-7 已定案（D022、D028、D060、D074）。48 條非 atomic 指令已完成 Decode / 反組譯與 Hart 處理（含 M、FENCE、ECALL exit / write、EBREAK 拋錯）；A extension 的規格依 ISA-2～ISA-4、ISA-7，實作為選做（M5.1，D072）。
 > **讀者：** 寫 `decoder.py`、`hart.py`、`programs/isa_tests/` 的人。
 > **上層文件：** PLAN §1.5；D009。
 > 本文件**不重寫 RISC-V 規格**。指令語意以 *The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA* 為準，這裡只記「支援哪些」與「規格留給實作決定的部分」。
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 目標支援清單（共 59 條）
+## 1. 目標支援清單（共 59 條；主線 48 條，A 擴充 11 條為選做，D072）
 
 每條指令的目前實作狀態見本文最下方 [§4](#4-逐條指令實作狀態)。
 
@@ -25,7 +25,7 @@
 | 暫存器運算 | `ADD` `SUB` `SLL` `SLT` `SLTU` `XOR` `SRL` `SRA` `OR` `AND` | 10 | |
 | 系統 | `FENCE` `ECALL` `EBREAK` | 3 | `programs/isa_tests/rv32im/`（FENCE / ECALL）；`tests/unit/test_ebreak.py` |
 | M 乘除法 | `MUL` `MULH` `MULHSU` `MULHU` `DIV` `DIVU` `REM` `REMU` | 8 | `programs/isa_tests/rv32im/` |
-| A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | |
+| A 原子指令 | `LR.W` `SC.W` `AMOSWAP.W` `AMOADD.W` `AMOXOR.W` `AMOAND.W` `AMOOR.W` `AMOMIN.W` `AMOMAX.W` `AMOMINU.W` `AMOMAXU.W` | 11 | 選做（D072） |
 
 **不支援**（遇到 → 停止並報錯，顯示 hart、PC、指令 word）：C extension（壓縮指令）、CSR 指令（`Zicsr`）、`FENCE.I`、特權指令。
 
@@ -106,16 +106,16 @@
   - 失效條件：本 hart 執行任何 SC；該 line 被其他核的 `BusRdX` / `BusUpgr` invalidate；該 line 被 evict；本 hart 對其他位址再做 LR（只保留一個 reservation）。
   - SC 執行時 reservation 已失效 → 立即失敗（`rd = 1`），**不上匯流排**。
   - SC 需要上匯流排（例如 line 在 S）→ stall；重新存取 L1 時（cache_and_bus.md §3.3）再檢查一次 reservation，失效就失敗。
-- **狀態：** 定案（D074），M5.1 實作
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-3 LR 用什麼權限取 line
 - **選項：** A. LR 當一般讀（`op="read"`，可能拿到 S，SC 時再升級）。B. LR 直接要求寫入權限（`BusRdX`），SC 必定 hit。
 - **決定：** A。protocol 只需要 `read` / `write` 兩種 op，概念最少；學生能看到「LR 拿 S → SC 觸發 BusUpgr」的過程。代價是 LR/SC 迴圈多一筆匯流排交易，**在 RQ3 結論中註明這是本模擬器的選擇**，真實實作多半用 B。
-- **狀態：** 定案（D074），M5.1 實作
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-4 AMO 怎麼對應到 cache 存取
 - **規格：** 所有 AMO 都以 `op="write"` 存取 cache（需要寫入權限）；取得權限後在同一個 cycle 內完成「讀舊值 → 運算 → 寫回」，中間不可能被其他核插入。
-- **狀態：** 定案（D074），M5.1 實作
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ### ISA-5 每條指令的 cycle 數
 - **否決的原提案：** ~~所有指令（含 `MUL` / `DIV`）固定都是 1 cycle。~~
@@ -134,7 +134,7 @@
 ### ISA-7 Golden model 的 LR/SC
 - **問題：** golden model 關掉 cache（PLAN §7 第 5 點），但 LR/SC 仍需要 reservation。
 - **規格：** 同樣以「line 大小的位址範圍」為 reservation 單位（用 config 的 `line_size` 算），失效條件改為「其他 hart 寫入該範圍」，讓兩種模式的語意盡量一致。
-- **狀態：** 定案（D074），M5.1 實作
+- **狀態：** 定案（D074）；實作為選做（M5.1，D072）
 
 ## 4. 逐條指令實作狀態
 

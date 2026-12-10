@@ -1,7 +1,7 @@
 # rvcoh：RISC-V 多核心 L1 Cache Coherence 教學模擬器
 
-給大學生看的教學 demo：多核 RV32IMA 跑 C 程式（GCC → ELF），每核 private L1 D-cache + snooping bus（MSI/MESI/MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。以 CHIP-8 模擬器為風格範本，**好讀 > 真實 > 速度**。
-同一模擬器以 headless 模式做研究實驗 RQ1–RQ5（PROJECT_PLAN.md §1.4），結論以相對比較為主。
+給大學生看的教學 demo：多核 RV32IM 跑 C 程式（GCC → ELF），每核 private L1 D-cache + snooping bus（MSI/MESI/MOESI），用 pygame 逐 cycle 顯示 cache 狀態與匯流排訊息。以 CHIP-8 模擬器為風格範本，**好讀 > 真實 > 速度**。
+同一模擬器以 headless 模式做模擬器驗證：正確性驗證 + RQ1、RQ2、RQ5 趨勢驗證（PROJECT_PLAN.md §1.4，D072），結論以相對比較為主。A 擴充、S3、RQ3、RQ4 為選做。
 
 > **本檔是唯一的規則檔**，人與各種 AI 工具共用（D066）。各工具自己的說明檔（例如 `CLAUDE.md`）只引入本檔，不要在那裡另外寫規則。若你的 AI 工具不會自動讀本檔，請在該工具的設定中指向本檔，並先問它一個本檔的規則（例如「註解要用什麼語言？」）確認它讀到了。
 
@@ -25,8 +25,8 @@
 | 改某個模組 | 該檔案 + 對應的 `tests/unit/test_<模組>.py`，不要掃整個 `rvcoh/` |
 | 做教學情境 | 該情境資料夾的 `main.c`、`config.yaml`、`GUIDE.md` |
 | 寫 C 程式、runtime、ELF loader，編譯問題 | `docs/platform.md`、`programs/runtime/`、該測資的 `GUIDE.md` |
-| 做某個研究問題 | PLAN §1.4 + 該 `experiments/rqN_*/README.md`（只讀那一個 RQ） |
-| 寫研究報告 | `docs/report/` + 各 RQ 的 README 結論段落 |
+| 做某個驗證（正確性或 RQ） | PLAN §1.4 + 該 `experiments/<資料夾>/README.md`（只讀那一個） |
+| 寫驗證報告 | `docs/report/` + 各驗證 README 的結論段落 |
 
 ## 不要讀
 - `*.elf`、`*.o` 等二進位檔：用 `riscv-none-elf-objdump -d <檔案>` 檢查。對本專案的 ELF，也可用 `python -m rvcoh disasm <檔案.elf>`。
