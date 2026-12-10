@@ -82,6 +82,7 @@
   - `marks.csv`：一個標記一列 = `run_id`、`hart`、`id`、`begin_cycle`、`end_cycle`。標記的 ecall（PF-1b）屬 M5.2 選做，主線只輸出表頭。
   - `meta.json`：git commit、工作目錄有沒有未 commit 的修改、執行開始時間、Python 版本、`run.py` 的掃描參數。
 - `run_id` 是整數，依 `run.py` 掃描參數的順序從 0 編號，與平行執行的完成順序無關。
+- 自訂標籤與 `param.*` 欄位取所有執行記錄的聯集，依首次出現的順序加入表頭；某次執行缺少的值留空。
 - 大部分 RQ 只需要 `runs.csv`；要看各核差異（RQ3 誰搶到 lock、S2 兩核互打）時再讀 `harts.csv`。
 - 每一列的完整 config 都在 `runs.csv` 中，因此不另存 config 檔（config.md CFG-5）。開啟延遲抖動時 `system.seed` 一定在欄位中（D043）。
 - **狀態：** 定案（D049）

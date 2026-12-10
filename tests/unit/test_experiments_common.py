@@ -7,7 +7,7 @@ import pytest
 
 from experiments.common import config_row, run_sweep, set_param, write_results
 from rvcoh.config import Config
-from rvcoh.elf_loader import ELFImage, ELFSegment
+from rvcoh.elf_loader import PF_X, ELFImage, ELFSegment
 from rvcoh.memory import DMEM_BASE
 
 TWO_HARTS = {
@@ -46,10 +46,20 @@ def test_set_param_rejects_unknown_and_bss_variables():
         set_param(image, "zeroed", 1)  # its bytes are not in the file
 
 
+def test_set_param_rejects_symbols_in_executable_segments():
+    image = ELFImage(0, (ELFSegment(0, 4, PF_X, bytes(4)),), {"entry": 0})
+    with pytest.raises(ValueError, match="writable data"):
+        set_param(image, "entry", 1)
+
+
 def test_sweep_writes_the_met6_files(tmp_path):
     points = [
         {**TWO_HARTS, "labels": {"case": "msi"}},
-        {**TWO_HARTS, "config": {"system": {"num_cores": 2, "protocol": "MESI"}}},
+        {
+            **TWO_HARTS,
+            "labels": {"variant": "comparison"},
+            "config": {"system": {"num_cores": 2, "protocol": "MESI"}},
+        },
     ]
     runs, harts, marks = run_sweep(points)
     assert [row["run_id"] for row in runs] == [0, 1]
@@ -63,5 +73,6 @@ def test_sweep_writes_the_met6_files(tmp_path):
         rows = list(csv.DictReader(file))
     assert rows[0]["system.max_cycles"] == "10000"
     assert rows[1]["system.max_cycles"] == ""  # None is an empty cell
+    assert [(row["case"], row["variant"]) for row in rows] == [("msi", ""), ("", "comparison")]
     assert (tmp_path / "marks.csv").read_text(encoding="utf-8").startswith("run_id,hart,id")
     assert json.loads((tmp_path / "meta.json").read_text(encoding="utf-8")) == {"sweep": "test"}

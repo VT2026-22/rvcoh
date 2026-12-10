@@ -28,7 +28,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 from rvcoh.config import Config
-from rvcoh.elf_loader import ELFImage, ELFLoader
+from rvcoh.elf_loader import PF_W, ELFImage, ELFLoader
 from rvcoh.system import System, run_headless
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -57,12 +57,12 @@ def set_param(image: ELFImage, name: str, value: int) -> ELFImage:
     segments = list(image.segments)
     for index, segment in enumerate(segments):
         offset = address - segment.address
-        if 0 <= offset and offset + PARAM_BYTES <= len(segment.data):
+        if segment.flags & PF_W and 0 <= offset <= len(segment.data) - PARAM_BYTES:
             data = bytearray(segment.data)
             data[offset : offset + PARAM_BYTES] = (value & 0xFFFFFFFF).to_bytes(4, "little")
             segments[index] = replace(segment, data=bytes(data))
             return replace(image, segments=tuple(segments))
-    raise ValueError(f"{name!r} is not initialized data (give it a nonzero initial value)")
+    raise ValueError(f"{name!r} is not initialized writable data")
 
 
 def load_image(elf: str, params: dict[str, int]) -> ELFImage:
@@ -130,14 +130,14 @@ def make_meta(sweep: dict) -> dict:
 
 
 def write_csv(path: Path, rows: list[dict], columns: list[str] | None = None) -> None:
-    """Write rows as CSV; None becomes an empty cell."""
+    """Write rows as CSV, leaving missing and None values blank."""
     if columns is None:
-        columns = list(rows[0]) if rows else ["run_id"]
+        columns = list(dict.fromkeys(key for row in rows for key in row)) or ["run_id"]
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=columns)
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: "" if row.get(k) is None else row[k] for k in columns})
+            writer.writerow({key: row.get(key) for key in columns})
 
 
 def write_results(out_dir: Path, runs: list, harts: list, marks: list, meta: dict) -> None:

@@ -10,7 +10,7 @@
 volatile int param_iterations = 100;  /* 初值不可為 0，才會放在 .data */
 ```
 
-`experiments/common.py` 的 `set_param()` 在建立 System **之前**修改 ELF 映像中這個變數的初值，所以 checker 的影子記憶體也是新值。規則：
+`experiments/common.py` 的 `set_param()` 在建立 System **之前**修改 ELF 映像中這個變數的初值，所以 checker 的影子記憶體也是新值。目標必須位於可寫區段，且四個 bytes 均須存在於 ELF 檔中。規則：
 
 - 名稱以 `param_` 開頭，型別 `volatile int`，**初值不可為 0**（初值 0 會被放進 `.bss`，ELF 檔裡沒有它的 bytes，`set_param()` 會報錯）。
 - 預設值要能直接執行（`python -m rvcoh run ... --headless`）。
