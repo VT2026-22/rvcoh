@@ -158,3 +158,23 @@ def test_nonzero_hart_exit_is_cli_failure(monkeypatch, capsys, image_with_word):
     output = capsys.readouterr()
     assert "exit_code=1" in output.out
     assert "non-zero code" in output.err
+
+
+def test_headless_runs_to_the_end_and_prints_statistics(monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "rvcoh",
+            "run",
+            str(SCENARIO / "main.elf"),
+            "--config",
+            str(SCENARIO / "config.yaml"),
+            "--headless",
+        ],
+    )
+    main()
+    output = capsys.readouterr().out
+    assert "Program exited: all Harts finished." in output
+    assert "finished: True" in output
+    assert "total.misses: " in output
+    assert "cross-checks: all pass" in output
