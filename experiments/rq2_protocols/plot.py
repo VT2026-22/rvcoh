@@ -1,16 +1,14 @@
 """Draw the RQ2 figure from results/rq2/runs.csv (no simulation here).
 
-Each panel shows one metric relative to MSI (MSI = 1.0), because the two
-workload sizes differ by ten times. Bars: one per protocol, grouped by size.
+Each panel shows one metric relative to MSI (MSI = 1.0) at each workload
+size. Bars: one per protocol, grouped by size.
 
     python -m experiments.rq2_protocols.plot
 """
 
-import matplotlib.pyplot as plt
-
 from experiments.common import read_runs
 from experiments.plot_style import AXIS, INK, SERIES_COLORS, save, style_axes
-from experiments.rq2_protocols.run import OUT_DIR, PROTOCOLS
+from experiments.rq2_protocols.run import OUT_DIR, PROTOCOLS, WORKLOADS
 
 # (workload, size parameter, metric column, panel title)
 PANELS = (
@@ -30,11 +28,28 @@ BAR_WIDTH = 0.26
 def ratios(runs: list[dict], case: str, size_column: str, metric: str) -> dict:
     """{size: [metric / MSI's metric for each protocol]} for one workload."""
     values = {}
-    for r in runs:
-        if r["case"] == case and r["finished"] == "True":
-            values[(int(r[size_column]), r["system.protocol"])] = int(r[metric])
-    sizes = sorted({size for size, _ in values})
-    return {s: [values[(s, p)] / values[(s, "MSI")] for p in PROTOCOLS] for s in sizes}
+    parameter = size_column.removeprefix("param.")
+    sizes = sorted(params[parameter] for params in WORKLOADS[case][1])
+    expected = {(size, protocol) for size in sizes for protocol in PROTOCOLS}
+    for row in runs:
+        if row["case"] != case:
+            continue
+        point = (int(row[size_column]), row["system.protocol"])
+        if row["finished"] != "True" or row["cross_check_errors"]:
+            raise ValueError(f"RQ2 run {row['run_id']} did not finish with passing checks")
+        if point not in expected or point in values:
+            raise ValueError(f"unexpected or duplicate RQ2 sample for {case}: {point}")
+        values[point] = int(row[metric])
+    missing = sorted(expected - values.keys())
+    if missing:
+        raise ValueError(f"missing RQ2 samples for {case}: {missing}")
+    result = {}
+    for size in sizes:
+        baseline = values[(size, "MSI")]
+        if baseline == 0:
+            raise ValueError(f"zero MSI baseline for {case}, size {size}, metric {metric}")
+        result[size] = [values[(size, protocol)] / baseline for protocol in PROTOCOLS]
+    return result
 
 
 def draw_panel(ax, by_size: dict, size_name: str, title: str) -> None:
@@ -56,12 +71,15 @@ def draw_panel(ax, by_size: dict, size_name: str, title: str) -> None:
                 )
     ax.axhline(1.0, color=AXIS, linewidth=0.8)
     ax.set_xticks(range(len(sizes)), [f"{size_name} = {s}" for s in sizes])
-    ax.set_ylim(0, 1.25)
+    peak = max(max(heights) for heights in by_size.values())
+    ax.set_ylim(0, 1.25 * peak)
     ax.set_ylabel("relative to MSI")
     ax.set_title(title, fontsize=9, loc="left")
 
 
 def main() -> None:
+    import matplotlib.pyplot as plt
+
     runs = read_runs(OUT_DIR / "runs.csv")
     fig, axes = plt.subplots(1, len(PANELS), figsize=(16, 3.6))
     for ax, (case, size_column, metric, title) in zip(axes, PANELS, strict=True):

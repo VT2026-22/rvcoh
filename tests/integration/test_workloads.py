@@ -4,6 +4,7 @@ import pytest
 
 from experiments.common import load_image
 from experiments.rq1_false_sharing import run as rq1_run
+from experiments.rq2_protocols import run as rq2_run
 from experiments.rq5_l1_capacity import run as rq5_run
 from rvcoh.config import Config
 from rvcoh.memory import DMEM_BASE
@@ -45,7 +46,7 @@ def test_false_sharing(padded, protocol, line_size):
 
 
 @pytest.mark.parametrize(("finished", "errors"), [(False, ""), (True, "bad counter")])
-@pytest.mark.parametrize("runner", [rq1_run, rq5_run], ids=["rq1", "rq5"])
+@pytest.mark.parametrize("runner", [rq1_run, rq2_run, rq5_run], ids=["rq1", "rq2", "rq5"])
 def test_reports_failed_sweep_and_keeps_results(monkeypatch, tmp_path, finished, errors, runner):
     row = {"run_id": 0, "finished": finished, "cross_check_errors": errors}
     monkeypatch.setattr(runner, "run_sweep", lambda points, workers: ([row], [], []))

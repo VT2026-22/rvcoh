@@ -26,7 +26,9 @@ PLAN §1.4 B（#39）事先寫下的預測：「MESI 在『私有資料先讀後
 
 ## 設定
 
+- 繪圖需要 `matplotlib`，可用 `python -m pip install -e ".[exp]"` 安裝。
 - `python -m experiments.rq2_protocols.run`，再 `python -m experiments.rq2_protocols.plot`；輸出在 `results/rq2/`。
+- 掃描遇到未完成或交叉檢查失敗的執行時，會保留 CSV 並回傳結束碼 1。繪圖要求每個組合恰有一筆通過檢查的樣本，且用於正規化的 MSI 指標值須非零。
 - 掃描：protocol（MSI / MESI / MOESI）× 兩個 workload 各兩種大小，共 12 次執行。
   - private_rw：每核 128 個 int（512 B，放得下）或 512 個 int（2 KiB，每趟都要重新載入），讀後寫 4 趟。
   - producer_consumer：每輪 16 或 64 個 word（4 或 16 條 line），共 8 輪。

@@ -53,7 +53,7 @@ def make_points() -> list[dict]:
     return points
 
 
-def main() -> None:
+def main() -> int:
     sweep = {
         "protocols": PROTOCOLS,
         "workloads": {name: params for name, (_, params) in WORKLOADS.items()},
@@ -67,7 +67,8 @@ def main() -> None:
     write_results(OUT_DIR, runs, harts, marks, meta)
     bad = [r["run_id"] for r in runs if not r["finished"] or r["cross_check_errors"]]
     print(f"{len(runs)} runs written to {OUT_DIR}; unfinished or failing checks: {bad}")
+    return int(bool(bad))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
