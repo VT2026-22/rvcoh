@@ -1,33 +1,53 @@
-# Python
+# Python environments and locally installed toolchains
+.venv/
+.venv-wsl/
+venv/
+/.toolchains/
+
+# Python bytecode, test/lint caches and coverage reports
 __pycache__/
 *.py[cod]
-*.egg-info/
-build/
-dist/
-.venv/
-venv/
-
-# Tool caches
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
+coverage.xml
+*.egg-info/
 
-# Experiment outputs (regenerate with experiments/rqN_*/run.py)
-results/
+# Keep experiment sources and results; exclude compiled artifacts.
+/experiment/**/build/
+/experiment/**/bin/
 
-# Compiler intermediates (.elf files ARE committed)
-*.o
-*.d
-*.map
+# Reference materials
+/reference/
 
-# Personal settings (.claude/settings.json is shared and committed)
-.claude/settings.local.json
-.vscode/
-.idea/
-*.code-workspace
+# Documentation: ignore Python scripts, including nested folders
+/docs/**/*.py
 
-# OS
+# Generated compiler artifacts
+/output/
+/build/
+/example/*/build/*
+/dist/
+.compile-*/
+
+# Per-user UI state; keep default_settings.yaml and real_settings.yaml tracked
+# /src/ui/config/last_settings.yaml
+
+# Local secrets; allow a shareable example file
+.env
+.env.*
+!.env.example
+
+# OS and editor temporary files
 .DS_Store
 Thumbs.db
-desktop.ini
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# Do not globally ignore .c, .S, .ld, .yaml, .csv or .png:
+# Source files outside the excluded directories remain eligible for version control.
